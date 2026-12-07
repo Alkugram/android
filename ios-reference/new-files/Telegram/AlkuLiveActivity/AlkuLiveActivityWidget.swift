@@ -1,0 +1,250 @@
+import SwiftUI
+import WidgetKit
+import ActivityKit
+import AlkuGramLiveActivityAttributes
+
+private let accent = Color(red: 0.16, green: 0.48, blue: 1.0)
+
+private func formatBytes(_ value: Int64) -> String {
+    let formatter = ByteCountFormatter()
+    formatter.countStyle = .file
+    formatter.allowedUnits = [.useKB, .useMB, .useGB]
+    return formatter.string(fromByteCount: value)
+}
+
+private func formatSeconds(_ value: Int) -> String {
+    if value >= 3600 {
+        return String(format: "%d:%02d:%02d", value / 3600, (value % 3600) / 60, value % 60)
+    }
+    return String(format: "%d:%02d", value / 60, value % 60)
+}
+
+private func filesText(_ count: Int) -> String {
+    let mod10 = count % 10
+    let mod100 = count % 100
+    if mod10 == 1 && mod100 != 11 {
+        return "\(count) файл"
+    } else if (2...4).contains(mod10) && !(12...14).contains(mod100) {
+        return "\(count) файла"
+    } else {
+        return "\(count) файлов"
+    }
+}
+
+@available(iOS 16.2, *)
+private struct TransferRow: View {
+    let icon: String
+    let title: String
+    let transfer: AlkuGramActivityTransfer
+    let cancel: URL?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: icon).foregroundColor(accent)
+                Text("\(title): \(filesText(self.transfer.count))").font(.system(size: 14, weight: .semibold))
+                Spacer(minLength: 4)
+                Text("\(Int((self.transfer.progress * 100.0).rounded()))%").font(.system(size: 14, weight: .semibold).monospacedDigit())
+                if let cancel {
+                    Link(destination: cancel) {
+                        Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
+                    }
+                }
+            }
+            ProgressView(value: min(1.0, max(0.0, self.transfer.progress))).tint(accent)
+            HStack(spacing: 8) {
+                if let speed = self.transfer.bytesPerSecond, speed > 0 {
+                    Text("\(formatBytes(speed))/с")
+                }
+                if let secondsLeft = self.transfer.secondsLeft {
+                    Text("осталось ~\(formatSeconds(secondsLeft))")
+                }
+            }
+            .font(.system(size: 12).monospacedDigit())
+            .foregroundColor(.secondary)
+        }
+    }
+}
+
+@available(iOS 16.2, *)
+private struct ChatActivityRow: View {
+    let activity: AlkuGramActivityChat
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "keyboard").foregroundColor(accent)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(self.activity.text).font(.system(size: 14, weight: .semibold))
+                Text(self.activity.additionalCount > 0 ? "\(self.activity.chatTitle) и ещё \(self.activity.additionalCount)" : self.activity.chatTitle)
+                    .font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text(self.activity.since, style: .timer).font(.system(size: 13).monospacedDigit()).foregroundColor(.secondary).frame(maxWidth: 64, alignment: .trailing)
+            Link(destination: AlkuGramActivityLink.stopActivity.url) {
+                Image(systemName: "stop.circle.fill").foregroundColor(.secondary)
+            }
+        }
+    }
+}
+
+@available(iOS 16.2, *)
+private struct TogglePill: View {
+    let title: String
+    let isOn: Bool
+    let link: AlkuGramActivityLink
+
+    var body: some View {
+        Link(destination: self.link.url) {
+            Text(self.title)
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .frame(maxWidth: .infinity)
+                .background(self.isOn ? accent : Color.gray.opacity(0.3))
+                .foregroundColor(.white)
+                .clipShape(Capsule())
+        }
+    }
+}
+
+@available(iOS 16.2, *)
+private struct TogglesRow: View {
+    let state: AlkuGramActivityContentState
+
+    var body: some View {
+        HStack(spacing: 6) {
+            TogglePill(title: "Spy", isOn: self.state.spyMode ?? false, link: .toggleSpy)
+            TogglePill(title: "Невидимка", isOn: self.state.ghostMode ?? false, link: .toggleGhost)
+            TogglePill(title: "В сети", isOn: self.state.alwaysOnline ?? false, link: .toggleOnline)
+        }
+    }
+}
+
+@available(iOS 16.2, *)
+private struct StatusRow: View {
+    let state: AlkuGramActivityContentState
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let connection = self.state.connection {
+                HStack(spacing: 4) {
+                    Circle().fill(connection == "В сети" ? Color.green : Color.orange).frame(width: 7, height: 7)
+                    Text(connection)
+                }
+            }
+            if let since = self.state.backgroundSince, self.state.connection != nil {
+                HStack(spacing: 3) {
+                    Text("в фоне")
+                    Text(since, style: .timer).monospacedDigit()
+                }
+            }
+            Spacer(minLength: 0)
+            if let unread = self.state.unreadCount, unread > 0 {
+                HStack(spacing: 3) {
+                    Image(systemName: "bubble.left.fill").foregroundColor(accent)
+                    Text("\(unread)").monospacedDigit()
+                }
+            }
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundColor(.secondary)
+    }
+}
+
+@available(iOS 16.2, *)
+private struct BlocksView: View {
+    let state: AlkuGramActivityContentState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let uploads = self.state.uploads {
+                TransferRow(icon: "arrow.up.circle.fill", title: "Отправка", transfer: uploads, cancel: AlkuGramActivityLink.cancelUploads.url)
+            }
+            if let downloads = self.state.downloads {
+                TransferRow(icon: "arrow.down.circle.fill", title: "Загрузка", transfer: downloads, cancel: nil)
+            }
+            if let activity = self.state.chatActivity {
+                ChatActivityRow(activity: activity)
+            }
+            if self.state.connection != nil || (self.state.unreadCount ?? 0) > 0 {
+                StatusRow(state: self.state)
+            }
+            if self.state.spyMode != nil {
+                TogglesRow(state: self.state)
+            }
+        }
+    }
+}
+
+@available(iOS 16.2, *)
+private func compactIcon(_ state: AlkuGramActivityContentState) -> String {
+    if state.uploads != nil {
+        return "arrow.up.circle.fill"
+    } else if state.downloads != nil {
+        return "arrow.down.circle.fill"
+    } else if state.chatActivity != nil {
+        return "keyboard"
+    } else {
+        return "paperplane.fill"
+    }
+}
+
+@available(iOS 16.2, *)
+private struct CompactTrailing: View {
+    let state: AlkuGramActivityContentState
+
+    var body: some View {
+        if let uploads = self.state.uploads {
+            Text("\(Int((uploads.progress * 100.0).rounded()))%").monospacedDigit().foregroundColor(accent)
+        } else if let downloads = self.state.downloads {
+            Text("\(Int((downloads.progress * 100.0).rounded()))%").monospacedDigit().foregroundColor(accent)
+        } else if let activity = self.state.chatActivity {
+            Text(activity.since, style: .timer).monospacedDigit().foregroundColor(accent).frame(maxWidth: 44)
+        } else if let unread = self.state.unreadCount, unread > 0 {
+            Text("\(unread)").monospacedDigit().foregroundColor(accent)
+        } else {
+            Text("AG").font(.system(size: 13, weight: .heavy)).foregroundColor(accent)
+        }
+    }
+}
+
+@available(iOS 16.2, *)
+struct AlkuLiveActivityWidget: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: AlkuGramActivityAttributes.self) { context in
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("AlkuGram").font(.system(size: 13, weight: .heavy)).foregroundColor(accent)
+                    Spacer()
+                }
+                BlocksView(state: context.state)
+            }
+            .padding(14)
+            .widgetURL(AlkuGramActivityLink.open.url)
+        } dynamicIsland: { context in
+            DynamicIsland {
+                // No title row: the island itself is the app's; connection is shown in the status row.
+                DynamicIslandExpandedRegion(.bottom) {
+                    BlocksView(state: context.state)
+                        .padding(.horizontal, 6)
+                        .padding(.top, 2)
+                }
+            } compactLeading: {
+                Image(systemName: compactIcon(context.state)).foregroundColor(accent)
+            } compactTrailing: {
+                CompactTrailing(state: context.state)
+            } minimal: {
+                Image(systemName: compactIcon(context.state)).foregroundColor(accent)
+            }
+            .widgetURL(AlkuGramActivityLink.open.url)
+        }
+    }
+}
+
+@available(iOS 16.2, *)
+@main
+struct AlkuLiveActivityBundle: WidgetBundle {
+    var body: some Widget {
+        AlkuLiveActivityWidget()
+    }
+}
