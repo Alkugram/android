@@ -51,6 +51,7 @@ import androidx.core.graphics.ColorUtils;
 import com.google.zxing.common.detector.MathUtils;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.Emoji;
@@ -75,6 +76,7 @@ import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Cells.ChatActionCell;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.ChatActivity;
@@ -166,6 +168,24 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
         return super.isTouchOutside(x, y);
     }
 
+    private int fixedNavBarColor;
+
+    @Override
+    public void onThemeColorsChanged() {
+        super.onThemeColorsChanged();
+        try {
+            if (navBarColorKey < 0 && navBarColor == fixedNavBarColor) {
+                final int color = Theme.getColor(Theme.key_dialogBackground, resourcesProvider);
+                if (color != navBarColor) {
+                    fixedNavBarColor = navBarColor = color;
+                    setOverlayNavBarColor(color);
+                }
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
     public StarsReactionsSheet(
         Context context,
         int currentAccount,
@@ -228,6 +248,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
         lastSelectedPeer = peer == UserObject.ANONYMOUS ? selfId : peer;
 
         fixNavigationBar(Theme.getColor(Theme.key_dialogBackground, resourcesProvider));
+        fixedNavBarColor = navBarColor;
 
         layout = new LinearLayout(context);
         layout.setOrientation(LinearLayout.VERTICAL);
@@ -255,6 +276,16 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
             }
 
             @Override
+            protected boolean onTapCustom(float x, float y) {
+                // AlkuGram: tapping the amount above the slider types an exact number.
+                if (isOnCounter(x, y)) {
+                    alkuTypeAmount((int) MessagesController.getInstance(currentAccount).config.starsPaidReactionAmountMax.get());
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
             public void setValue(int value) {
                 super.setValue(value);
                 if (liveStories) {
@@ -266,20 +297,12 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
                 }
             }
         };
-        int[] steps_arr = new int[] { 1, 50, 100, /*250,*/ 500, 1_000, 2_000, 5_000, 7_500, 10_000 };
-        final long max = MessagesController.getInstance(currentAccount).starsPaidReactionAmountMax;
-        ArrayList<Integer> steps = new ArrayList<>();
-        for (int i = 0; i < steps_arr.length; ++i) {
-            if (steps_arr[i] > max) {
-                steps.add((int) max);
-                break;
-            }
-            steps.add(steps_arr[i]);
-            if (steps_arr[i] == max) break;
-        }
-        steps_arr = new int[ steps.size() ];
-        for (int i = 0; i < steps.size(); ++i) steps_arr[i] = steps.get(i);
-        slider.setSteps(100, steps_arr);
+        // AlkuGram (iOS 159): the slider ends at the stars the account has (Telegram's ends at 10 000 whatever the
+        // balance). With fewer stars than the minimum the server's range stays, so sending still leads to buying stars.
+        final long alkuServerMax = MessagesController.getInstance(currentAccount).config.starsPaidReactionAmountMax.get();
+        final long alkuBalance = StarsController.getInstance(currentAccount).getBalance().amount;
+        final long max = alkuBalance > 1 ? Math.min(alkuServerMax, alkuBalance) : alkuServerMax;
+        alkuApplySteps(max);
         if (sendEnabled || liveStories) {
             if (!sendEnabled) {
                 slider.setAlpha(0.5f);
@@ -298,7 +321,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
 
         dialogSelectorLayout = new FrameLayout(context);
         dialogSelectorInnerLayout = new FrameLayout(context);
-        dialogSelectorInnerLayout.setBackground(Theme.createRoundRectDrawable(dp(14), Theme.getColor(Theme.key_dialogBackgroundGray, resourcesProvider)));
+        ThemeBind.fillBackground(dialogSelectorInnerLayout, Theme.createRoundRectDrawable(dp(14), Theme.getColor(Theme.key_dialogBackgroundGray, resourcesProvider)), ThemeBind.of(Theme.key_dialogBackgroundGray), resourcesProvider);
         dialogImageView = new BackupImageView(context);
         dialogImageView.setRoundRadius(dp(14));
         dialogImageView.getImageReceiver().setCrossfadeWithOldImage(true);
@@ -306,7 +329,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
         dialogSelectorInnerLayout.addView(dialogImageView, LayoutHelper.createFrame(28, 28, Gravity.LEFT | Gravity.FILL_VERTICAL));
         dialogSelectorIconView = new ImageView(context);
         dialogSelectorIconView.setScaleType(ImageView.ScaleType.CENTER);
-        dialogSelectorIconView.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_dialogTextGray3, resourcesProvider), PorterDuff.Mode.SRC_IN));
+        ThemeBind.colorFilter(dialogSelectorIconView, Theme.key_dialogTextGray3, resourcesProvider, PorterDuff.Mode.SRC_IN);
         dialogSelectorIconView.setImageResource(R.drawable.arrows_select);
         dialogSelectorInnerLayout.addView(dialogSelectorIconView, LayoutHelper.createFrame(18, 18, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, 0, 4, 0));
         dialogSelectorLayout.addView(dialogSelectorInnerLayout, LayoutHelper.createFrame(52, 28, Gravity.CENTER));
@@ -321,7 +344,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
                 super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(ActionBar.getCurrentActionBarHeight(), MeasureSpec.EXACTLY));
             }
         };
-        titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
+        ThemeBind.textColor(titleView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 20);
         titleView.setGravity(Gravity.CENTER);
         titleView.setText(getString(R.string.StarsReactionTitle2));
@@ -335,7 +358,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
         closeView = new ImageView(context);
         closeView.setScaleType(ImageView.ScaleType.CENTER);
         closeView.setImageResource(R.drawable.ic_close_white);
-        closeView.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_dialogEmptyImage, resourcesProvider), PorterDuff.Mode.SRC_IN));
+        ThemeBind.colorFilter(closeView, Theme.key_dialogEmptyImage, resourcesProvider, PorterDuff.Mode.SRC_IN);
         ScaleStateListAnimator.apply(closeView);
         closeView.setOnClickListener(v -> dismiss());
 
@@ -361,7 +384,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
 
         TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
         statusView = new TextView(context);
-        statusView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
+        ThemeBind.textColor(statusView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         statusView.setGravity(Gravity.CENTER);
         statusView.setSingleLine(false);
@@ -442,7 +465,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
             layout.addView(topSendersView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 110, 0, liveStories ? -50 : 0, 0, 0));
 
             checkSeparatorView = new View(context);
-            checkSeparatorView.setBackgroundColor(Theme.getColor(Theme.key_divider, resourcesProvider));
+            ThemeBind.backgroundColor(checkSeparatorView, Theme.key_divider, resourcesProvider);
             if (!liveStories && (sendEnabled || me != null)) {
                 layout.addView(checkSeparatorView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1.0f / AndroidUtilities.density, Gravity.FILL_HORIZONTAL, 24, 0, 24, 0));
             }
@@ -484,7 +507,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
         checkBox.setDrawBackgroundAsArc(10);
 
         checkTextView = new TextView(context);
-        checkTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
+        ThemeBind.textColor(checkTextView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
         checkTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         checkTextView.setText(LocaleController.getString(R.string.StarsReactionShowMeInTopSenders));
 
@@ -502,7 +525,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
             }
         });
         ScaleStateListAnimator.apply(checkLayout, .05f, 1.2f);
-        checkLayout.setBackground(Theme.createRadSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), 6, 6));
+        ThemeBind.selectorBackground(checkLayout, Theme.createRadSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), 6, 6), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
 
         if (!liveStories && (sendEnabled || me != null)) {
             layout.addView(checkLayout, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 0, withTopSenders ? 10 : 4, 0, 10));
@@ -611,7 +634,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
 
         LinkSpanDrawable.LinksTextView termsView = new LinkSpanDrawable.LinksTextView(context, resourcesProvider);
         termsView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
-        termsView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider));
+        ThemeBind.textColor(termsView, Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider);
         if (liveStories && !sendEnabled) {
             termsView.setText(getString(R.string.LiveStoryReactAdminCant));
         } else {
@@ -620,7 +643,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
             }));
         }
         termsView.setGravity(Gravity.CENTER);
-        termsView.setLinkTextColor(getThemedColor(Theme.key_dialogTextLink));
+        ThemeBind.linkTextColor(termsView, Theme.key_dialogTextLink, resourcesProvider);
         if (sendEnabled || liveStories) {
             layout.addView(termsView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 14, 8, 14, 12));
         }
@@ -690,7 +713,7 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
     @Override
     public void onAttachedToWindow() {
         super.onAttachedToWindow();
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.adminedChannelsLoaded);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.adminedChannelsLoaded);
     }
 
     @Override
@@ -814,6 +837,66 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
         this.chatActivity = chatActivity;
         this.messageId = id;
         this.messageCell = cell;
+    }
+
+    private static final int[] ALKU_STEPS = new int[] { 1, 50, 100, /*250,*/ 500, 1_000, 2_000, 5_000, 7_500, 10_000 };
+
+    /** Telegram's slider stops, ending at {@code max}. */
+    private void alkuApplySteps(long max) {
+        ArrayList<Integer> steps = new ArrayList<>();
+        for (int i = 0; i < ALKU_STEPS.length; ++i) {
+            if (ALKU_STEPS[i] > max) {
+                steps.add((int) max);
+                break;
+            }
+            steps.add(ALKU_STEPS[i]);
+            if (ALKU_STEPS[i] == max) break;
+        }
+        if (steps.get(steps.size() - 1) < max) {
+            steps.add((int) max);
+        }
+        final int[] stepsArray = new int[steps.size()];
+        for (int i = 0; i < steps.size(); ++i) stepsArray[i] = steps.get(i);
+        slider.setSteps(100, stepsArray);
+    }
+
+    /** AlkuGram: an exact number of stars, from 1 to the server's maximum. An amount above the balance is kept (sending it then offers to buy the rest). */
+    private void alkuTypeAmount(int serverMax) {
+        final android.content.Context context = getContext();
+        final org.telegram.ui.Components.EditTextBoldCursor field = new org.telegram.ui.Components.EditTextBoldCursor(context);
+        field.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
+        field.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, resourcesProvider));
+        field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        field.setText(Integer.toString(slider.getValue()));
+        field.setSelection(field.length());
+        field.setLineColors(Theme.getColor(Theme.key_dialogInputField, resourcesProvider), Theme.getColor(Theme.key_dialogInputFieldActivated, resourcesProvider), Theme.getColor(Theme.key_text_RedRegular, resourcesProvider));
+        field.setFilters(new android.text.InputFilter[]{ new android.text.InputFilter.LengthFilter(6) });
+        final FrameLayout container = new FrameLayout(context);
+        container.addView(field, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 36, Gravity.TOP, 24, 8, 24, 0));
+        new org.telegram.ui.ActionBar.AlertDialog.Builder(context, resourcesProvider)
+            .setTitle(org.telegram.messenger.AlkuGramLang.alkuL("Количество звёзд", "Number of Stars", "星星数量", "عدد النجوم"))
+            .setMessage(org.telegram.messenger.AlkuGramLang.alkuL("От 1 до " + serverMax, "From 1 to " + serverMax, "从 1 到 " + serverMax, "من 1 إلى " + serverMax))
+            .setView(container)
+            .setPositiveButton(LocaleController.getString(R.string.OK), (dialog, which) -> {
+                int number;
+                try {
+                    number = Integer.parseInt(field.getText().toString().trim());
+                } catch (Exception e) {
+                    return;
+                }
+                final int value = Math.max(1, Math.min(serverMax, number));
+                if (slider.stops == null || value > slider.stops[slider.stops.length - 1]) {
+                    alkuApplySteps(value);
+                }
+                slider.setValue(value);
+                slider.onValueChanged(value);
+            })
+            .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+            .show();
+        AndroidUtilities.runOnUIThread(() -> {
+            field.requestFocus();
+            AndroidUtilities.showKeyboard(field);
+        }, 200);
     }
 
     public void setValue(int value) {
@@ -1459,6 +1542,11 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
             return false;
         }
 
+        /** The amount bubble above the slider. */
+        public boolean isOnCounter(float x, float y) {
+            return x >= textRect.left - dp(8) && x <= textRect.right + dp(8) && y >= textRect.top - dp(8) && y <= textRect.bottom + dp(16);
+        }
+
         public void setValueAnimated(int value) {
             if (value == getValue()) {
                 return;
@@ -1841,7 +1929,31 @@ public class StarsReactionsSheet extends BottomSheet implements NotificationCent
         }
     }
 
-    public class TopSendersView extends View {
+    public class TopSendersView extends View implements Theme.Colorable {
+
+        private PorterDuffColorFilter crownOutlineFilter;
+        private int crownOutlineFilterColor;
+
+        @Override
+        public void updateColors() {
+            try {
+                final int color = Theme.getColor(Theme.key_dialogBackground, resourcesProvider);
+                backgroundPaint.setColor(color);
+                if (crownOutlineFilter == null || color != crownOutlineFilterColor) {
+                    crownOutlineFilterColor = color;
+                    crownOutlineFilter = new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN);
+                }
+                for (int i = 0; i < senders.size(); ++i) {
+                    final Sender sender = senders.get(i);
+                    if (sender != null && sender.crownOutline != null && sender.crownOutline.getColorFilter() != crownOutlineFilter) {
+                        sender.crownOutline.setColorFilter(crownOutlineFilter);
+                    }
+                }
+                invalidate();
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        }
 
         public final boolean liveStories;
         public final ArrayList<Sender> senders = new ArrayList<>();

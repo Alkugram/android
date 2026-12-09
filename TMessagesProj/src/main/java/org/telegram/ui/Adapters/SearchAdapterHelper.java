@@ -268,6 +268,54 @@ public class SearchAdapterHelper {
                         }
                     }
                 }));
+                // AlkuGram (iOS alkuGramUserIdSearch): a numeric query (5–12 digits, "id" in front allowed) also finds
+                // the user with that ID, first in the list: from the local database, or users.getUsers with access
+                // hash 0, which the server answers for users this account may see without a hash.
+                final long alkuIdQuery = alkuParseUserId(query);
+                if (alkuIdQuery != 0 && !canAddGroupsOnly) {
+                    final TLRPC.User localUser = MessagesController.getInstance(currentAccount).getUser(alkuIdQuery);
+                    final TLRPC.TL_users_getUsers idReq = new TLRPC.TL_users_getUsers();
+                    if (localUser != null) {
+                        idReq.id.add(MessagesController.getInstance(currentAccount).getInputUser(localUser));
+                    } else {
+                        final TLRPC.TL_inputUser input = new TLRPC.TL_inputUser();
+                        input.user_id = alkuIdQuery;
+                        input.access_hash = 0;
+                        idReq.id.add(input);
+                    }
+                    requests.add(new Pair<>(idReq, (response, error) -> {
+                        if (!delegate.canApplySearchResults(searchId)) {
+                            return;
+                        }
+                        TLRPC.User found = null;
+                        if (response instanceof org.telegram.tgnet.Vector) {
+                            for (Object o : ((org.telegram.tgnet.Vector) response).objects) {
+                                if (o instanceof TLRPC.TL_user && ((TLRPC.TL_user) o).id == alkuIdQuery) {
+                                    found = (TLRPC.User) o;
+                                }
+                            }
+                            if (found != null) {
+                                final ArrayList<TLRPC.User> users = new ArrayList<>();
+                                users.add(found);
+                                MessagesController.getInstance(currentAccount).putUsers(users, false);
+                                MessagesStorage.getInstance(currentAccount).putUsersAndChats(users, null, true, true);
+                            }
+                        }
+                        if (found == null) {
+                            found = localUser;
+                        }
+                        if (found == null || !allowBots && found.bot || !allowSelf && found.self || found.id == exceptDialogId || !filter(found)) {
+                            return;
+                        }
+                        final TLObject existing = globalSearchMap.get(found.id);
+                        if (existing != null) {
+                            globalSearch.remove(existing);
+                            localServerSearch.remove(existing);
+                        }
+                        globalSearch.add(0, found);
+                        globalSearchMap.put(found.id, found);
+                    }));
+                }
             } else {
                 globalSearch.clear();
                 globalSearchMap.clear();
@@ -628,5 +676,25 @@ public class SearchAdapterHelper {
 
     protected boolean filter(TLObject obj) {
         return true;
+    }
+
+    /** AlkuGram: the user ID a search query is ("123456789", "id 123456789", "id:123456789"), or 0. */
+    public static long alkuParseUserId(String query) {
+        if (query == null) return 0;
+        String digits = query.trim().toLowerCase();
+        if (digits.startsWith("id")) {
+            digits = digits.substring(2).replaceAll("^[ :#]+", "");
+        }
+        if (digits.length() < 5 || digits.length() > 12) return 0;
+        for (int i = 0; i < digits.length(); i++) {
+            final char c = digits.charAt(i);
+            if (c < '0' || c > '9') return 0;
+        }
+        try {
+            final long id = Long.parseLong(digits);
+            return id > 0 ? id : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 }

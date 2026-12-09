@@ -119,7 +119,7 @@ public class FileLoader extends BaseController {
         }
     }
 
-    public DispatchQueue getFileLoaderQueue() {
+    public DispatchQueue2 getFileLoaderQueue() {
         return fileLoaderQueue;
     }
 
@@ -203,7 +203,7 @@ public class FileLoader extends BaseController {
 
     public final static int PRELOAD_CACHE_TYPE = 11;
 
-    private volatile static DispatchQueue fileLoaderQueue = new DispatchQueue("fileUploadQueue");
+    private volatile static DispatchQueue2 fileLoaderQueue = new DispatchQueue2("fileUploadQueue");
     private final FilePathDatabase filePathDatabase;
 
     private final LinkedList<FileUploadOperation> uploadOperationQueue = new LinkedList<>();
@@ -215,6 +215,23 @@ public class FileLoader extends BaseController {
 
 
     private final ConcurrentHashMap<String, FileLoadOperation> loadOperationPaths = new ConcurrentHashMap<>();
+
+    /** AlkuGram: {running uploads, uploaded bytes, total bytes} for the background notification. */
+    public long[] alkuUploadStats() {
+        long uploaded = 0, total = 0;
+        int count = 0;
+        for (FileUploadOperation operation : uploadOperationPaths.values()) {
+            count++;
+            uploaded += operation.alkuUploadedBytes();
+            total += operation.alkuTotalBytes();
+        }
+        for (FileUploadOperation operation : uploadOperationPathsEnc.values()) {
+            count++;
+            uploaded += operation.alkuUploadedBytes();
+            total += operation.alkuTotalBytes();
+        }
+        return new long[] { count, uploaded, total };
+    }
     private final ConcurrentHashMap<String, LoadOperationUIObject> loadOperationPathsUI = new ConcurrentHashMap<>(10, 1, 2);
     private final HashMap<String, Long> uploadSizes = new HashMap<>();
 
@@ -1109,7 +1126,7 @@ public class FileLoader extends BaseController {
             }
             if (parentObject instanceof MessageObject) {
                 messageObject = (MessageObject) parentObject;
-                if (messageObject.isRoundVideo() || messageObject.isVoice() || messageObject.isAnyKindOfSticker() || messageObject.messageOwner.noforwards) {
+                if (messageObject.isRoundVideo() || messageObject.isVoice() || messageObject.isAnyKindOfSticker() || messageObject.messageOwner.alkuNoforwards()) {
                     return false;
                 }
             } else {
@@ -1169,6 +1186,14 @@ public class FileLoader extends BaseController {
             loadOperationPathsUI.put(fileName, uiObject);
         }
         fileLoaderQueue.postRunnable(runnable);
+    }
+
+    // Holds the stream open for a player that is about to be created, so the first requests
+    // go out while the viewer is built; the player's own stream joins the same operation.
+    private static final FileLoadOperationStream pendingPlayerStream = () -> {};
+
+    public void startVideoStream(TLRPC.Document document, Object parentObject) {
+        fileLoaderQueue.postRunnable(() -> loadFileInternal(document, null, null, null, null, parentObject, null, 0, FileStreamLoadOperation.getStreamPrioriy(document), pendingPlayerStream, 0, false, 0));
     }
 
     protected FileLoadOperation loadStreamFile(final FileLoadOperationStream stream, final TLRPC.Document document, final ImageLocation location, final Object parentObject, final long offset, final boolean priority, int loadingPriority) {

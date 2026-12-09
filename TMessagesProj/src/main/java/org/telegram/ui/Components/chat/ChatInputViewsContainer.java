@@ -17,13 +17,14 @@ import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 
+import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.blur3.BlurredBackgroundWithFadeDrawable;
 import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 import org.telegram.ui.Components.inset.InAppKeyboardInsetView;
 import org.telegram.ui.Components.inset.WindowInsetsProvider;
 
-public class ChatInputViewsContainer extends FrameLayout {
+public class ChatInputViewsContainer extends FrameLayout implements Theme.Colorable {
     public static final int INPUT_BUBBLE_RADIUS = 22;
     public static final int INPUT_KEYBOARD_RADIUS = 29;
 
@@ -74,12 +75,35 @@ public class ChatInputViewsContainer extends FrameLayout {
 
 
     public boolean drawInputBackground = true;
+
+    /** [DICTATION] draws the listening / enhancing glow right above the input island's glass. */
+    public interface IslandDrawer {
+        void draw(Canvas canvas, Rect island);
+    }
+
+    public IslandDrawer dictationDrawer; // [DICTATION]
+    public IslandDrawer voiceRimDrawer; // [VOICE-RIM-WAVES] Night: the recording's light pulses along the island's rim
+    public IslandDrawer aiGlowDrawer; // [AI-ALWAYS] subtle Night glint around the island while the AI rewrite runs
     public BlurredBackgroundDrawable blurredBackgroundDrawable;
     private BlurredBackgroundDrawable underKeyboardBackgroundDrawable;
     public void setInputIslandBubbleDrawable(BlurredBackgroundDrawable drawable) {
         blurredBackgroundDrawable = drawable;
         blurredBackgroundDrawable.setPadding(dp(7));
         blurredBackgroundDrawable.setRadius(dp(INPUT_BUBBLE_RADIUS));
+    }
+
+    /** AlkuGram: separate glass for the attach and mic circles (a liquid glass drawable keeps one shape per frame). */
+    private BlurredBackgroundDrawable alkuAttachGlass, alkuMicGlass;
+
+    public void setAlkuCircleDrawables(BlurredBackgroundDrawable attach, BlurredBackgroundDrawable mic) {
+        alkuAttachGlass = attach;
+        alkuMicGlass = mic;
+        for (BlurredBackgroundDrawable d : new BlurredBackgroundDrawable[] { attach, mic }) {
+            if (d != null) {
+                d.setPadding(dp(7));
+                d.setRadius(dp(INPUT_BUBBLE_RADIUS));
+            }
+        }
     }
 
     public void setUnderKeyboardBackgroundDrawable(BlurredBackgroundDrawable drawable) {
@@ -90,9 +114,19 @@ public class ChatInputViewsContainer extends FrameLayout {
         underKeyboardBackgroundDrawable.setIntensity(0.4f);
     }
 
+    /** also called on every theme update (Theme.Colorable) */
+    @Override
     public void updateColors() {
-        blurredBackgroundDrawable.updateColors();
-        underKeyboardBackgroundDrawable.updateColors();
+        if (blurredBackgroundDrawable != null) {
+            blurredBackgroundDrawable.updateColors();
+        }
+        if (underKeyboardBackgroundDrawable != null) {
+            underKeyboardBackgroundDrawable.updateColors();
+        }
+        if (alkuAttachGlass != null) {
+            alkuAttachGlass.updateColors();
+            alkuMicGlass.updateColors();
+        }
         invalidate();
     }
 
@@ -268,15 +302,58 @@ public class ChatInputViewsContainer extends FrameLayout {
         tmpRect.inset(0, -dp(7));
         tmpRect.offset(0, blurTop + (int) bubbleInputTranlationY);
 
-        blurredBackgroundDrawable.setBounds(tmpRect);
-        if (drawInputBackground)
-            blurredBackgroundDrawable.draw(canvas);
+        if (drawInputBackground && alkuDrawIosSplit(canvas)) {
+            // drawn as three shapes
+        } else {
+            blurredBackgroundDrawable.setBounds(tmpRect);
+            if (drawInputBackground)
+                blurredBackgroundDrawable.draw(canvas);
+        }
+        if (dictationDrawer != null && drawInputBackground) { // [DICTATION] glow above the island's glass, under its content
+            dictationDrawer.draw(canvas, blurredBackgroundDrawable.getPaddedBounds());
+        }
+        if (voiceRimDrawer != null && drawInputBackground) { // [VOICE-RIM-WAVES] the same slot: above the glass, under the content
+            voiceRimDrawer.draw(canvas, blurredBackgroundDrawable.getPaddedBounds());
+        }
+        if (aiGlowDrawer != null && drawInputBackground) { // [AI-ALWAYS]
+            aiGlowDrawer.draw(canvas, blurredBackgroundDrawable.getPaddedBounds());
+        }
 
         if (needDrawInAppKeyboard) {
             underKeyboardBackgroundDrawable.draw(canvas);
         }
 
         super.dispatchDraw(canvas);
+    }
+
+    /** AlkuGram "Дизайн iOS": the chat input panel whose bar is split into attach circle | capsule | mic circle. */
+    public org.telegram.ui.Components.ChatActivityEnterView alkuEnterView;
+
+    private boolean alkuDrawIosSplit(Canvas canvas) {
+        final org.telegram.ui.Components.ChatActivityEnterView enterView = alkuEnterView;
+        if (enterView == null || !enterView.alkuIosInput() || enterView.getVisibility() != VISIBLE || enterView.getAlpha() < 1f
+                || inputBubbleOffsetLeft != 0 || inputBubbleOffsetRight != 0) {
+            return false;
+        }
+        final int pad = dp(7);
+        final int size = dp(org.telegram.ui.Components.ChatActivityEnterView.DEFAULT_HEIGHT);
+        final int gap = dp(6);
+        final int x0 = tmpRect.left + pad, x1 = tmpRect.right - pad;
+        final int top = tmpRect.top + pad, bottom = tmpRect.bottom - pad;
+        final int circleTop = Math.max(top, bottom - size);
+
+        final BlurredBackgroundDrawable attachGlass = alkuAttachGlass != null ? alkuAttachGlass : blurredBackgroundDrawable;
+        final BlurredBackgroundDrawable micGlass = alkuMicGlass != null ? alkuMicGlass : blurredBackgroundDrawable;
+        final View attach = enterView.alkuAttachButton();
+        if (attach != null && attach.getVisibility() == VISIBLE) {
+            attachGlass.setBounds(x0 - pad, circleTop - pad, x0 + size + pad, bottom + pad);
+            attachGlass.draw(canvas);
+        }
+        blurredBackgroundDrawable.setBounds(x0 + size + gap - pad, top - pad, x1 - size - gap + pad, bottom + pad);
+        blurredBackgroundDrawable.draw(canvas);
+        micGlass.setBounds(x1 - size - pad, circleTop - pad, x1 + pad, bottom + pad);
+        micGlass.draw(canvas);
+        return true;
     }
 
     @Override
@@ -319,9 +396,28 @@ public class ChatInputViewsContainer extends FrameLayout {
         invalidate();
     }
 
+    private int inputBubbleBaseAlpha = 255;
+    private float inputBubbleExtraAlpha = 1f;
+
+    /** Extra multiplier for the input island (New Voice preview splits it into separate islands). */
+    public void setInputBubbleExtraAlpha(float extraAlpha) {
+        if (inputBubbleExtraAlpha != extraAlpha) {
+            inputBubbleExtraAlpha = extraAlpha;
+            if (blurredBackgroundDrawable != null) {
+                blurredBackgroundDrawable.setAlpha((int) (inputBubbleBaseAlpha * inputBubbleExtraAlpha));
+            }
+            invalidate();
+        }
+    }
+
     public void setInputBubbleAlpha(int alpha) {
+        inputBubbleBaseAlpha = alpha;
         if (blurredBackgroundDrawable != null) {
-            blurredBackgroundDrawable.setAlpha(alpha);
+            blurredBackgroundDrawable.setAlpha((int) (alpha * inputBubbleExtraAlpha));
+            if (alkuAttachGlass != null) {
+                alkuAttachGlass.setAlpha(alpha);
+                alkuMicGlass.setAlpha(alpha);
+            }
         }
 
     }

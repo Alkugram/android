@@ -38,7 +38,12 @@ import org.telegram.ui.Cells.BaseCell;
 
 import me.vkryl.android.animator.BoolAnimator;
 
-public class Switch extends View {
+public class Switch extends View implements Theme.Colorable {
+
+    @Override
+    public void updateColors() {
+        colorSet = 0; // the ripple color is re-read from the theme on the next press
+    }
     private final BoolAnimator animatorIconVisibility = new BoolAnimator(this, CubicBezierInterpolator.EASE_OUT_QUINT, 380L, true);
 
     private RectF rectF;
@@ -236,6 +241,11 @@ public class Switch extends View {
     private void animateToCheckedState(boolean newCheckedState) {
         checkAnimator = ObjectAnimator.ofFloat(this, "progress", newCheckedState ? 1 : 0);
         checkAnimator.setDuration(200);
+        if (org.telegram.messenger.AlkuGramConfig.iosDesign) {
+            // iOS-like spring: quick start, soft settle.
+            checkAnimator.setDuration(300);
+            checkAnimator.setInterpolator(new android.view.animation.OvershootInterpolator(0.8f));
+        }
         checkAnimator.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
@@ -281,6 +291,12 @@ public class Switch extends View {
         if (checked != isChecked) {
             isChecked = checked;
             if (attachedToWindow && animated) {
+                if (org.telegram.messenger.AlkuGramConfig.iosDesign) {
+                    try {
+                        performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP, android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+                    } catch (Exception ignore) {
+                    }
+                }
                 animateToCheckedState(checked);
             } else {
                 cancelCheckAnimator();
@@ -374,6 +390,10 @@ public class Switch extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         if (getVisibility() != VISIBLE) {
+            return;
+        }
+        if (org.telegram.messenger.AlkuGramConfig.iosDesign && overrideColorProgress == 0) {
+            drawIos(canvas);
             return;
         }
 
@@ -551,6 +571,32 @@ public class Switch extends View {
         if (overrideColorProgress != 0) {
             canvas.drawBitmap(overlayBitmap[1], 0, 0, null);
         }
+    }
+
+    private Paint iosThumbPaint;
+
+    /** AlkuGram "Дизайн iOS": 51×31 track (scaled down if the view is smaller), white thumb with a soft shadow. */
+    private void drawIos(Canvas canvas) {
+        float w = Math.min(getMeasuredWidth(), AndroidUtilities.dp(51));
+        float h = w * 31f / 51f;
+        if (h > getMeasuredHeight()) {
+            h = getMeasuredHeight();
+            w = h * 51f / 31f;
+        }
+        float left = (getMeasuredWidth() - w) / 2f;
+        float top = (getMeasuredHeight() - h) / 2f;
+        paint.setColor(androidx.core.graphics.ColorUtils.blendARGB(processColor(Theme.getColor(trackColorKey, resourcesProvider)), processColor(Theme.getColor(trackCheckedColorKey, resourcesProvider)), progress));
+        rectF.set(left, top, left + w, top + h);
+        canvas.drawRoundRect(rectF, h / 2f, h / 2f, paint);
+        if (iosThumbPaint == null) {
+            iosThumbPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            iosThumbPaint.setColor(0xFFFFFFFF);
+            iosThumbPaint.setShadowLayer(AndroidUtilities.dp(2), 0, AndroidUtilities.dp(1), 0x33000000);
+        }
+        float inset = h * 2f / 31f;
+        float radius = h / 2f - inset;
+        float cx = left + inset + radius + (w - 2 * inset - 2 * radius) * progress;
+        canvas.drawCircle(cx, top + h / 2f, radius, iosThumbPaint);
     }
 
     @Override

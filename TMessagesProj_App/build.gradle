@@ -4,6 +4,10 @@ apply plugin: 'org.telegram.build-app-plugin'
 repositories {
     mavenCentral()
     google()
+    maven {
+        url 'https://jitpack.io'
+        content { includeGroup 'cz.adaptech.tesseract4android' }
+    }
 }
 
 configurations {
@@ -19,25 +23,23 @@ dependencies {
     implementation project(':TMessagesProj')
     coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
     implementation files('../TMessagesProj/libs/libgsaverification-client.aar')
+    implementation files('../TMessagesProj/libs/tonsite.aar')
 }
 
 android {
-    compileSdkVersion 36
+    compileSdk 36
     buildToolsVersion '36.0.0'
 
     defaultConfig.applicationId = APP_PACKAGE
 
-    sourceSets.main.jniLibs.srcDirs = ['../TMessagesProj/jni/']
 
-    lintOptions {
-        disable 'MissingTranslation'
-        disable 'ExtraTranslation'
-        disable 'BlockedPrivateApi'
+    lint {
+        disable += ['MissingTranslation', 'ExtraTranslation', 'BlockedPrivateApi']
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
 
         coreLibraryDesugaringEnabled true
     }
@@ -60,6 +62,12 @@ android {
             storePassword RELEASE_STORE_PASSWORD
             keyAlias RELEASE_KEY_ALIAS
             keyPassword RELEASE_KEY_PASSWORD
+        }
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
         }
     }
 
@@ -112,31 +120,24 @@ android {
         manifest.srcFile '../TMessagesProj/config/release/AndroidManifest.xml'
     }
 
-    flavorDimensions "minApi"
+    // Experimental on-device transcription (-PalkuAsr): Telegram's recognizer library, arm64 only.
+    if (project.hasProperty("alkuAsr")) {
+        sourceSets.main.jniLibs.srcDirs += ['alkuasr']
+    }
+
+    // Experimental builds (-PalkuExp): a separate app, org.alkugram.messenger.exp, named "AlkuGram Exp",
+    // installed next to the main one so its session and data stay apart.
+    if (project.hasProperty("alkuExp")) {
+        buildTypes.release.applicationIdSuffix ".exp"
+        sourceSets.main.res.srcDirs += ['alkuexp-res']
+    }
+
+    flavorDimensions = ["minApi"]
 
     productFlavors {
         bundleAfat {
             ndk {
                 abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
-            }
-            ext {
-                abiVersionCode = 1
-            }
-            buildConfigField "boolean", "BUNDLE", "true"
-        }
-        bundleAfat_SDK23 {
-            ndk {
-                abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"
-            }
-            sourceSets.debug {
-                manifest.srcFile '../TMessagesProj/config/debug/AndroidManifest_SDK23.xml'
-            }
-            sourceSets.release {
-                manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_SDK23.xml'
-            }
-            minSdkVersion 23
-            ext {
-                abiVersionCode = 2
             }
             buildConfigField "boolean", "BUNDLE", "true"
         }
@@ -153,32 +154,26 @@ android {
             sourceSets.standalone {
                 manifest.srcFile '../TMessagesProj/config/release/AndroidManifest_standalone.xml'
             }
-            ext {
-                abiVersionCode = 9
-            }
             buildConfigField "boolean", "BUNDLE", "false"
         }
     }
 
-    defaultConfig.versionCode = Integer.parseInt(APP_VERSION_CODE)
+    // AlkuGram: versionCode is the sequential AlkuGram build number (root build.gradle, alkugram-build-number),
+    // the last digit still encodes the ABI flavor as in upstream.
+    defaultConfig.versionCode = rootProject.ext.alkuBuildNumber()
 
-    applicationVariants.all { variant ->
-        variant.outputs.all { output ->
-            outputFileName = "app.apk"
-            output.versionCodeOverride = defaultConfig.versionCode * 10 + variant.productFlavors.get(0).abiVersionCode
-        }
-    }
-
-    variantFilter { variant ->
-        def names = variant.flavors*.name
-        if (variant.buildType.name != "release" && !names.contains("afat")) {
-            setIgnore(true)
+    // AlkuGram: -PalkuAbis=arm64-v8a,x86_64 limits the packaged ABIs (faster CI builds).
+    if (project.hasProperty("alkuAbis")) {
+        def alkuAbis = project.property("alkuAbis").toString().split(",").collect { it.trim() }
+        productFlavors.all { flavor ->
+            flavor.ndk.abiFilters.clear()
+            flavor.ndk.abiFilters.addAll(alkuAbis)
         }
     }
 
     defaultConfig {
-        minSdkVersion 21
-        targetSdkVersion 36
+        minSdk 23
+        targetSdk 36
         versionName APP_VERSION_NAME
         ndkVersion "27.2.12479018"
 
@@ -189,8 +184,8 @@ android {
         externalNativeBuild {
             cmake {
                 version '3.22.1'
-                arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-21' // , '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
-                targets 'tmessages.49'
+                arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-23' // , '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+                targets 'tmessages.49', 'twidget'
             }
         }
     }
@@ -200,9 +195,58 @@ android {
     }
     namespace 'org.telegram.messenger.regular'
 
-    lintOptions {
-        checkReleaseBuilds false
+    lint {
+        checkReleaseBuilds = false
     }
 }
 
+// Version code digit by flavor and the variant filter are in TelegramBuildAppPlugin.
+telegramApp {
+    apkName = "app.apk"
+}
+
 apply plugin: 'com.google.gms.google-services'
+
+// AlkuGram: the release key above is Telegram's public one, shared by countless malicious clones, so Play Protect
+// blocks APKs signed only with it. Release APKs are re-signed with AlkuGram's own key plus a v3 rotation lineage
+// (old key -> AlkuGram key), so on Android 9+ they install over earlier builds. The key and its lineage live outside
+// the repository, in ~/.alkugram/keystore.properties (storeFile, storePassword, keyAlias, keyPassword, lineage);
+// without that file the APK keeps the old signature and a warning is printed.
+def alkuSdkDir = androidComponents.sdkComponents.sdkDirectory
+def alkuBuildTools = android.buildToolsVersion
+tasks.matching { it.name ==~ /assemble\w+(Release|Standalone)/ }.configureEach { task ->
+    task.doLast {
+        def propsFile = new File(System.getProperty("user.home"), ".alkugram/keystore.properties")
+        if (!propsFile.exists()) {
+            logger.warn("AlkuGram: ${propsFile} not found, ${task.name} output keeps the public Telegram signature")
+            return
+        }
+        def props = new Properties()
+        propsFile.withInputStream { props.load(it) }
+        def m = (task.name =~ /assemble(\w+?)(Release|Standalone)/)
+        m.find()
+        def dir = file("build/outputs/apk/${m.group(1).uncapitalize()}/${m.group(2).toLowerCase()}")
+        def apksigner = new File(alkuSdkDir.get().asFile, "build-tools/${alkuBuildTools}/apksigner")
+        fileTree(dir) { include "*.apk" }.each { apk ->
+            def cmd = [apksigner.absolutePath, "sign",
+                       "--ks", file("../TMessagesProj/config/release.keystore").absolutePath,
+                       "--ks-key-alias", RELEASE_KEY_ALIAS, "--ks-pass", "env:ALKU_OLD_STORE_PW", "--key-pass", "env:ALKU_OLD_PW",
+                       "--next-signer",
+                       "--ks", props.getProperty("storeFile"), "--ks-key-alias", props.getProperty("keyAlias"),
+                       "--ks-pass", "env:ALKU_NEW_PW", "--key-pass", "env:ALKU_NEW_KEY_PW",
+                       "--lineage", props.getProperty("lineage"), "--rotation-min-sdk-version", "28",
+                       apk.absolutePath]
+            def pb = new ProcessBuilder(cmd).redirectErrorStream(true)
+            pb.environment().put("ALKU_OLD_STORE_PW", RELEASE_STORE_PASSWORD)
+            pb.environment().put("ALKU_OLD_PW", RELEASE_KEY_PASSWORD)
+            pb.environment().put("ALKU_NEW_PW", props.getProperty("storePassword"))
+            pb.environment().put("ALKU_NEW_KEY_PW", props.getProperty("keyPassword"))
+            def proc = pb.start()
+            def out = proc.inputStream.text
+            if (proc.waitFor() != 0) {
+                throw new GradleException("AlkuGram: apksigner failed for ${apk.name}:\n${out}")
+            }
+            logger.lifecycle("AlkuGram: ${apk.name} signed with the AlkuGram key (rotation lineage)")
+        }
+    }
+}

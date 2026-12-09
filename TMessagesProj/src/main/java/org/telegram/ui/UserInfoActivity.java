@@ -2,7 +2,6 @@ package org.telegram.ui;
 
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.replaceArrows;
-import static org.telegram.messenger.AndroidUtilities.replaceSingleLink;
 import static org.telegram.messenger.AndroidUtilities.replaceSingleTag;
 import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
@@ -10,16 +9,13 @@ import static org.telegram.ui.Cells.TextCell.applyNewSpan;
 import static org.telegram.ui.Components.Premium.LimitReachedBottomSheet.TYPE_ACCOUNTS;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.drawable.Drawable;
-import android.os.Bundle;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -28,26 +24,28 @@ import androidx.annotation.Keep;
 
 import org.telegram.PhoneFormat.PhoneFormat;
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.BotWebViewVibrationEffect;
-import org.telegram.messenger.BuildVars;
-import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.ImageLocation;
+import org.telegram.messenger.FileLoader;
+import org.telegram.ui.Components.ImageUpdater;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
-import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
 import org.telegram.ui.ActionBar.ActionBar;
+import org.telegram.ui.ActionBar.SimpleActionBarDoneButton;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
-import org.telegram.ui.ActionBar.BackDrawable;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.Business.BusinessChatbotController;
 import org.telegram.ui.Business.ChatbotsActivity;
 import org.telegram.ui.Business.LocationActivity;
@@ -55,8 +53,6 @@ import org.telegram.ui.Business.OpeningHoursActivity;
 import org.telegram.ui.Cells.EditTextCell;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.BulletinFactory;
-import org.telegram.ui.Components.CircularProgressDrawable;
-import org.telegram.ui.Components.CrossfadeDrawable;
 import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.Premium.LimitReachedBottomSheet;
@@ -89,17 +85,16 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     }
 
     private static final int done_button = 1;
-    private CrossfadeDrawable doneButtonDrawable;
-    private ActionBarMenuItem doneButton;
+    private SimpleActionBarDoneButton doneButton;
 
     public UniversalRecyclerView listView;
 
     @Override
     public boolean onFragmentCreate() {
-        getNotificationCenter().addObserver(this, NotificationCenter.userInfoDidLoad);
-        getNotificationCenter().addObserver(this, NotificationCenter.privacyRulesUpdated);
-        getNotificationCenter().addObserver(this, NotificationCenter.updateInterfaces);
-        getNotificationCenter().addObserver(this, NotificationCenter.updatedChatbot);
+        getNotificationCenter().addWeakObserver(this, NotificationCenter.userInfoDidLoad);
+        getNotificationCenter().addWeakObserver(this, NotificationCenter.privacyRulesUpdated);
+        getNotificationCenter().addWeakObserver(this, NotificationCenter.updateInterfaces);
+        getNotificationCenter().addWeakObserver(this, NotificationCenter.updatedChatbot);
         getContactsController().loadPrivacySettings();
         BusinessChatbotController.getInstance(currentAccount).load(null);
         return super.onFragmentCreate();
@@ -224,7 +219,13 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     }
 
     @Override
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
+
+    @Override
     public View createView(Context context) {
+        setHasOwnBackground(true);
         firstNameEdit = new EditTextCell(context, getString(R.string.EditProfileFirstName), false, false, -1, resourceProvider) {
             @Override
             protected void onTextChanged(CharSequence newText) {
@@ -257,13 +258,13 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         super.createView(context);
         this.listView = super.listView;
         listView.setSections();
+        listView.setSectionsDrawBackground(true);
         listView.setClipToPadding(false);
-        actionBar.setAdaptiveBackground(listView);
         if (parentLayout != null && parentLayout.isRightLayout()) {
-            actionBar.setBackButtonImage(R.drawable.ic_ab_close);
+            simpleActionBar.setBackButtonImage(R.drawable.ic_ab_close);
         }
 
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
             if (id == -1) {
@@ -275,15 +276,17 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             }
             }
         });
-        Drawable checkmark = context.getResources().getDrawable(R.drawable.ic_ab_done).mutate();
-        checkmark.setColorFilter(new PorterDuffColorFilter(Theme.getColor(Theme.key_actionBarDefaultIcon), PorterDuff.Mode.MULTIPLY));
-        doneButtonDrawable = new CrossfadeDrawable(checkmark, new CircularProgressDrawable(Theme.getColor(Theme.key_actionBarDefaultIcon)));
-        doneButton = actionBar.createMenu().addItemWithWidth(done_button, doneButtonDrawable, dp(56), LocaleController.getString(R.string.Done));
+        doneButton = simpleActionBar.createDoneButton(done_button, LocaleController.getString(R.string.Save));
         checkDone(false);
 
         setValue();
 
         return fragmentView;
+    }
+
+    @Override
+    protected RecyclerListView getListViewForSimpleGlass() {
+        return listView;
     }
 
     private static final int BUTTON_BIRTHDAY = 1;
@@ -297,6 +300,196 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     private static final int INFO_BIRTHDAY = 9;
     private static final int BUTTON_ADD_ACCOUNT = 10;
     private static final int BUTTON_LOGOUT = 11;
+    private static final int BUTTON_ALKU_COLOR = 12;
+
+    // region AlkuGram "Дизайн iOS": the edit screen laid out like iOS
+
+    private final boolean alkuIos = org.telegram.messenger.AlkuGramConfig.iosDesign;
+    private android.widget.LinearLayout alkuPhotoHeader;
+    private org.telegram.ui.Components.BackupImageView alkuAvatarView;
+    private final org.telegram.ui.Components.AvatarDrawable alkuAvatarDrawable = new org.telegram.ui.Components.AvatarDrawable();
+    private ImageUpdater alkuImageUpdater;
+
+    private static String alkuL(String ru, String en) {
+        return org.telegram.messenger.AlkuGramLang.alkuL(ru, en);
+    }
+
+    private static String alkuL(String ru, String en, String zh, String ar) {
+        return org.telegram.messenger.AlkuGramLang.alkuL(ru, en, zh, ar);
+    }
+
+    private View alkuPhotoHeader() {
+        if (alkuPhotoHeader == null) {
+            final Context context = getContext();
+            alkuPhotoHeader = new android.widget.LinearLayout(context);
+            alkuPhotoHeader.setOrientation(android.widget.LinearLayout.VERTICAL);
+            alkuPhotoHeader.setGravity(Gravity.CENTER_HORIZONTAL);
+            alkuAvatarView = new org.telegram.ui.Components.BackupImageView(context);
+            alkuAvatarView.setRoundRadius(dp(50));
+            alkuPhotoHeader.addView(alkuAvatarView, LayoutHelper.createLinear(100, 100, Gravity.CENTER_HORIZONTAL, 0, 4, 0, 10));
+            final TextView change = new TextView(context);
+            change.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
+            change.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
+            change.setGravity(Gravity.CENTER);
+            change.setPadding(dp(12), dp(4), dp(12), dp(4));
+            alkuPhotoHeader.addView(change, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+            final View.OnClickListener open = v -> alkuOpenPhotoMenu();
+            alkuAvatarView.setOnClickListener(open);
+            change.setOnClickListener(open);
+            alkuPhotoHeader.setTag(change);
+        }
+        final TLRPC.User user = getUserConfig().getCurrentUser();
+        alkuAvatarDrawable.setInfo(user);
+        alkuAvatarView.setForUserOrChat(user, alkuAvatarDrawable);
+        final boolean hasPhoto = user != null && user.photo != null && !(user.photo instanceof TLRPC.TL_userProfilePhotoEmpty);
+        ((TextView) alkuPhotoHeader.getTag()).setText(hasPhoto ? alkuL("Изменить фотографию", "Change Profile Photo", "更换头像", "تغيير صورة الملف الشخصي") : alkuL("Выбрать фотографию", "Set Profile Photo", "设置头像", "تعيين صورة الملف الشخصي"));
+        return alkuPhotoHeader;
+    }
+
+    private void alkuOpenPhotoMenu() {
+        final TLRPC.User user = getUserConfig().getCurrentUser();
+        if (user == null || getParentActivity() == null) {
+            return;
+        }
+        if (alkuImageUpdater == null) {
+            alkuImageUpdater = new ImageUpdater(true, ImageUpdater.FOR_TYPE_USER, true);
+            alkuImageUpdater.setOpenWithFrontfaceCamera(true);
+            alkuImageUpdater.parentFragment = this;
+            alkuImageUpdater.setDelegate(new ImageUpdater.ImageUpdaterDelegate() {
+                @Override
+                public void didUploadPhoto(TLRPC.InputFile photo, TLRPC.InputFile video, double videoStartTimestamp, String videoPath, TLRPC.PhotoSize bigSize, TLRPC.PhotoSize smallSize, boolean isVideo, TLRPC.VideoSize emojiMarkup) {
+                    AndroidUtilities.runOnUIThread(() -> alkuDidUploadPhoto(photo, video, videoStartTimestamp, smallSize, emojiMarkup));
+                }
+            });
+        }
+        final boolean hasPhoto = user.photo != null && user.photo.photo_big != null && !(user.photo instanceof TLRPC.TL_userProfilePhotoEmpty);
+        alkuImageUpdater.openMenu(hasPhoto, () -> getMessagesController().deleteUserPhoto(null), dialog -> {}, 0);
+    }
+
+    private void alkuDidUploadPhoto(TLRPC.InputFile photo, TLRPC.InputFile video, double videoStartTimestamp, TLRPC.PhotoSize smallSize, TLRPC.VideoSize emojiMarkup) {
+        if (photo == null && video == null && emojiMarkup == null) {
+            if (smallSize != null && alkuAvatarView != null) {
+                alkuAvatarView.setImage(ImageLocation.getForLocal(smallSize.location), "100_100", alkuAvatarDrawable, null);
+            }
+            return;
+        }
+        final TLRPC.TL_photos_uploadProfilePhoto req = new TLRPC.TL_photos_uploadProfilePhoto();
+        if (photo != null) {
+            req.file = photo;
+            req.flags |= 1;
+        }
+        if (video != null) {
+            req.video = video;
+            req.flags |= 2;
+            req.video_start_ts = videoStartTimestamp;
+            req.flags |= 4;
+        }
+        if (emojiMarkup != null) {
+            req.video_emoji_markup = emojiMarkup;
+            req.flags |= 16;
+        }
+        getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            if (error != null || !(response instanceof TLRPC.TL_photos_photo)) {
+                return;
+            }
+            TLRPC.User user = getMessagesController().getUser(getUserConfig().getClientUserId());
+            if (user == null) {
+                user = getUserConfig().getCurrentUser();
+                if (user == null) {
+                    return;
+                }
+                getMessagesController().putUser(user, false);
+            } else {
+                getUserConfig().setCurrentUser(user);
+            }
+            final TLRPC.TL_photos_photo photos = (TLRPC.TL_photos_photo) response;
+            final TLRPC.PhotoSize small = FileLoader.getClosestPhotoSizeWithSize(photos.photo.sizes, 150);
+            final TLRPC.PhotoSize big = FileLoader.getClosestPhotoSizeWithSize(photos.photo.sizes, 800);
+            user.photo = new TLRPC.TL_userProfilePhoto();
+            user.photo.photo_id = photos.photo.id;
+            if (small != null) {
+                user.photo.photo_small = small.location;
+            }
+            if (big != null) {
+                user.photo.photo_big = big.location;
+            }
+            getMessagesController().getDialogPhotos(user.id).addPhotoAtStart(photos.photo);
+            final ArrayList<TLRPC.User> users = new ArrayList<>();
+            users.add(user);
+            getMessagesStorage().putUsersAndChats(users, null, false, true);
+            final TLRPC.UserFull userFull = getMessagesController().getUserFull(getUserConfig().getClientUserId());
+            if (userFull != null) {
+                userFull.profile_photo = photos.photo;
+                getMessagesStorage().updateUserInfo(userFull, false);
+            }
+            getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_ALL);
+            getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);
+            getUserConfig().saveConfig(true);
+            if (listView != null) {
+                listView.adapter.update(true);
+            }
+        }));
+    }
+
+    private void alkuFillIos(ArrayList<UItem> items) {
+        final TLRPC.User user = getUserConfig().getCurrentUser();
+        items.add(UItem.asCustomShadow(alkuPhotoHeader(), 160));
+
+        firstNameRow = items.size();
+        items.add(UItem.asCustom(firstNameEdit));
+        lastNameRow = items.size();
+        items.add(UItem.asCustom(lastNameEdit));
+        items.add(UItem.asShadow(-1, alkuL("Укажите имя и, если хотите, добавьте фотографию для Вашего профиля.", "Enter your name and add an optional profile photo.", "输入你的名字，并可选择添加头像。", "أدخل اسمك وأضف صورة ملف شخصي اختيارية.")));
+        bioRow = items.size();
+        items.add(UItem.asCustom(bioEdit));
+        items.add(UItem.asShadow(bioInfo));
+
+        birthdayRow = items.size();
+        items.add(SettingsActivity.SettingCell.Factory.of(INFO_BIRTHDAY, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.filled_birthday, alkuL("День рождения", "Birthday", "生日", "تاريخ الميلاد"), null, birthday != null ? birthdayString(birthday) : alkuL("Добавить", "Add", "添加", "إضافة")));
+        items.add(UItem.asShadow(birthdayInfo));
+
+        if (user != null) {
+            numberRow = items.size();
+            items.add(SettingsActivity.SettingCell.Factory.of(INFO_PHONE, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_calls, alkuL("Номер", "Phone Number", "手机号码", "رقم الهاتف"), null, PhoneFormat.getInstance().format("+" + user.phone)));
+        }
+        usernameRow = items.size();
+        final String username = UserObject.getPublicUsername(user);
+        items.add(SettingsActivity.SettingCell.Factory.of(INFO_USERNAME, 0xFF7A6CF2, 0xFF5B4BE0, R.drawable.filled_chatlist_mention, alkuL("Имя пользователя", "Username", "用户名", "اسم المستخدم"), null, username != null ? "@" + username : ""));
+        items.add(SettingsActivity.SettingCell.Factory.of(BUTTON_ALKU_COLOR, 0xFF3AA2FF, 0xFF1B7CF2, R.drawable.menu_profile_colors, alkuL("Персональные цвета", "Your Color", "你的颜色", "لونك")));
+        channelRow = items.size();
+        items.add(SettingsActivity.SettingCell.Factory.of(BUTTON_CHANNEL, IconBackgroundColors.ORANGE.top, IconBackgroundColors.ORANGE.bottom, R.drawable.msg_filled_menu_channels, alkuL("Канал", "Channel", "频道", "قناة"), null, channel != null ? channel.title : alkuL("Добавить", "Add", "添加", "إضافة")));
+        if (hadHours) {
+            items.add(SettingsActivity.SettingCell.Factory.of(BUTTON_HOURS, IconBackgroundColors.ORANGE_DEEP.top, IconBackgroundColors.ORANGE_DEEP.bottom, R.drawable.filled_premium_hours, getString(R.string.EditProfileHours)));
+        }
+        if (hadLocation) {
+            items.add(SettingsActivity.SettingCell.Factory.of(BUTTON_LOCATION, IconBackgroundColors.RED.top, IconBackgroundColors.RED.bottom, R.drawable.filled_location, getString(R.string.EditProfileLocation)));
+        }
+        String automation = alkuL("Выкл.", "Off", "关", "إيقاف");
+        if (bots != null && !bots.isEmpty()) {
+            final StringBuilder value = new StringBuilder();
+            for (final TL_account.TL_connectedBot bot : bots) {
+                final TLRPC.User botUser = MessagesController.getInstance(currentAccount).getUser(bot.bot_id);
+                if (botUser != null) {
+                    if (value.length() > 0) value.append(", ");
+                    value.append(UserObject.getUserName(botUser));
+                }
+            }
+            automation = value.toString();
+        }
+        items.add(SettingsActivity.SettingCell.Factory.of(BUTTON_AI, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.premium_ai_editor, alkuL("Автоматизация чатов", "Chat Automation", "聊天自动化", "أتمتة الدردشة"), null, automation));
+        items.add(UItem.asShadow(-3, getString(R.string.EditProfileChatAutomationInfo)));
+
+        if (UserConfig.getActivatedAccountsCount() < UserConfig.MAX_ACCOUNT_COUNT) {
+            addAccountRow = items.size();
+            items.add(InfoCell.Factory.of(BUTTON_ADD_ACCOUNT, R.drawable.outline_add_account, alkuL("Добавить аккаунт", "Add Another Account", "添加其他账号", "إضافة حساب آخر"), null, 0).accent());
+            items.add(UItem.asShadow(null));
+        }
+        logoutRow = items.size();
+        items.add(InfoCell.Factory.of(BUTTON_LOGOUT, R.drawable.msg_leave, alkuL("Выйти", "Log Out", "退出登录", "تسجيل الخروج"), null, 0).red());
+        items.add(UItem.asShadow(-4, null));
+    }
+
+    // endregion
 
     private final ArrayList<Integer> accountNumbers = new ArrayList<>();
     private void updateAccounts() {
@@ -306,16 +499,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
                 accountNumbers.add(a);
             }
         }
-        Collections.sort(accountNumbers, (o1, o2) -> {
-            long l1 = UserConfig.getInstance(o1).loginTime;
-            long l2 = UserConfig.getInstance(o2).loginTime;
-            if (l1 > l2) {
-                return 1;
-            } else if (l1 < l2) {
-                return -1;
-            }
-            return 0;
-        });
+        org.telegram.messenger.AlkuGramAccountOrder.sort(accountNumbers); // AlkuGram: the user's account order
     }
 
     @Keep
@@ -342,6 +526,10 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         addAccountRow = -1;
         numberRow = -1;
         updateAccounts();
+        if (alkuIos) {
+            alkuFillIos(items);
+            return;
+        }
 
         items.add(UItem.asHeader(getString(R.string.EditProfileName)));
         firstNameRow = items.size();
@@ -543,6 +731,8 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             presentFragment(new LocationActivity());
         } else if (item.id == BUTTON_HOURS) {
             presentFragment(new OpeningHoursActivity());
+        } else if (item.id == BUTTON_ALKU_COLOR) {
+            presentFragment(new PeerColorActivity(0));
         } else if (item.id == BUTTON_AI) {
             presentFragment(new ChatbotsActivity());
         } else if (item.id == INFO_PHONE) {
@@ -668,20 +858,13 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     private void checkDone(boolean animated) {
         if (doneButton == null) return;
         final boolean hasChanges = hasChanges();
-        doneButton.setEnabled(hasChanges);
-        if (animated) {
-            doneButton.animate().alpha(hasChanges ? 1.0f : 0.0f).scaleX(hasChanges ? 1.0f : 0.0f).scaleY(hasChanges ? 1.0f : 0.0f).setDuration(180).start();
-        } else {
-            doneButton.setAlpha(hasChanges ? 1.0f : 0.0f);
-            doneButton.setScaleX(hasChanges ? 1.0f : 0.0f);
-            doneButton.setScaleY(hasChanges ? 1.0f : 0.0f);
-        }
+        doneButton.setActive(hasChanges, animated);
     }
 
     private boolean wasSaved = false;
     private int shiftDp = -4;
     private void processDone(boolean error) {
-        if (doneButtonDrawable.getProgress() > 0f) return;
+        if (doneButton.isLoading()) return;
 
         if (error && TextUtils.isEmpty(firstNameEdit.getText())) {
             BotWebViewVibrationEffect.APP_ERROR.vibrate();
@@ -689,7 +872,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             return;
         }
 
-        doneButtonDrawable.animateToProgress(1f);
+        doneButton.setLoading(true, true);
         TLRPC.User user = getUserConfig().getCurrentUser();
         TLRPC.UserFull userFull = getMessagesController().getUserFull(getUserConfig().getClientUserId());
         if (user == null || userFull == null) return;
@@ -764,7 +947,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             final TLObject req = requests.get(i);
             getConnectionsManager().sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
                 if (err != null) {
-                    doneButtonDrawable.animateToProgress(0f);
+                    doneButton.setLoading(false, true);
                     if (req instanceof TL_account.updateBirthday && err.text != null && err.text.startsWith("FLOOD_WAIT_")) {
                         if (getContext() != null) {
                             showDialog(
@@ -788,7 +971,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
                         getMessagesStorage().updateUserInfo(userFull, false);
                     }
                 } else if (res instanceof TLRPC.TL_boolFalse) {
-                    doneButtonDrawable.animateToProgress(0f);
+                    doneButton.setLoading(false, true);
                     BulletinFactory.of(this).createErrorBulletin(LocaleController.getString(R.string.UnknownError)).show();
                 } else {
                     wasSaved = true;
@@ -850,7 +1033,7 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         }
     }
 
-    private static class InfoCell extends LinearLayout {
+    private static class InfoCell extends LinearLayout implements Theme.Colorable {
 
         private final Theme.ResourcesProvider resourcesProvider;
 
@@ -899,9 +1082,16 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
             );
         }
 
-        private void updateColors() {
-            iconView.setColorFilter(new PorterDuffColorFilter(Theme.getColor(red ? Theme.key_text_RedBold : accent ? Theme.key_windowBackgroundWhiteBlueText : Theme.key_windowBackgroundWhiteBlackText, resourcesProvider), PorterDuff.Mode.SRC_IN));
-            icon2View.setColorFilter(new PorterDuffColorFilter(Theme.getColor(red ? Theme.key_text_RedBold : accent ? Theme.key_windowBackgroundWhiteBlueText : Theme.key_windowBackgroundWhiteBlackText, resourcesProvider), PorterDuff.Mode.SRC_IN));
+        private int appliedIconColor;
+
+        @Override
+        public void updateColors() {
+            final int iconColor = Theme.getColor(red ? Theme.key_text_RedBold : accent ? Theme.key_windowBackgroundWhiteBlueText : Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
+            if (iconColor != appliedIconColor || iconView.getColorFilter() == null || icon2View.getColorFilter() == null) {
+                appliedIconColor = iconColor;
+                iconView.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
+                icon2View.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
+            }
             titleView.setTextColor(Theme.getColor(red ? Theme.key_text_RedRegular : accent ? Theme.key_windowBackgroundWhiteBlueText : Theme.key_windowBackgroundWhiteBlackText, resourcesProvider));
             subtitleView.setTextColor(Theme.getColor(red ? Theme.key_text_RedRegular : accent ? Theme.key_windowBackgroundWhiteBlueText : Theme.key_windowBackgroundWhiteGrayText, resourcesProvider));
         }
@@ -949,158 +1139,8 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         }
     }
 
-    private static class ChooseChannelFragment extends UniversalFragment {
-
-        private AdminedChannelsFetcher channels;
-        private long selectedChannel;
-        private Utilities.Callback<TLRPC.Chat> whenSelected;
-
-        private String query;
-
-        public ChooseChannelFragment(
-            AdminedChannelsFetcher channels,
-            long selectedChannel,
-            Utilities.Callback<TLRPC.Chat> whenSelected
-        ) {
-            super();
-            this.channels = channels;
-            this.selectedChannel = selectedChannel;
-            this.whenSelected = whenSelected;
-            channels.subscribe(() -> {
-                if (listView != null) {
-                    listView.adapter.update(true);
-                }
-            });
-        }
-
-        private ActionBarMenuItem searchItem;
-
-        @Override
-        public View createView(Context context) {
-            searchItem = actionBar.createMenu().addItem(0, R.drawable.outline_header_search, getResourceProvider()).setIsSearchField(true).setActionBarMenuItemSearchListener(new ActionBarMenuItem.ActionBarMenuItemSearchListener() {
-                @Override
-                public void onSearchExpand() {}
-                @Override
-                public void onSearchCollapse() {
-                    query = null;
-                    if (listView != null) {
-                        listView.adapter.update(true);
-                    }
-                }
-
-                @Override
-                public void onTextChanged(EditText editText) {
-                    query = editText.getText().toString();
-                    if (listView != null) {
-                        listView.adapter.update(true);
-                    }
-                }
-            });
-            searchItem.setSearchFieldHint(LocaleController.getString(R.string.Search));
-            searchItem.setContentDescription(LocaleController.getString(R.string.Search));
-            searchItem.setVisibility(View.GONE);
-
-            super.createView(context);
-
-            listView.setSections();
-            actionBar.setAdaptiveBackground(listView);
-
-            return fragmentView;
-        }
-
-        @Override
-        protected CharSequence getTitle() {
-            return getString(R.string.EditProfileChannelTitle);
-        }
-
-        private final static int BUTTON_REMOVE = 1;
-        private final static int BUTTON_CREATE = 2;
-
-        @Override
-        protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
-            if (TextUtils.isEmpty(query) && selectedChannel != 0) {
-                items.add(UItem.asButton(BUTTON_REMOVE, R.drawable.msg_archive_hide, getString(R.string.EditProfileChannelHide)).red());
-                items.add(UItem.asShadow(null));
-            }
-            if (TextUtils.isEmpty(query)) {
-                items.add(UItem.asHeader(getString(R.string.EditProfileChannelSelect)));
-            }
-            int count = 0;
-            for (TLRPC.Chat chat : channels.chats) {
-                if (chat == null || ChatObject.isMegagroup(chat)) continue;
-                count++;
-                if (!TextUtils.isEmpty(query)) {
-                    String lq = query.toLowerCase(), lq2 = AndroidUtilities.translitSafe(lq);
-                    String c = chat.title.toLowerCase(), c2 = AndroidUtilities.translitSafe(c);
-                    if (!(
-                        c.startsWith(lq) || c.contains(" " + lq) ||
-                        c2.startsWith(lq2) || c2.contains(" " + lq2)
-                    )) {
-                        continue;
-                    }
-                }
-                items.add(UItem.asFilterChat(true, -chat.id).setChecked(selectedChannel == chat.id));
-            }
-            if (TextUtils.isEmpty(query) && count == 0) {
-                items.add(UItem.asButton(BUTTON_CREATE, R.drawable.msg_channel_create, getString(R.string.EditProfileChannelStartNew)).accent());
-            }
-            items.add(UItem.asShadow(null));
-            if (searchItem != null) {
-                searchItem.setVisibility(count > 5 ? View.VISIBLE : View.GONE);
-            }
-        }
-
-        private boolean invalidateAfterPause = false;
-
-        @Override
-        public void onResume() {
-            super.onResume();
-            if (invalidateAfterPause) {
-                channels.invalidate();
-                channels.subscribe(() -> {
-                    if (listView != null) {
-                        listView.adapter.update(true);
-                    }
-                });
-                invalidateAfterPause = false;
-            }
-        }
-
-        @Override
-        protected void onClick(UItem item, View view, int position, float x, float y) {
-            if (item.id == BUTTON_REMOVE) {
-                whenSelected.run(null);
-                finishFragment();
-            } else if (item.id == BUTTON_CREATE) {
-                invalidateAfterPause = true;
-                SharedPreferences preferences = MessagesController.getGlobalMainSettings();
-                if (!BuildVars.DEBUG_VERSION && preferences.getBoolean("channel_intro", false)) {
-                    Bundle args = new Bundle();
-                    args.putInt("step", 0);
-                    presentFragment(new ChannelCreateActivity(args));
-                } else {
-                    presentFragment(new ActionIntroActivity(ActionIntroActivity.ACTION_TYPE_CHANNEL_CREATE));
-                    preferences.edit().putBoolean("channel_intro", true).apply();
-                }
-            } else if (item.viewType == UniversalAdapter.VIEW_TYPE_FILTER_CHAT_CHECK) {
-                finishFragment();
-                whenSelected.run(getMessagesController().getChat(-item.dialogId));
-            }
-        }
-
-        @Override
-        protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
-            return false;
-        }
-    }
-
     @Override
     public boolean isSupportEdgeToEdge() {
         return true;
-    }
-    @Override
-    public void onInsets(int left, int top, int right, int bottom) {
-        listView.setPadding(0, 0, 0, bottom);
-        listView.setClipToPadding(false);
     }
 }

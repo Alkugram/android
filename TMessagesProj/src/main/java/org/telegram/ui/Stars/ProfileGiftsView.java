@@ -67,6 +67,89 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     public float expandProgress, collapseProgress;
     public boolean isOpening;
 
+    // region AlkuGram: the iOS header's gift orbit (as in the Mac client)
+
+    public org.telegram.ui.AlkuGram.AlkuGramProfileGiftOrbitView orbitFront;
+
+    /** The near half of the orbit, to be placed above the avatar; the far half is drawn here, behind it. */
+    public View createOrbitFront() {
+        if (orbitFront == null) {
+            orbitFront = new org.telegram.ui.AlkuGram.AlkuGramProfileGiftOrbitView(getContext(), new org.telegram.ui.AlkuGram.AlkuGramProfileGiftOrbitView.Host() {
+                @Override
+                public boolean getAvatar(float[] out) {
+                    final float w = avatarContainer.getWidth() * avatarContainer.getScaleX();
+                    if (w <= 0) return false;
+                    out[0] = avatarContainer.getX() + w / 2f;
+                    out[1] = avatarContainer.getY() + avatarContainer.getHeight() * avatarContainer.getScaleY() / 2f;
+                    out[2] = w / 2f;
+                    return true;
+                }
+
+                @Override
+                public float getSuck() {
+                    return Math.max(1f - collapseProgress, expandProgress);
+                }
+
+                @Override
+                public float getAlpha() {
+                    final float closedAlpha = Utilities.clamp01((expandY - (AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight())) / dp(50));
+                    return (active ? 1f : 0f) * ProfileGiftsView.this.getAlpha() * (1f - actionBarProgress) * closedAlpha;
+                }
+
+                @Override
+                public float getClipBottom() {
+                    return expandY;
+                }
+
+                @Override
+                public void onGiftTap(String id) {
+                    for (Gift gift : gifts) {
+                        if (id.equals(orbitId(gift))) {
+                            onGiftClick(gift);
+                            return;
+                        }
+                    }
+                }
+
+                @Override
+                public void invalidateBack() {
+                    ProfileGiftsView.this.invalidate();
+                }
+            });
+            updateOrbitItems();
+        }
+        return orbitFront;
+    }
+
+    private boolean orbitMode() {
+        return orbitFront != null && org.telegram.messenger.AlkuGramConfig.iosHeader();
+    }
+
+    private static String orbitId(Gift gift) {
+        return gift.slug != null ? gift.slug : String.valueOf(gift.id);
+    }
+
+    private void updateOrbitItems() {
+        if (orbitFront == null) return;
+        final ArrayList<org.telegram.ui.AlkuGram.AlkuGramProfileGiftOrbitView.Item> items = new ArrayList<>();
+        for (Gift gift : gifts) {
+            final org.telegram.ui.AlkuGram.AlkuGramProfileGiftOrbitView.Item item = new org.telegram.ui.AlkuGram.AlkuGramProfileGiftOrbitView.Item(orbitId(gift), gift.color, gift.id);
+            item.emoji = gift.emojiDrawable;
+            item.pattern = gift.patternDrawable;
+            items.add(item);
+            if (items.size() == 12) break;
+        }
+        orbitFront.setItems(items);
+    }
+
+    @Override
+    public void setAlpha(float alpha) {
+        super.setAlpha(alpha);
+        if (orbitFront != null) orbitFront.invalidate();
+    }
+
+    // endregion
+
     public void setExpandProgress(float progress) {
         if (this.expandProgress != progress) {
             this.expandProgress = progress;
@@ -131,10 +214,11 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
 
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.starUserGiftsLoaded);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starUserGiftsLoaded);
 
         for (Gift gift : gifts) {
             gift.emojiDrawable.addView(this);
+            if (gift.patternDrawable != null) gift.patternDrawable.addView(this);
         }
 
         update();
@@ -148,6 +232,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
 
         for (Gift gift : gifts) {
             gift.emojiDrawable.removeView(this);
+            if (gift.patternDrawable != null) gift.patternDrawable.removeView(this);
         }
     }
 
@@ -167,6 +252,8 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         public final long documentId;
         public final int color;
         public final String slug;
+        public final TLRPC.Document patternDocument;
+        public AnimatedEmojiDrawable patternDrawable;
         private StarsReactionsSheet.Particles particles;
 
         public int position = -1;
@@ -178,10 +265,13 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
             final TL_stars.starGiftAttributeBackdrop backdrop = findAttribute(gift.attributes, TL_stars.starGiftAttributeBackdrop.class);
             color = backdrop.center_color | 0xFF000000;
             slug = gift.slug;
+            final TL_stars.starGiftAttributePattern pattern = findAttribute(gift.attributes, TL_stars.starGiftAttributePattern.class);
+            patternDocument = pattern == null ? null : pattern.document;
             initParticles();
         }
 
         public Gift(TLRPC.TL_emojiStatusCollectible status) {
+            patternDocument = null;
             id = status.collectible_id;
             document = null;
             documentId = status.document_id;
@@ -213,6 +303,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
             gradient = b.gradient;
             emojiDrawable = b.emojiDrawable;
             gradientPaint = b.gradientPaint;
+            patternDrawable = b.patternDrawable;
             animatedFloat = b.animatedFloat;
             particles = b.particles;
             position = b.position;
@@ -257,11 +348,11 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     public int maxCount;
 
     public void update() {
-        if (!MessagesController.getInstance(currentAccount).enableGiftsInProfile) {
+        if (!MessagesController.getInstance(currentAccount).config.enableGiftsInProfile.get()) {
             return;
         }
 
-        maxCount = MessagesController.getInstance(currentAccount).stargiftsPinnedToTopLimit;
+        maxCount = MessagesController.getInstance(currentAccount).config.stargiftsPinnedToTopLimit.get();
         oldGifts.clear();
         oldGifts.addAll(gifts);
         gifts.clear();
@@ -323,6 +414,14 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
                 } else {
                     g.emojiDrawable = AnimatedEmojiDrawable.make(currentAccount, AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES, g.documentId);
                 }
+                if (g.patternDocument != null && orbitFront != null) {
+                    // The gift's pattern symbols, which the sparkles grow into while the drop is held.
+                    g.patternDrawable = AnimatedEmojiDrawable.make(currentAccount, AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES, g.patternDocument);
+                    g.patternDrawable.setColorFilter(new android.graphics.PorterDuffColorFilter(0xFFFFFFFF, android.graphics.PorterDuff.Mode.SRC_IN));
+                    if (isAttachedToWindow()) {
+                        g.patternDrawable.addView(this);
+                    }
+                }
                 g.animatedFloat = new AnimatedFloat(this, 0, 320, null);
                 g.animatedFloat.force(0.0f);
                 if (isAttachedToWindow()) {
@@ -348,6 +447,10 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
             if (newGift == null) {
                 g.emojiDrawable.removeView(this);
                 g.emojiDrawable = null;
+                if (g.patternDrawable != null) {
+                    g.patternDrawable.removeView(this);
+                    g.patternDrawable = null;
+                }
                 g.gradient = null;
             } else {
                 positions.remove((Object) g.position);
@@ -366,6 +469,9 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
 
         if (changed)
             invalidate();
+        if (changed || orbitFront != null && orbitFront.isEmpty() != gifts.isEmpty()) {
+            updateOrbitItems();
+        }
     }
 
     private final TimeInterpolator giftCollapseXInterpolator = new DecelerateInterpolator();
@@ -373,6 +479,15 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
 
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
+        if (orbitMode()) {
+            if (orbitFront.stepFrame(getWidth())) {
+                invalidate();
+            }
+            // This view's own alpha is already on the canvas.
+            final float closedAlpha = Utilities.clamp01((expandY - (AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight())) / dp(50));
+            orbitFront.drawHalf(canvas, false, (1f - actionBarProgress) * closedAlpha);
+            return;
+        }
         if (gifts.isEmpty() || expandProgress >= 1.0f || collapseProgress <= 0f) return;
 
         final float realX = avatarContainer.getX();
@@ -479,7 +594,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (!active) return false;
+        if (!active || orbitMode()) return false;
         final Gift hit = getGiftUnder(event.getX(), event.getY());
         if (event.getAction() == MotionEvent.ACTION_DOWN) {
             pressedGift = hit;

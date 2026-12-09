@@ -145,6 +145,9 @@ public class SimpleTextView extends View implements Drawable.Callback {
     public SimpleTextView(Context context) {
         super(context);
         textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        if (org.telegram.messenger.AlkuGramConfig.iosDesign) {
+            textPaint.setTypeface(org.telegram.messenger.AlkuGramIosDesign.regular()); // AlkuGram "Дизайн iOS": Inter
+        }
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
 
@@ -241,7 +244,8 @@ public class SimpleTextView extends View implements Drawable.Callback {
     }
 
     public void setEllipsizeByGradient(boolean value, Boolean forceLeft) {
-        if (scrollNonFitText == value) {
+        // AlkuGram: compare with the gradient flag itself (turning the gradient off never worked).
+        if (ellipsizeByGradient == value && scrollNonFitText == value) {
             return;
         }
         ellipsizeByGradient = value;

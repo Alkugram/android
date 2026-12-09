@@ -3,7 +3,6 @@ package org.telegram.ui;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Canvas;
-import android.os.Build;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -13,6 +12,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.DefaultItemAnimator;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -28,6 +28,7 @@ import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Cells.AvailableReactionCell;
 import org.telegram.ui.Cells.TextInfoPrivacyCell;
@@ -44,6 +45,9 @@ import java.util.List;
 
 public class ReactionsDoubleTapManageActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
 
+    // AlkuGram: "Тройное нажатие" under the quick reaction, like the iOS Quick Reaction screen.
+    private final org.telegram.ui.AlkuGram.AlkuGramInlineSettings alkuSettings = new org.telegram.ui.AlkuGram.AlkuGramInlineSettings(this, org.telegram.ui.AlkuGram.AlkuGramInlineSettings.REACTIONS, org.telegram.ui.AlkuGram.AlkuGramInlineSettings.REACTIONS_INFO);
+
     private LinearLayout contentView;
     private RecyclerListView listView;
     private RecyclerView.Adapter listAdapter;
@@ -58,20 +62,35 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
         super();
     }
 
+    private NotificationCenter.ObserversGroup observersGroup;
+
     @Override
     public boolean onFragmentCreate() {
-        getNotificationCenter().addObserver(this, NotificationCenter.reactionsDidLoad);
-        getNotificationCenter().addObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
+        if (observersGroup != null) {
+            observersGroup.removeAllObservers();
+            observersGroup = null;
+        }
+
+        observersGroup = getNotificationCenter()
+            .createObserversGroup(this)
+            .add(NotificationCenter.reactionsDidLoad)
+            .add(NotificationCenter.currentUserPremiumStatusChanged);
+
         return super.onFragmentCreate();
     }
 
     @Override
-    public View createView(Context context) {
-        actionBar.setTitle(LocaleController.getString(R.string.Reactions));
-        actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        actionBar.setAllowOverlayTitle(true);
+    protected boolean useSimpleActionBar() {
+        return true;
+    }
 
-        actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
+    @Override
+    public View createView(Context context) {
+        setHasOwnBackground(true);
+        simpleActionBar.setTitle(LocaleController.getString(R.string.Reactions));
+        simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+
+        simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
                 if (id == -1) {
@@ -80,18 +99,17 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
             }
         });
 
-        LinearLayout linaerLayout = new LinearLayout(context);
-        linaerLayout.setOrientation(LinearLayout.VERTICAL);
+        final FrameLayout frameLayout = new FrameLayout(context);
 
         listView = new RecyclerListView(context);
         listView.setSections();
-        actionBar.setAdaptiveBackground(listView);
+        listView.setSectionsDrawBackground(true);
         ((DefaultItemAnimator)listView.getItemAnimator()).setSupportsChangeAnimations(false);
         listView.setLayoutManager(new LinearLayoutManager(context));
         listView.setAdapter(listAdapter = new RecyclerListView.SelectionAdapter() {
             @Override
             public boolean isEnabled(RecyclerView.ViewHolder holder) {
-                return holder.getItemViewType() == 3 || holder.getItemViewType() == 2;
+                return holder.getItemViewType() == 3 || holder.getItemViewType() == 2 || holder.getItemViewType() == 11;
             }
 
             @NonNull
@@ -99,11 +117,20 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
             public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
                 View view;
                 switch (viewType) {
+                    case 10:
+                        view = new org.telegram.ui.Cells.HeaderCell(context);
+                        view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                        break;
+                    case 11:
+                        view = new org.telegram.ui.Cells.TextSettingsCell(context);
+                        view.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+                        break;
+                    case 12:
+                        view = new TextInfoPrivacyCell(context);
+                        break;
                     case 0:
                         ThemePreviewMessagesCell messagesCell = new ThemePreviewMessagesCell(context, parentLayout, ThemePreviewMessagesCell.TYPE_REACTIONS_DOUBLE_TAP);
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-                            messagesCell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-                        }
+                        messagesCell.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
                         messagesCell.fragment = ReactionsDoubleTapManageActivity.this;
                         view = messagesCell;
                         break;
@@ -140,6 +167,9 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
 
             @Override
             public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+                if (alkuSettings.bind(holder.itemView, position)) {
+                    return;
+                }
                 switch (getItemViewType(position)) {
                     case 1:
                         AvailableReactionCell reactionCell = (AvailableReactionCell) holder.itemView;
@@ -156,6 +186,10 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
 
             @Override
             public int getItemViewType(int position) {
+                int alkuType = alkuSettings.viewType(position, 10, -1, 11, 12);
+                if (alkuType >= 0) {
+                    return alkuType;
+                }
                 if (position == previewRow) {
                     return 0;
                 }
@@ -172,6 +206,9 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
             }
         });
         listView.setOnItemClickListener((view, position) -> {
+            if (alkuSettings.onClick(view, position)) {
+                return;
+            }
             if (view instanceof AvailableReactionCell) {
                 AvailableReactionCell cell = (AvailableReactionCell) view;
                 if (cell.locked && !getUserConfig().isPremium()) {
@@ -184,26 +221,25 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
                 showSelectStatusDialog((SetDefaultReactionCell) view);
             }
         });
-        linaerLayout.addView(listView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        fragmentView = contentView = linaerLayout;
+        frameLayout.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
+        fragmentView = frameLayout;
         updateColors();
         updateRows();
 
-        return contentView;
+        return frameLayout;
     }
 
     private class SetDefaultReactionCell extends FrameLayout {
 
-        private TextView textView;
-        private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable imageDrawable;
+        private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable imageDrawable;
 
         public SetDefaultReactionCell(Context context) {
             super(context);
 
-            textView = new TextView(context);
+            TextView textView = new TextView(context);
             textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
-            textView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+            ThemeBind.textColor(textView, Theme.key_windowBackgroundWhiteBlackText, ReactionsDoubleTapManageActivity.this.getResourceProvider());
             textView.setText(LocaleController.getString(R.string.DoubleTapSetting));
             addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL | Gravity.FILL_HORIZONTAL, 20, 0, 48, 0));
 
@@ -263,7 +299,7 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
     }
 
     private SelectAnimatedEmojiDialog.SelectAnimatedEmojiDialogWindow selectAnimatedEmojiDialog;
-    public void showSelectStatusDialog(SetDefaultReactionCell cell) {
+    private void showSelectStatusDialog(SetDefaultReactionCell cell) {
         if (selectAnimatedEmojiDialog != null) {
             return;
         }
@@ -343,6 +379,7 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
         rowCount = 0;
         previewRow = rowCount++;
         infoRow = rowCount++;
+        rowCount = alkuSettings.allocate(rowCount);
         if (UserConfig.getInstance(currentAccount).isPremium()) {
             reactionsStartRow = -1;
             premiumReactionRow = rowCount++;
@@ -355,8 +392,10 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
     @Override
     public void onFragmentDestroy() {
         super.onFragmentDestroy();
-        getNotificationCenter().removeObserver(this, NotificationCenter.reactionsDidLoad);
-        getNotificationCenter().removeObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
+        if (observersGroup != null) {
+            observersGroup.removeAllObservers();
+            observersGroup = null;
+        }
     }
 
     private List<TLRPC.TL_availableReaction> getAvailableReactions() {
@@ -384,7 +423,6 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
 
     @SuppressLint("NotifyDataSetChanged")
     private void updateColors() {
-        contentView.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundGray));
         listAdapter.notifyDataSetChanged();
     }
 
@@ -405,9 +443,9 @@ public class ReactionsDoubleTapManageActivity extends BaseFragment implements No
         return true;
     }
 
+    @Nullable
     @Override
-    public void onInsets(int left, int top, int right, int bottom) {
-        listView.setPadding(0, 0, 0, bottom);
-        listView.setClipToPadding(false);
+    protected RecyclerListView getListViewForSimpleGlass() {
+        return listView;
     }
 }

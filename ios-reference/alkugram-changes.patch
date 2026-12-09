@@ -725,9 +725,9 @@ index 0000000000..61dea49ba2
 @@ -0,0 +1,14 @@
 +{
 +	"bundle_id": "org.a15e9f7364354a13.Telegram",
-+	"api_id": "",
-+	"api_hash": "",
-+	"team_id": "",
++	"api_id": "28531907",
++	"api_hash": "e3c22cf5dfc1109e500880ab0e6752c5",
++	"team_id": "7CF29P5KHK",
 +	"app_center_id": "0",
 +	"is_internal_build": "false",
 +	"is_appstore_build": "false",
@@ -752,9 +752,9 @@ index 0000000000..fe1c01f709
 @@ -0,0 +1,14 @@
 +{
 +	"bundle_id": "org.a15e9f7364354a13.Telegram",
-+	"api_id": "",
-+	"api_hash": "",
-+	"team_id": "",
++	"api_id": "28531907",
++	"api_hash": "e3c22cf5dfc1109e500880ab0e6752c5",
++	"team_id": "7CF29P5KHK",
 +	"app_center_id": "0",
 +	"is_internal_build": "true",
 +	"is_appstore_build": "false",

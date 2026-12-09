@@ -11,16 +11,13 @@ import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Matrix;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffColorFilter;
 import android.graphics.RadialGradient;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.RenderNode;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
-import android.os.Build;
 import android.os.Bundle;
 import android.text.Layout;
 import android.view.HapticFeedbackConstants;
@@ -46,7 +43,8 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.Utilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatMessageCell;
-import org.telegram.ui.ProfileActivity;
+import org.telegram.ui.Components.blur3.BlurredBackgroundDrawableViewFactory;
+import org.telegram.ui.Components.blur3.drawable.BlurredBackgroundDrawable;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -64,16 +62,15 @@ public class ProfileActionsView extends View {
     public boolean isAnimatingCallAction = false;
     public boolean isOpeningLayout = true;
     public float clipHeight = -1;
-    private final Path clipAvatarPath = new Path();
-    private final Path clipPath = new Path();
-    private ProfileActivity.AvatarImageView avatarView;
-    private float renderNodeScale;
-    private float renderNodeTranslateY;
-    private RenderNode renderNode;
+
+    /** The buttons' glass, one drawable per drawn button in order; without it they are filled with their color. */
+    @Nullable
+    private BlurredBackgroundDrawableViewFactory glassFactory;
+    private final ArrayList<BlurredBackgroundDrawable> glass = new ArrayList<>();
+    private int glassUsed;
 
     private int activeCount = 0;
     private final int targetHeight;
-    private boolean ignoreRect = false;
     private float currentHeight = 0;
 
     private OnActionClickListener onActionClickListener = null;
@@ -107,6 +104,19 @@ public class ProfileActionsView extends View {
     public static final int KEY_EDIT_USERNAME = 15;
     public static final int KEY_EDIT_INFO = 16;
     public static final int KEY_SETTINGS = 17;
+    /** AlkuGram "Дизайн iOS": search in the chat and the "more" menu, as in the iOS profile. */
+    public static final int KEY_SEARCH = 18;
+    public static final int KEY_MORE = 19;
+
+    public boolean alkuIos;
+    /** iOS: opened from this person's chat — no "Message" button, the row searches the chat instead. */
+    public boolean alkuOpenedFromChat = true;
+
+    /** The on-screen bounds of an action button, for anchoring its menu. */
+    public RectF alkuGetActionRect(int key) {
+        final Action a = find(key);
+        return a == null ? null : new RectF(a.rect);
+    }
 
     private boolean isApplying;
     private boolean isNotificationsEnabled;
@@ -143,22 +153,34 @@ public class ProfileActionsView extends View {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
 
-    public void drawingBlur(boolean drawing) {
-        if (ignoreRect != drawing || renderNode != null) {
-            ignoreRect = drawing;
-            renderNode = null;
-            avatarView = null;
-            invalidate();
-        }
+    /** The buttons on glass, see {@link ProfileButtonsGlass#actionsFactory}. */
+    public void setGlassFactory(@Nullable BlurredBackgroundDrawableViewFactory factory) {
+        glassFactory = factory;
+        glass.clear();
+        glassUsed = 0;
+        invalidate();
     }
 
-    public void drawingBlur(RenderNode renderNode, ProfileActivity.AvatarImageView avatarView, float scale, float dy) {
-        this.ignoreRect = false;
-        this.renderNode = renderNode;
-        this.avatarView = avatarView;
-        this.renderNodeScale = scale;
-        this.renderNodeTranslateY = dy;
-        invalidate();
+    private void drawGlass(Canvas canvas, RectF rect, float radius, float alpha) {
+        if (glassUsed == glass.size()) {
+            final BlurredBackgroundDrawable created = glassFactory.create(this, ProfileButtonsGlass.NO_COLORS).setRadius(radius);
+            created.alkuFestiveRole = org.telegram.messenger.AlkuGramFestive.ROLE_PROFILE_BUTTON;
+            glass.add(created);
+        }
+        final BlurredBackgroundDrawable drawable = glass.get(glassUsed++);
+        drawable.setBounds((int) rect.left, (int) rect.top, (int) Math.ceil(rect.right), (int) Math.ceil(rect.bottom));
+        drawable.setAlpha((int) (0xFF * alpha));
+        drawable.draw(canvas);
+    }
+
+    /** The glass of the buttons that are not drawn any more is out of the capture. */
+    private void hideUnusedGlass() {
+        for (int i = glassUsed; i < glass.size(); i++) {
+            final BlurredBackgroundDrawable drawable = glass.get(i);
+            if (!drawable.getBounds().isEmpty()) {
+                drawable.setBounds(0, 0, 0, 0);
+            }
+        }
     }
 
     public void setOnActionClickListener(OnActionClickListener onActionClickListener) {
@@ -236,9 +258,11 @@ public class ProfileActionsView extends View {
 
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
+        glassUsed = 0;
         if (clipHeight >= 0f) {
             final float bottom = clipHeight - getY();
             if (bottom <= 0) {
+                hideUnusedGlass();
                 return;
             }
             canvas.clipRect(0f, 0f, getMeasuredWidth(), bottom);
@@ -247,6 +271,7 @@ public class ProfileActionsView extends View {
         float height = Math.max(0f, currentHeight - ypadding - top);
 
         if (height <= 0f) {
+            hideUnusedGlass();
             return;
         }
 
@@ -254,10 +279,6 @@ public class ProfileActionsView extends View {
         final float width = getItemWidth();
         float left = xpadding;
         float r = getRoundRadius();
-
-        if (renderNode != null) {
-            clipPath.rewind();
-        }
 
         Action newFirstAction = null, newLastAction = null;
         int c = actions.size();
@@ -276,15 +297,6 @@ public class ProfileActionsView extends View {
             }
 
             action.updatePosition();
-            if (renderNode != null) {
-                AndroidUtilities.rectTmp.set(action.rect);
-                AndroidUtilities.rectTmp.inset(
-                    action.rect.width() / 2.0f * (1.0f - action.getScale()),
-                    action.rect.height() / 2.0f * (1.0f - action.getScale())
-                );
-                AndroidUtilities.rectTmp.inset(-1, -1);
-                clipPath.addRoundRect(AndroidUtilities.rectTmp, r, r, Path.Direction.CCW);
-            }
         }
         firstAction = newFirstAction;
         lastAction = newLastAction;
@@ -292,43 +304,44 @@ public class ProfileActionsView extends View {
         float fraction = Utilities.clamp01(height / targetHeight);
         float alphaFraction1 = Utilities.clamp01((fraction - 0.2f) / 0.8f);
         if (alphaFraction1 <= 0f) {
+            hideUnusedGlass();
             return;
         }
 
-        if (!ignoreRect) {
-            for (int i = 0; i < c; i++) {
-                Action action = actions.get(i);
-                if (!action.isDeleted) {
-                    AndroidUtilities.rectTmp.set(action.rect);
-                    AndroidUtilities.rectTmp.inset(
-                        action.rect.width() / 2.0f * (1.0f - action.getScale()),
-                        action.rect.height() / 2.0f * (1.0f - action.getScale())
-                    );
-                    int wasAlpha = paint.getAlpha();
-                    int newAlpha = (int) (action.getAlpha() * alphaFraction1 * wasAlpha);
-                    paint.setAlpha((int) (newAlpha * (radialGradient != null ? 0.1f : 1f)));
-
-                    if (SharedConfig.shadowsInSections && isButtonColorLight() && parentExpanded < 0.5f) {
-                        paint.setShadowLayer(dpf2(1.5f), 0, 0, Theme.multAlpha(Color.BLACK & 0x20FFFFFF, (newAlpha / 255f * (radialGradient != null ? 0.1f : 1f))));
-                    } else {
-                        paint.setShadowLayer(0, 0, 0, 0);
-                    }
-
-                    canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, paint);
-                    if (radialGradient != null) {
-                        int wasAlpha2 = shaderPaint.getAlpha();
-                        shaderPaint.setAlpha((int) (action.getAlpha() * alphaFraction1 * wasAlpha2));
-                        matrix.setTranslate(AndroidUtilities.rectTmp.left, AndroidUtilities.rectTmp.top);
-                        radialGradient.setLocalMatrix(matrix);
-                        canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, shaderPaint);
-                        shaderPaint.setAlpha(wasAlpha2);
-                    }
-                    paint.setAlpha(wasAlpha);
-                }
+        for (int i = 0; i < c; i++) {
+            Action action = actions.get(i);
+            if (action.isDeleted) {
+                continue;
             }
-        }
+            AndroidUtilities.rectTmp.set(action.rect);
+            AndroidUtilities.rectTmp.inset(
+                action.rect.width() / 2.0f * (1.0f - action.getScale()),
+                action.rect.height() / 2.0f * (1.0f - action.getScale())
+            );
+            if (glassFactory != null) {
+                drawGlass(canvas, AndroidUtilities.rectTmp, r, action.getAlpha() * alphaFraction1);
+                continue;
+            }
+            int wasAlpha = paint.getAlpha();
+            int newAlpha = (int) (action.getAlpha() * alphaFraction1 * wasAlpha);
+            paint.setAlpha((int) (newAlpha * (radialGradient != null ? 0.1f : 1f)));
+            paint.setShadowLayer(0, 0, 0, 0);
 
-        drawRenderNode(canvas);
+            canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, paint);
+            if (radialGradient != null) {
+                int wasAlpha2 = shaderPaint.getAlpha();
+                shaderPaint.setAlpha((int) (action.getAlpha() * alphaFraction1 * wasAlpha2));
+                matrix.setTranslate(AndroidUtilities.rectTmp.left, AndroidUtilities.rectTmp.top);
+                radialGradient.setLocalMatrix(matrix);
+                canvas.drawRoundRect(AndroidUtilities.rectTmp, r, r, shaderPaint);
+                shaderPaint.setAlpha(wasAlpha2);
+            }
+            paint.setAlpha(wasAlpha);
+            org.telegram.ui.AlkuGram.AlkuGramFestiveDecor.draw(this, canvas, org.telegram.messenger.AlkuGramFestive.ROLE_PROFILE_BUTTON,
+                AndroidUtilities.rectTmp.left, AndroidUtilities.rectTmp.top, AndroidUtilities.rectTmp.width(), AndroidUtilities.rectTmp.height(),
+                Math.min(r, AndroidUtilities.dp(16)), action.getAlpha() * alphaFraction1);
+        }
+        hideUnusedGlass();
 
         float alphaFraction2 = Utilities.clamp01((fraction - 0.4f) / 0.6f);
         if (alphaFraction2 > 0f) {
@@ -336,40 +349,6 @@ public class ProfileActionsView extends View {
                 drawAction(canvas, actions.get(i), fraction, alphaFraction2);
             }
         }
-    }
-
-    private void drawRenderNode(Canvas canvas) {
-        if (renderNode == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !renderNode.hasDisplayList() || !canvas.isHardwareAccelerated()) {
-            return;
-        }
-
-        canvas.save();
-        if (avatarView != null) {
-            View v = (View) avatarView.getParent();
-            float vl = v.getX();
-            float vt = v.getY() - getTranslationY();
-            float vw = v.getWidth() * v.getScaleX();
-            float vh = v.getHeight() * v.getScaleY();
-
-            clipAvatarPath.rewind();
-            clipAvatarPath.addRoundRect(
-                    vl,
-                    vt,
-                    vl + vw,
-                    vt + vh,
-                    avatarView.getRoundRadiusForExpand() * v.getScaleX(),
-                    avatarView.getRoundRadiusForExpand() * v.getScaleY(),
-                    Path.Direction.CCW
-            );
-            canvas.clipPath(clipAvatarPath);
-        }
-
-        canvas.clipPath(clipPath);
-        canvas.translate(0f, renderNodeTranslateY);
-        canvas.scale(renderNodeScale, renderNodeScale);
-        canvas.drawRenderNode(renderNode);
-
-        canvas.restore();
     }
 
     public void stopLoading(int key) {
@@ -410,10 +389,8 @@ public class ProfileActionsView extends View {
         }
 
         final boolean isButtonColorLight = isButtonColorLight();
-        float useFilledWhiteIcon = !isButtonColorLight ? 1 : MathUtils.clamp((parentExpanded - 0.75f) / 0.25f, 0, 1);
-        if (isButtonColorLight && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            useFilledWhiteIcon = 0f;
-        }
+        // over the photo the buttons are the dimmed photo on every Android (see ProfileButtonsGlass): white icons there
+        final float useFilledWhiteIcon = !isButtonColorLight ? 1 : MathUtils.clamp((parentExpanded - 0.75f) / 0.25f, 0, 1);
 
         final int textColor = ColorUtils.blendARGB(Color.BLACK, Color.WHITE, useFilledWhiteIcon);
         if (lastColorFilter == null || lastColorFilterColor != textColor) {
@@ -767,6 +744,37 @@ public class ProfileActionsView extends View {
                 out.add(getOrCreate(KEY_STOP));
                 break;
         }
+        if (alkuIos) {
+            // iOS row: call, video, mute, search, more (the rest lives in "more").
+            final boolean alkuMessageRow = mode == MODE_USER && !alkuOpenedFromChat && allAvailableActions.contains(KEY_MESSAGE);
+            if (alkuMessageRow) {
+                // Like iOS outside the chat: message, mute, call, video, more.
+                out.clear();
+                insertIfAvailable(out, KEY_MESSAGE);
+                insertIfAvailable(out, KEY_NOTIFICATION);
+                insertIfAvailable(out, KEY_CALL);
+                insertIfAvailable(out, KEY_VIDEO);
+            } else if (mode == MODE_USER) {
+                out.clear();
+                insertIfAvailable(out, KEY_CALL);
+                insertIfAvailable(out, KEY_VIDEO);
+                insertIfAvailable(out, KEY_NOTIFICATION);
+            } else {
+                for (int i = out.size() - 1; i >= 0; i--) {
+                    final int k = out.get(i).key;
+                    if (k == KEY_MESSAGE || k == KEY_GIFT || k == KEY_SHARE || k == KEY_STOP || k == KEY_REPORT) {
+                        out.remove(i);
+                    }
+                }
+            }
+            while (out.size() > (alkuMessageRow ? 4 : 3)) {
+                out.remove(out.size() - 1);
+            }
+            if (!alkuMessageRow) {
+                out.add(getOrCreate(KEY_SEARCH));
+            }
+            out.add(getOrCreate(KEY_MORE));
+        }
 
         AndroidUtilities.runOnUIThread(() -> {
             int oldCount = activeCount;
@@ -894,6 +902,14 @@ public class ProfileActionsView extends View {
                 newAction = new Action();
                 updateNotification(newAction, false);
                 break;
+            case KEY_SEARCH:
+                newAction = new Action(ActionButton.SEARCH);
+                break;
+            case KEY_MORE: {
+                newAction = new Action(ActionButton.MORE);
+                newAction.setText(org.telegram.messenger.AlkuGramLang.alkuL("Ещё", "More", "更多", "المزيد"));
+                break;
+            }
         }
 
         if (newAction != null) {
@@ -1231,7 +1247,9 @@ public class ProfileActionsView extends View {
         SET_PHOTO(R.string.ProfileActionsEditPhoto2, R.drawable.filled_profile_photo, R.drawable.outline_profile_photo),
         EDIT_USERNAME(R.string.ProfileActionsEditUsername, R.drawable.filled_profile_edit_24, R.drawable.outline_profile_edit_24),
         EDIT_INFO(R.string.ProfileActionsEditInfo, R.drawable.filled_profile_edit_24, R.drawable.outline_profile_edit_24),
-        SETTINGS(R.string.Settings, R.drawable.filled_profile_settings, R.drawable.outline_profile_settings),;
+        SETTINGS(R.string.Settings, R.drawable.filled_profile_settings, R.drawable.outline_profile_settings),
+        SEARCH(R.string.Search, R.drawable.outline_search_1_24, R.drawable.outline_search_1_24),
+        MORE(R.string.AccDescrMoreOptions, R.drawable.alkugram_ios_more_24, R.drawable.alkugram_ios_more_24),;
 
         final @StringRes int title;
         final @DrawableRes int filledIcon;

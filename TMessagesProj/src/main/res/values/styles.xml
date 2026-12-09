@@ -13,6 +13,12 @@
         <item name="android:textViewStyle">@style/MyTextViewStyle</item>
     </style>
 
+    <!-- AlkuGram "Дизайн iOS": Inter for every TextView that does not set its own typeface. -->
+    <style name="Theme.TMessages.Ios" parent="Theme.TMessages">
+        <item name="android:fontFamily">@font/inter</item>
+        <item name="fontFamily">@font/inter</item>
+    </style>
+
     <style name="Theme.TMessages" parent="Theme.AppCompat.Light">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>

@@ -113,6 +113,12 @@ public class ConferenceCall {
     public static native long key_generate_temporary_private_key();
     public static native byte[] key_to_public_key(long private_key);
     public static native long key_from_public_key(byte[] public_key);
+    public static native long key_from_ecdh(long private_key_id, long public_key_id);
+    public static native void key_destroy(long key_id);
+
+    public static native byte[] encrypt_message_for_one(long secret_key_id, byte[] message);
+    public static native byte[] decrypt_message_for_one(long secret_key_id, byte[] encrypted_message);
+
 
     public static native byte[] call_create_zero_block(long private_key_id, CallState initial_state);
     public static native byte[] call_create_self_add_block(long private_key_id, byte[] previous_block, CallParticipant self);

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AlkuGram: kept-alive chat activity button (outline speech bubble with dots). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,3.5C6.8,3.5 2.75,7.1 2.75,11.5c0,2.3 1.1,4.35 2.9,5.8l-0.6,2.6c-0.12,0.55 0.45,0.98 0.95,0.72l3.1,-1.62c0.93,0.2 1.9,0.3 2.9,0.3c5.2,0 9.25,-3.6 9.25,-7.8S17.2,3.5 12,3.5zM12,5.3c4.3,0 7.45,2.85 7.45,6.2S16.3,17.7 12,17.7c-0.95,0 -1.86,-0.12 -2.72,-0.34c-0.2,-0.05 -0.42,-0.03 -0.61,0.07l-1.7,0.89l0.3,-1.34c0.07,-0.33 -0.06,-0.67 -0.33,-0.87C5.4,15 4.55,13.35 4.55,11.5C4.55,8.15 7.7,5.3 12,5.3zM8,10.25a1.25,1.25 0 1,0 0,2.5a1.25,1.25 0 1,0 0,-2.5zM12,10.25a1.25,1.25 0 1,0 0,2.5a1.25,1.25 0 1,0 0,-2.5zM16,10.25a1.25,1.25 0 1,0 0,2.5a1.25,1.25 0 1,0 0,-2.5z" />
+</vector>

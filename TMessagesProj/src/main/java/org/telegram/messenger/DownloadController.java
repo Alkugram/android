@@ -1547,10 +1547,15 @@ public class DownloadController extends BaseController implements NotificationCe
 
     }
 
+    // AlkuGram: documents whose "message not found" error was already shown (the error used to repeat endlessly).
+    private final java.util.HashSet<Long> alkuNotFoundShown = new java.util.HashSet<>();
+
     public void onDownloadFail(MessageObject parentObject, int reason) {
         if (parentObject == null) {
             return;
         }
+        // AlkuGram: a failed message is not put back into Downloads by the next load attempt of the same object.
+        parentObject.putInDownloadsStore = false;
 
         AndroidUtilities.runOnUIThread(() -> {
             boolean removed = false;
@@ -1566,7 +1571,13 @@ public class DownloadController extends BaseController implements NotificationCe
             if (removed) {
                 getNotificationCenter().postNotificationName(NotificationCenter.onDownloadingFilesChanged);
                 if (reason == 0) {
-                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR, LocaleController.formatString("MessageNotFound", R.string.MessageNotFound));
+                    // AlkuGram: media of a message deleted on the server (kept by AlkuGram) can no longer be loaded, which is
+                    // expected; for other files the error is shown once instead of on every retry.
+                    final TLRPC.Document failedDocument = parentObject.getDocument();
+                    final boolean alkuKeptDeleted = AlkuGramMessageStore.getInstance(currentAccount).isDeleted(parentObject);
+                    if (!alkuKeptDeleted && (failedDocument == null || alkuNotFoundShown.add(failedDocument.id))) {
+                        NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_ERROR, LocaleController.formatString("MessageNotFound", R.string.MessageNotFound));
+                    }
                 } else if (reason == -1) {
                     LaunchActivity.checkFreeDiscSpaceStatic(2);
                 }

@@ -88,12 +88,12 @@ public class BlurredBackgroundProviderBuilder implements BlurredBackgroundProvid
 
     @Override
     public int getStrokeColorTop() {
-        return get(strokeColorTop, 0);
+        return org.telegram.messenger.AlkuGramConfig.glassBorder ? get(strokeColorTop, 0) : 0;
     }
 
     @Override
     public int getStrokeColorBottom() {
-        return get(strokeColorBottom, 0);
+        return org.telegram.messenger.AlkuGramConfig.glassBorder ? get(strokeColorBottom, 0) : 0;
     }
 
     @Override
@@ -131,8 +131,8 @@ public class BlurredBackgroundProviderBuilder implements BlurredBackgroundProvid
     }
 
     private boolean isDark() {
-        return resourcesProvider instanceof DarkThemeResourceProvider ||
-            resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+        return (resourcesProvider instanceof DarkThemeResourceProvider) ||
+            (resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark());
     }
 
     private static ColorProvider create(@ColorInt int colorInLightMode, @ColorInt int colorInDarkMode) {

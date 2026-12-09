@@ -6,15 +6,37 @@ buildscript {
         maven { url 'https://developer.huawei.com/repo/' }
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.13.2'
-        classpath 'com.google.gms:google-services:4.3.15'
-        classpath 'com.huawei.agconnect:agcp:1.9.1.301'
-        classpath 'com.google.firebase:firebase-crashlytics-gradle:2.9.0'
-        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0"
+        classpath 'com.android.tools.build:gradle:9.5.2'
+        classpath 'com.google.gms:google-services:4.5.0'
+        classpath 'com.huawei.agconnect:agcp:1.9.6.301'
+        classpath 'com.google.firebase:firebase-crashlytics-gradle:3.0.8'
+        classpath "org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10"
     }
 }
 repositories {
     google()
+}
+
+// AlkuGram: sequential build number, as in the iOS Make.py ("auto"). Every release build (assemble/bundle …Release)
+// takes the next number from alkugram-build-number and writes it back; debug builds use the current one.
+// -PalkuBuild=N sets the number explicitly (and stores it).
+ext.alkuBuildNumber = {
+    if (!rootProject.ext.has('alkuResolvedBuildNumber')) {
+        def counter = rootProject.file('alkugram-build-number')
+        int current = counter.exists() ? Integer.parseInt(counter.text.trim() ?: '0') : 0
+        int result = current
+        if (rootProject.hasProperty('alkuBuild')) {
+            result = Integer.parseInt(rootProject.property('alkuBuild').toString())
+        } else if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }) {
+            result = current + 1
+        }
+        if (result != current) {
+            counter.text = "${result}\n"
+            println "AlkuGram build number ${result}"
+        }
+        rootProject.ext.alkuResolvedBuildNumber = result
+    }
+    return rootProject.ext.alkuResolvedBuildNumber
 }
 
 // Strip JLatexMath fonts we don't ship (transitive AAR assets from
@@ -30,25 +52,6 @@ subprojects {
         android {
             androidResources {
                 ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~:!optional:!licences:!*stmary*:!*eufb*'
-            }
-        }
-    }
-
-    if (project.projectDir.absolutePath.contains('/TMessagesProj_Modules/media/')) {
-        project.plugins.withId('com.android.library') {
-            project.android {
-                if (namespace == null) {
-                    def manifestFile = file("${project.projectDir}/src/main/AndroidManifest.xml")
-
-                    if (manifestFile.exists()) {
-                        def manifest = new XmlSlurper().parse(manifestFile)
-                        def manifestPackage = manifest.@package.text()
-
-                        if (manifestPackage) {
-                            namespace manifestPackage
-                        }
-                    }
-                }
             }
         }
     }

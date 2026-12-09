@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AlkuGram (iOS 13.2): an SF Symbols-like settings glyph -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF" android:pathData="M18,9h-1V6.5c0,-2.76 -2.24,-5 -5,-5S7,3.74 7,6.5V9H6c-1.1,0 -2,0.9 -2,2v9c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2v-9c0,-1.1 -0.9,-2 -2,-2zM9.2,6.5c0,-1.55 1.25,-2.8 2.8,-2.8s2.8,1.25 2.8,2.8V9H9.2V6.5z"/>
+</vector>

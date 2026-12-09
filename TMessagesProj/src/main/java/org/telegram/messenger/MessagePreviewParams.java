@@ -180,6 +180,8 @@ public class MessagePreviewParams {
 
     public boolean hideForwardSendersName;
     public boolean hideCaption;
+    /** AlkuGram (iOS 13.2): send the forwarded photos, videos and voice messages as view-once copies. */
+    public boolean alkuOneTime;
     public boolean willSeeSenders;
 
     public boolean singleLink;
@@ -290,6 +292,9 @@ public class MessagePreviewParams {
                     message.reply_to.quote_entities = replyQuote.getEntities();
                     if (message.reply_to.quote_entities != null) {
                         message.reply_to.flags |= 128;
+                    }
+                    if (replyQuote.isRich && replyQuote.rich != null) {
+                        message.reply_to.quote_rich = new ArrayList<>(replyQuote.rich); // AlkuGram 13.1 beta port
                     }
                 }
             }

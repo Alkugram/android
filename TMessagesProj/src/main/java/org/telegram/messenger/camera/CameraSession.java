@@ -249,6 +249,7 @@ public class CameraSession {
                     params.setPictureFormat(pictureFormat);
                     params.setRecordingHint(true);
                     maxZoom = params.getMaxZoom();
+                    alkuReadZoom(params); // AlkuGram: zoom dial
 
                     String desiredMode = Camera.Parameters.FOCUS_MODE_CONTINUOUS_VIDEO;
                     if (params.getSupportedFocusModes().contains(desiredMode)) {
@@ -357,6 +358,28 @@ public class CameraSession {
         }
     }
 
+    /** AlkuGram "Управление камерой": ask the camera for 60 fps when chosen and supported. */
+    private void alkuApplyFps(Camera.Parameters params) {
+        try {
+            final int fps = org.telegram.messenger.AlkuGramConfig.cameraFps(cameraInfo != null && cameraInfo.frontCamera != 0) * 1000;
+            final List<int[]> ranges = params.getSupportedPreviewFpsRange();
+            if (ranges == null || fps <= 30000) {
+                return;
+            }
+            int[] best = null;
+            for (int[] r : ranges) {
+                if (r[Camera.Parameters.PREVIEW_FPS_MAX_INDEX] >= fps && (best == null || r[Camera.Parameters.PREVIEW_FPS_MIN_INDEX] > best[Camera.Parameters.PREVIEW_FPS_MIN_INDEX])) {
+                    best = r;
+                }
+            }
+            if (best != null) {
+                params.setPreviewFpsRange(best[Camera.Parameters.PREVIEW_FPS_MIN_INDEX], best[Camera.Parameters.PREVIEW_FPS_MAX_INDEX]);
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
     protected void configurePhotoCamera() {
         try {
             Camera camera = cameraInfo.camera;
@@ -379,10 +402,12 @@ public class CameraSession {
                 if (params != null) {
                     params.setPreviewSize(previewSize.getWidth(), previewSize.getHeight());
                     params.setPictureSize(pictureSize.getWidth(), pictureSize.getHeight());
+                    alkuApplyFps(params);
                     params.setPictureFormat(pictureFormat);
                     params.setJpegQuality(100);
                     params.setJpegThumbnailQuality(100);
                     maxZoom = params.getMaxZoom();
+                    alkuReadZoom(params); // AlkuGram: zoom dial
                     params.setZoom((int) (currentZoom * maxZoom));
 
                     if (optimizeForBarcode) {
@@ -472,6 +497,28 @@ public class CameraSession {
 
     protected int getMaxZoom() {
         return maxZoom;
+    }
+
+    /** AlkuGram: zoom ratios (×100, one per zoom index) and horizontal view angle, for the story camera's zoom dial. */
+    public volatile int[] alkuZoomRatios;
+    public volatile float alkuHorizontalViewAngle;
+
+    private void alkuReadZoom(Camera.Parameters params) {
+        try {
+            final List<Integer> ratios = params.isZoomSupported() ? params.getZoomRatios() : null;
+            if (ratios != null && ratios.size() > 1) {
+                final int[] r = new int[ratios.size()];
+                for (int i = 0; i < r.length; i++) {
+                    r[i] = ratios.get(i);
+                }
+                alkuZoomRatios = r;
+            } else {
+                alkuZoomRatios = null;
+            }
+            alkuHorizontalViewAngle = params.getHorizontalViewAngle();
+        } catch (Throwable e) {
+            alkuZoomRatios = null;
+        }
     }
 
     public void onStartRecord() {

@@ -125,9 +125,11 @@ import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.AvatarSpan;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Cells.ShareDialogCell;
+import org.telegram.ui.Components.ForegroundColorSpanThemable;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.BackupImageView;
 import org.telegram.ui.Components.BlurringShader;
@@ -172,6 +174,8 @@ import org.telegram.ui.Stories.StoriesController;
 import org.telegram.ui.Stories.StoryViewer;
 import org.telegram.ui.Stories.StoryWaveEffectView;
 import org.telegram.ui.WrappedResourceProvider;
+
+import org.telegram.utils.gallery.GalleryStore;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -258,6 +262,137 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
     private final RectF fromRect = new RectF();
     private float openProgress;
     private int openType;
+
+    // region AlkuGram "Дизайн iOS": the camera slides in from the left following the finger (swipe right on the chat list)
+
+    public static final int ALKU_OPEN_SLIDE = 3;
+    private boolean alkuSlideOpening;
+    private final Paint alkuBlackPaint = new Paint();
+    {
+        alkuBlackPaint.setColor(0xFF000000);
+    }
+    private Utilities.Callback<Float> alkuSlideListener;
+
+    /** Called with the slide progress (0 closed … 1 open) while the camera slides in or out. */
+    public void setAlkuSlideListener(Utilities.Callback<Float> listener) {
+        alkuSlideListener = listener;
+    }
+
+    private void alkuNotifySlide() {
+        if (openType == ALKU_OPEN_SLIDE && alkuSlideListener != null) {
+            alkuSlideListener.run(openProgress);
+        }
+    }
+
+    /** Opens the camera fully off-screen on the left; move it with {@link #alkuSetSlideProgress}. */
+    public void alkuOpenSlide() {
+        alkuSlideOpening = true;
+        try {
+            open(null, false);
+        } finally {
+            alkuSlideOpening = false;
+        }
+    }
+
+    public boolean alkuIsSliding() {
+        return openType == ALKU_OPEN_SLIDE && isShown;
+    }
+
+    public void alkuSetSlideProgress(float progress) {
+        if (openType != ALKU_OPEN_SLIDE) {
+            return;
+        }
+        if (openCloseAnimator != null) {
+            openCloseAnimator.cancel();
+            openCloseAnimator = null;
+        }
+        openProgress = Utilities.clamp(progress, 1f, 0f);
+        checkBackgroundVisibility();
+        containerView.invalidate();
+        windowView.invalidate();
+        alkuNotifySlide();
+    }
+
+    /** Ends a slide: settles open, or slides back out and closes. */
+    public void alkuFinishSlide(boolean open) {
+        if (openType != ALKU_OPEN_SLIDE) {
+            return;
+        }
+        if (open) {
+            animateOpenTo(1, true, null);
+        } else {
+            close(true);
+        }
+    }
+
+    private float alkuCloseDownX, alkuCloseDownY;
+    private boolean alkuCloseTracking, alkuCloseActive;
+    private android.view.VelocityTracker alkuCloseVelocity;
+
+    /** Swipe left on the camera page slides the camera back out (only for the slide-in camera). */
+    private boolean alkuHandleCloseSwipe(MotionEvent ev) {
+        if (openType != ALKU_OPEN_SLIDE || !isShown || currentPage != PAGE_CAMERA || takingVideo || takingPhoto || isGalleryOpen()) {
+            alkuCloseTracking = alkuCloseActive = false;
+            return false;
+        }
+        final int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            final float controlsTop = controlContainer != null ? containerView.getY() + controlContainer.getY() : windowView.getHeight();
+            alkuCloseTracking = ev.getY() < controlsTop;
+            alkuCloseActive = false;
+            alkuCloseDownX = ev.getX();
+            alkuCloseDownY = ev.getY();
+            if (alkuCloseVelocity != null) {
+                alkuCloseVelocity.recycle();
+            }
+            alkuCloseVelocity = android.view.VelocityTracker.obtain();
+            alkuCloseVelocity.addMovement(ev);
+            return false;
+        }
+        if (!alkuCloseTracking) {
+            return false;
+        }
+        if (alkuCloseVelocity != null) {
+            alkuCloseVelocity.addMovement(ev);
+        }
+        final float dx = ev.getX() - alkuCloseDownX, dy = ev.getY() - alkuCloseDownY;
+        if (action == MotionEvent.ACTION_MOVE) {
+            if (!alkuCloseActive) {
+                final float slop = AndroidUtilities.getPixelsInCM(0.3f, true);
+                if (dx < -slop && Math.abs(dx) > Math.abs(dy) * 2f) {
+                    alkuCloseActive = true;
+                    final MotionEvent cancel = MotionEvent.obtain(ev);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    windowView.superDispatchTouchEvent(cancel);
+                    cancel.recycle();
+                } else if (Math.abs(dy) > slop) {
+                    alkuCloseTracking = false;
+                    return false;
+                } else {
+                    return false;
+                }
+            }
+            alkuSetSlideProgress(1f + Math.min(0, dx) / Math.max(1, windowView.getWidth()));
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            final boolean wasActive = alkuCloseActive;
+            alkuCloseTracking = alkuCloseActive = false;
+            if (!wasActive) {
+                return false;
+            }
+            float vx = 0;
+            if (alkuCloseVelocity != null) {
+                alkuCloseVelocity.computeCurrentVelocity(1000);
+                vx = alkuCloseVelocity.getXVelocity();
+            }
+            alkuFinishSlide(!(openProgress < 0.65f || vx < -1200));
+            return true;
+        }
+        return alkuCloseActive;
+    }
+
+    // endregion
     private float dismissProgress;
     private Float frozenDismissProgress;
     private boolean canChangePeer = true;
@@ -596,12 +731,12 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             fromRounding = sourceView.rounding;
             fromSourceView.hide();
         } else {
-            openType = 0;
+            openType = alkuSlideOpening ? ALKU_OPEN_SLIDE : 0;
             fromRect.set(0, dp(100), AndroidUtilities.displaySize.x, dp(100) + AndroidUtilities.displaySize.y);
             fromRounding = dp(8);
         }
         containerView.updateBackground();
-        previewContainer.setBackgroundColor(openType == 1 || openType == 0 ? 0 : 0xff1f1f1f);
+        previewContainer.setBackgroundColor(openType == 1 || openType == 0 || openType == ALKU_OPEN_SLIDE ? 0 : 0xff1f1f1f);
 
         containerView.setTranslationX(0);
         containerView.setTranslationY(0);
@@ -612,7 +747,14 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
 
         AndroidUtilities.lockOrientation(activity, ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
 
-        animateOpenTo(1, animated, this::onOpenDone);
+        if (openType == ALKU_OPEN_SLIDE) {
+            // The camera starts right away; the finger drives openProgress.
+            openProgress = 0;
+            onOpenDone();
+            alkuSetSlideProgress(0);
+        } else {
+            animateOpenTo(1, animated, this::onOpenDone);
+        }
 
         addNotificationObservers();
 
@@ -894,6 +1036,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             openCloseAnimator = ValueAnimator.ofFloat(openProgress, value);
             openCloseAnimator.addUpdateListener(anm -> {
                 openProgress = (float) anm.getAnimatedValue();
+                alkuNotifySlide();
                 checkBackgroundVisibility();
                 containerView.invalidate();
                 windowView.invalidate();
@@ -907,6 +1050,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                 public void onAnimationEnd(Animator animation) {
                     frozenDismissProgress = null;
                     openProgress = value;
+                    alkuNotifySlide();
                     applyOpenProgress();
                     containerView.invalidate();
                     windowView.invalidate();
@@ -1000,6 +1144,10 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
 
     private void onCloseDone() {
         isShown = false;
+        if (openType == ALKU_OPEN_SLIDE && alkuSlideListener != null) {
+            alkuSlideListener.run(0f);
+        }
+        alkuSlideListener = null;
         AndroidUtilities.unlockOrientation(activity);
         if (cameraView != null) {
             if (takingVideo) {
@@ -1130,6 +1278,16 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                 canvas.drawColor(ColorUtils.setAlphaComponent(Color.BLACK, (int) (255 * openProgress * (1f - dismiss))));
             }
             boolean restore = false;
+            boolean alkuSlideRestore = false;
+            if (openType == ALKU_OPEN_SLIDE) {
+                if (openProgress != 1) {
+                    canvas.save();
+                    canvas.translate(-(1f - openProgress) * getWidth(), 0);
+                    alkuSlideRestore = true;
+                }
+                // Opaque black page under the camera, as in the regular full-screen open.
+                canvas.drawRect(0, 0, getWidth(), getHeight(), alkuBlackPaint);
+            }
             final float r = lerp(fromRounding, 0, openProgress);
             if (openProgress != 1) {
                 if (openType == 0) {
@@ -1156,6 +1314,9 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                 paintView.onParentPreDraw();
             }
             super.dispatchDraw(canvas);
+            if (alkuSlideRestore) {
+                canvas.restore();
+            }
             if (restore) {
                 canvas.restore();
                 canvas.restore();
@@ -1209,8 +1370,15 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         private boolean flingDetected;
         private boolean touchInCollageList;
 
+        boolean superDispatchTouchEvent(MotionEvent ev) {
+            return super.dispatchTouchEvent(ev);
+        }
+
         @Override
         public boolean dispatchTouchEvent(MotionEvent ev) {
+            if (alkuHandleCloseSwipe(ev)) {
+                return true;
+            }
             flingDetected = false;
             if (collageListView != null && collageListView.isVisible()) {
                 final float y = containerView.getY() + actionBarContainer.getY() + collageListView.getY();
@@ -1330,7 +1498,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
 
             @Override
             public boolean onScroll(@NonNull MotionEvent e1, @NonNull MotionEvent e2, float distanceX, float distanceY) {
-                if (openCloseAnimator != null && openCloseAnimator.isRunning() || galleryOpenCloseSpringAnimator != null || galleryOpenCloseAnimator != null || qrLinkView != null && qrLinkView.inTouch() || recordControl.isTouch() || cameraView != null && cameraView.isDualTouch() || scaling || zoomControlView != null && zoomControlView.isTouch() || inCheck()) {
+                if (openCloseAnimator != null && openCloseAnimator.isRunning() || galleryOpenCloseSpringAnimator != null || galleryOpenCloseAnimator != null || qrLinkView != null && qrLinkView.inTouch() || recordControl.isTouch() || cameraView != null && cameraView.isDualTouch() || scaling || zoomControlView != null && zoomControlView.isTouch() || alkuZoomDial != null && alkuZoomDial.isTouch() || inCheck()) {
                     return false;
                 }
                 if (takingVideo || takingPhoto || currentPage != PAGE_CAMERA) {
@@ -1392,7 +1560,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
 
             @Override
             public boolean onFling(@NonNull MotionEvent e1, @NonNull MotionEvent e2, float velocityX, float velocityY) {
-                if (openCloseAnimator != null && openCloseAnimator.isRunning() || qrLinkView != null && qrLinkView.inTouch() || recordControl.isTouch() || cameraView != null && cameraView.isDualTouch() || scaling || zoomControlView != null && zoomControlView.isTouch() || inCheck()) {
+                if (openCloseAnimator != null && openCloseAnimator.isRunning() || qrLinkView != null && qrLinkView.inTouch() || recordControl.isTouch() || cameraView != null && cameraView.isDualTouch() || scaling || zoomControlView != null && zoomControlView.isTouch() || alkuZoomDial != null && alkuZoomDial.isTouch() || inCheck()) {
                     return false;
                 }
                 flingDetected = true;
@@ -1935,6 +2103,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
     private HintTextView hintTextView;
     private HintTextView collageHintTextView;
     private ZoomControlView zoomControlView;
+    private org.telegram.ui.AlkuGram.AlkuGramZoomDialView alkuZoomDial; // AlkuGram: zoom dial
     private HintView2 cameraHint;
     private StoryThemeSheet themeSheet;
 
@@ -2378,8 +2547,8 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                 if (visibleBulletin != null && visibleBulletin.tag == 2) {
                     return false;
                 }
-                final int symbols = MessagesController.getInstance(currentAccount).storyCaptionLengthLimitPremium;
-                final int times = Math.round((float) symbols / MessagesController.getInstance(currentAccount).storyCaptionLengthLimitDefault);
+                final int symbols = MessagesController.getInstance(currentAccount).config.storyCaptionLengthLimitPremium.get();
+                final int times = Math.round((float) symbols / MessagesController.getInstance(currentAccount).config.storyCaptionLengthLimitDefault.get());
                 SpannableStringBuilder text = AndroidUtilities.replaceTags(formatPluralString("CaptionPremiumSubtitle", times, "" + symbols));
                 int startIndex = text.toString().indexOf("__");
                 if (startIndex >= 0) {
@@ -2387,7 +2556,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                     int endIndex = text.toString().indexOf("__");
                     if (endIndex >= 0) {
                         text.replace(endIndex, endIndex + 2, "");
-                        text.setSpan(new ForegroundColorSpan(Theme.getColor(Theme.key_chat_messageLinkIn, resourcesProvider)), startIndex, endIndex, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        text.setSpan(new ForegroundColorSpanThemable(Theme.key_chat_messageLinkIn, resourcesProvider), startIndex, endIndex, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                         text.setSpan(new ClickableSpan() {
                             @Override
                             public void updateDrawState(@NonNull TextPaint ds) {
@@ -2979,6 +3148,16 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         });
         zoomControlView.setZoom(cameraZoom = 0, false);
 
+        // AlkuGram: semicircular zoom dial (iOS AlkuGramZoomDialView) shown instead of the zoom slider.
+        alkuZoomDial = new org.telegram.ui.AlkuGram.AlkuGramZoomDialView(context);
+        alkuZoomDial.setDelegate(zoom -> {
+            if (cameraView != null) {
+                cameraView.setZoom(cameraZoom = zoom);
+                zoomControlView.setZoom(cameraZoom, false);
+            }
+        });
+        controlContainer.addView(alkuZoomDial, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 120, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL, 0, 0, 0, 100));
+
         qrLinkView = new ScannedLinkPreview(context, currentAccount, () -> {
             if (collageLayoutView != null) {
                 collageLayoutView.qrDrawer.setQrDetected(qrLinkView.isResolved() ? qrScanner.getDetected() : null);
@@ -3388,7 +3567,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                                 final TLRPC.InputGroupCall finalCall = call;
                                 AndroidUtilities.runOnUIThread(() -> {
                                     if (!isRtmpStream) {
-                                        LivePlayer.recording = new LivePlayer(getContext(), currentAccount, finalStoryItem, dialogId, finalStoryItem.id, isRtmpStream, finalCall, true, isFrontface);
+                                        LivePlayer.recording = LivePlayer.create(getContext(), currentAccount, finalStoryItem, dialogId, finalStoryItem.id, isRtmpStream, finalCall, true, isFrontface);
                                     }
 
                                     if (fromSourceView != null) {
@@ -4340,6 +4519,10 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
     private AnimatorSet zoomControlAnimation;
 
     private void showZoomControls(boolean show, boolean animated) {
+        // AlkuGram: the zoom dial replaces the slider when the camera reports its zoom table.
+        if (show && alkuZoomDial != null && cameraView != null && currentPage == PAGE_CAMERA && alkuZoomDial.show(cameraView.getCameraSession(), cameraZoom)) {
+            return;
+        }
         if (zoomControlView.getTag() != null && show || zoomControlView.getTag() == null && !show) {
             if (show) {
                 if (zoomControlHideRunnable != null) {
@@ -5291,6 +5474,9 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
             destroyCameraView(false);
             recordControl.setVisibility(View.GONE);
             zoomControlView.setVisibility(View.GONE);
+            if (alkuZoomDial != null) {
+                alkuZoomDial.hide(false); // AlkuGram
+            }
             modeSwitcherView.setVisibility(View.GONE);
 //            dualButton.setVisibility(View.GONE);
             animateRecording(false, false);
@@ -7127,8 +7313,8 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         dialog.show();
         View positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
         if (positiveButton instanceof TextView) {
-            ((TextView) positiveButton).setTextColor(Theme.getColor(Theme.key_text_RedBold, resourcesProvider));
-            positiveButton.setBackground(Theme.createRadSelectorDrawable(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_text_RedBold, resourcesProvider), (int) (0.2f * 255)), 6, 6));
+            ThemeBind.textColor((TextView) positiveButton, Theme.key_text_RedBold, resourcesProvider);
+            ThemeBind.selectorBackground(positiveButton, Theme.createRadSelectorDrawable(ColorUtils.setAlphaComponent(Theme.getColor(Theme.key_text_RedBold, resourcesProvider), (int) (0.2f * 255)), 6, 6), null, ThemeBind.alpha(Theme.key_text_RedBold, (int) (0.2f * 255)), resourcesProvider);
         }
     }
 
@@ -7193,7 +7379,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                 collageLayoutView.setCameraThumb(drawable);
                 if (activity.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)) {
                     new AlertDialog.Builder(getContext(), resourcesProvider)
-                        .setTopAnimation(R.raw.permission_request_camera, AlertsCreator.PERMISSIONS_REQUEST_TOP_ICON_SIZE, false, Theme.getColor(Theme.key_dialogTopBackground))
+                        .setTopAnimation(R.raw.permission_request_camera, AlertsCreator.PERMISSIONS_REQUEST_TOP_ICON_SIZE, false, Theme.getColor(Theme.key_dialogTopBackground)).setTopBackgroundColorKey(Theme.key_dialogTopBackground, null)
                         .setMessage(AndroidUtilities.replaceTags(getString(R.string.PermissionNoCameraWithHint)))
                         .setPositiveButton(getString(R.string.PermissionOpenSettings), (dialogInterface, i) -> {
                             try {
@@ -7331,7 +7517,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
                 animateGalleryListView(true);
             } else {
                 new AlertDialog.Builder(getContext(), resourcesProvider)
-                    .setTopAnimation(R.raw.permission_request_folder, AlertsCreator.PERMISSIONS_REQUEST_TOP_ICON_SIZE, false, Theme.getColor(Theme.key_dialogTopBackground))
+                    .setTopAnimation(R.raw.permission_request_folder, AlertsCreator.PERMISSIONS_REQUEST_TOP_ICON_SIZE, false, Theme.getColor(Theme.key_dialogTopBackground)).setTopBackgroundColorKey(Theme.key_dialogTopBackground, null)
                     .setMessage(AndroidUtilities.replaceTags(getString(R.string.PermissionStorageWithHint)))
                     .setPositiveButton(getString(R.string.PermissionOpenSettings), (dialogInterface, i) -> {
                         try {
@@ -7349,7 +7535,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         } else if (requestCode == 112) {
             if (!granted) {
                 new AlertDialog.Builder(getContext(), resourcesProvider)
-                    .setTopAnimation(R.raw.permission_request_camera, AlertsCreator.PERMISSIONS_REQUEST_TOP_ICON_SIZE, false, Theme.getColor(Theme.key_dialogTopBackground))
+                    .setTopAnimation(R.raw.permission_request_camera, AlertsCreator.PERMISSIONS_REQUEST_TOP_ICON_SIZE, false, Theme.getColor(Theme.key_dialogTopBackground)).setTopBackgroundColorKey(Theme.key_dialogTopBackground, null)
                     .setMessage(AndroidUtilities.replaceTags(getString(R.string.PermissionNoCameraMicVideo)))
                     .setPositiveButton(getString(R.string.PermissionOpenSettings), (dialogInterface, i) -> {
                         try {
@@ -7367,7 +7553,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         } else if (requestCode == 115) {
             if (!granted) {
                 new AlertDialog.Builder(getContext(), resourcesProvider)
-                    .setTopAnimation(R.raw.permission_request_folder, AlertsCreator.PERMISSIONS_REQUEST_TOP_ICON_SIZE, false, Theme.getColor(Theme.key_dialogTopBackground))
+                    .setTopAnimation(R.raw.permission_request_folder, AlertsCreator.PERMISSIONS_REQUEST_TOP_ICON_SIZE, false, Theme.getColor(Theme.key_dialogTopBackground)).setTopBackgroundColorKey(Theme.key_dialogTopBackground, null)
                     .setMessage(AndroidUtilities.replaceTags(getString(R.string.PermissionNoAudioStorageStory)))
                     .setPositiveButton(getString(R.string.PermissionOpenSettings), (dialogInterface, i) -> {
                         try {
@@ -7399,20 +7585,7 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
-        if (id == NotificationCenter.albumsDidLoad) {
-            if (recordControl != null) {
-                recordControl.updateGalleryImage();
-            }
-            if (lastGallerySelectedAlbum != null && MediaController.allMediaAlbums != null) {
-                for (int a = 0; a < MediaController.allMediaAlbums.size(); a++) {
-                    MediaController.AlbumEntry entry = MediaController.allMediaAlbums.get(a);
-                    if (entry.bucketId == lastGallerySelectedAlbum.bucketId && entry.videoOnly == lastGallerySelectedAlbum.videoOnly) {
-                        lastGallerySelectedAlbum = entry;
-                        break;
-                    }
-                }
-            }
-        } else if (id == NotificationCenter.storiesDraftsUpdated) {
+        if (id == NotificationCenter.storiesDraftsUpdated) {
             if (recordControl != null && !showSavedDraftHint) {
                 recordControl.updateGalleryImage();
             }
@@ -7438,14 +7611,21 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
         }
     }
 
+    // the gallery screen finds the last album again by its folder; the record button shows the newest photo
+    private final GalleryStore.Listener galleryListener = (previous, current, prepared, guids) -> {
+        if (recordControl != null) {
+            recordControl.updateGalleryImage();
+        }
+    };
+
     public void addNotificationObservers() {
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.albumsDidLoad);
+        GalleryStore.getInstance().addListener(galleryListener);
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.storiesDraftsUpdated);
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.storiesLimitUpdate);
     }
 
     public void removeNotificationObservers() {
-        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.albumsDidLoad);
+        GalleryStore.getInstance().removeListener(galleryListener);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.storiesDraftsUpdated);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.storiesLimitUpdate);
     }

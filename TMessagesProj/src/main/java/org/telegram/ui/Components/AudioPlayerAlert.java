@@ -110,6 +110,7 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
 import org.telegram.ui.Adapters.FiltersView;
 import org.telegram.ui.CastSync;
@@ -124,6 +125,7 @@ import org.telegram.ui.Stories.recorder.SelectAudioAlert;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 
 public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.NotificationCenterDelegate, DownloadController.FileDownloadProgressListener {
@@ -177,6 +179,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     private PlayPauseDrawable playPauseDrawable;
     private FrameLayout blurredView;
     private BackupImageView bigAlbumConver;
+    // AlkuGram (iOS full-screen player): in portrait the player is only the full-screen one.
+    private AlkuGramFullScreenPlayer alkuFullScreen;
+    private boolean alkuFullScreenShown;
     private ActionBarMenuItem addItem;
     private ActionBarMenuItem searchItem;
     private boolean blurredAnimationInProgress;
@@ -228,6 +233,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     long lastUpdateRewindingPlayerTime;
 
     private boolean wasLight;
+    private float lastStatusBarRad = -1f;
 
     private final static float[] speeds = new float[] {
             .5f, 1f, 1.2f, 1.5f, 1.7f, 2f
@@ -294,16 +300,16 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         parentActivity = (LaunchActivity) context;
 
         TAG = DownloadController.getInstance(currentAccount).generateObserverTag();
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.messagePlayingDidReset);
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.messagePlayingPlayStateChanged);
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.messagePlayingDidStart);
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.messagePlayingProgressDidChanged);
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.fileLoaded);
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.fileLoadProgressChanged);
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.musicDidLoad);
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.moreMusicDidLoad);
-        NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.musicIdsLoaded);
-        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.messagePlayingSpeedChanged);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagePlayingDidReset);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagePlayingPlayStateChanged);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagePlayingDidStart);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.messagePlayingProgressDidChanged);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.fileLoaded);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.fileLoadProgressChanged);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.musicDidLoad);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.moreMusicDidLoad);
+        NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.musicIdsLoaded);
+        NotificationCenter.getGlobalInstance().addWeakObserver(this, NotificationCenter.messagePlayingSpeedChanged);
 
         containerView = new FrameLayout(context) {
 
@@ -329,6 +335,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                     lastMeasturedHeight = totalHeight;
                 }
                 ignoreLayout = true;
+                alkuSetFullScreen(w < totalHeight && !searching);
                 playerLayout.setVisibility(searchWas || keyboardVisible ? INVISIBLE : VISIBLE);
                 playerShadow.setVisibility(playerLayout.getVisibility());
                 int availableHeight = totalHeight - getPaddingTop();
@@ -381,7 +388,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
             @Override
             public boolean onInterceptTouchEvent(MotionEvent ev) {
-                if (ev.getAction() == MotionEvent.ACTION_DOWN && scrollOffsetY != 0 && actionBar.getAlpha() == 0.0f) {
+                if (ev.getAction() == MotionEvent.ACTION_DOWN && scrollOffsetY != 0 && actionBar.getAlpha() == 0.0f && !alkuFullScreenShown) {
                     boolean dismiss;
                     if (listAdapter.getItemCount() > 0) {
                         dismiss = ev.getY() < scrollOffsetY + dp(12);
@@ -465,8 +472,10 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
                     if (isProfilePlaylist) {
                         actionBar.setVisibility(View.VISIBLE);
-                        actionBar.setTranslationY(Math.max(0, top - backgroundPaddingTop - dp(10) + dp(6) * (1.0f - actionBarSlide) - actionBar.getTop()));
-                        actionBarShadow.setTranslationY(Math.max(0, top - backgroundPaddingTop - dp(10) + dp(6) * (1.0f - actionBarSlide) - actionBar.getTop()));
+                        // actionBar already pads its content by statusBarHeight, which top includes too
+                        final float actionBarY = Math.max(0, top - AndroidUtilities.statusBarHeight - backgroundPaddingTop + dp(20) + dp(6) * (1.0f - actionBarSlide) - actionBar.getTop());
+                        actionBar.setTranslationY(actionBarY);
+                        actionBarShadow.setTranslationY(actionBarY);
                     }
                 }
             }
@@ -477,7 +486,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 Bulletin.addDelegate(this, new Bulletin.Delegate() {
                     @Override
                     public int getBottomOffset(int tag) {
-                        return playerLayout.getHeight();
+                        // AlkuGram: above the buttons under the cover in the full-screen player.
+                        return playerLayout.getHeight() + (alkuFullScreenShown ? dp(56) : 0);
                     }
                 });
             }
@@ -500,16 +510,16 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         };
         actionBar.setBackgroundColor(0);
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
-        actionBar.setItemsColor(getThemedColor(Theme.key_player_actionBarTitle), false);
-        actionBar.setItemsBackgroundColor(getThemedColor(Theme.key_player_actionBarSelector), false);
-        actionBar.setTitleColor(getThemedColor(Theme.key_player_actionBarTitle));
-        actionBar.setSubtitleColor(getThemedColor(Theme.key_player_actionBarSubtitle));
+        ThemeBind.actionBarItemsColor(actionBar, Theme.key_player_actionBarTitle, resourcesProvider, false);
+        ThemeBind.actionBarItemsBackgroundColor(actionBar, Theme.key_player_actionBarSelector, resourcesProvider, false);
+        ThemeBind.actionBarTitleColor(actionBar, Theme.key_player_actionBarTitle, resourcesProvider);
+        ThemeBind.actionBarSubtitleColor(actionBar, Theme.key_player_actionBarSubtitle, resourcesProvider);
         actionBar.setOccupyStatusBar(true);
 
         final ActionBarMenu menu = actionBar.createMenu();
         menu.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
         actionBarBackground = new View(context);
-        actionBarBackground.setBackgroundColor(getThemedColor(Theme.key_dialogBackground));
+        ThemeBind.backgroundColor(actionBarBackground, Theme.key_dialogBackground, resourcesProvider);
         actionBar.addView(actionBarBackground, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
         actionBarBackground.setAlpha(0.0f);
         actionBar.setAlpha(0.0f);
@@ -530,9 +540,19 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         actionBarShadow.setBackgroundResource(R.drawable.header_shadow);
 
         playerShadow = new View(context);
-        playerShadow.setBackgroundColor(getThemedColor(Theme.key_dialogShadowLine));
+        ThemeBind.backgroundColor(playerShadow, Theme.key_dialogShadowLine, resourcesProvider);
         
         playerLayout = new FrameLayout(context) {
+            @Override
+            public void draw(Canvas canvas) {
+                // AlkuGram: in the full-screen player the controls sit on its backdrop without their panel.
+                if (alkuFullScreenShown) {
+                    dispatchDraw(canvas);
+                } else {
+                    super.draw(canvas);
+                }
+            }
+
             @Override
             protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
                 super.onLayout(changed, left, top, right, bottom);
@@ -540,6 +560,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                     int x = durationTextView.getLeft() - dp(4) - playbackSpeedButton.getMeasuredWidth();
                     playbackSpeedButton.layout(x, playbackSpeedButton.getTop(), x + playbackSpeedButton.getMeasuredWidth(), playbackSpeedButton.getBottom());
                 }
+            }
+
+            @Override
+            public boolean onTouchEvent(MotionEvent event) {
+                return true;
             }
         };
 
@@ -579,7 +604,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             @Override
             protected TextView createTextView() {
                 final TextView textView = new MarqueeTextView(context);
-                textView.setTextColor(getThemedColor(Theme.key_player_actionBarTitle));
+                ThemeBind.textColor(textView, Theme.key_player_actionBarTitle, AudioPlayerAlert.this.resourcesProvider);
                 textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
                 textView.setTypeface(AndroidUtilities.bold());
                 textView.setEllipsize(TextUtils.TruncateAt.END);
@@ -593,12 +618,12 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             @Override
             protected TextView createTextView() {
                 final TextView textView = new MarqueeTextView(context);
-                textView.setTextColor(getThemedColor(Theme.key_player_time));
+                ThemeBind.textColor(textView, Theme.key_player_time, AudioPlayerAlert.this.resourcesProvider);
                 textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
                 textView.setEllipsize(TextUtils.TruncateAt.END);
                 textView.setSingleLine(true);
                 textView.setPadding(dp(6), 0, dp(6), dp(1));
-                textView.setBackground(Theme.createRadSelectorDrawable(getThemedColor(Theme.key_listSelector), dp(4), dp(4)));
+                ThemeBind.selectorBackground(textView, Theme.createRadSelectorDrawable(getThemedColor(Theme.key_listSelector), dp(4), dp(4)), null, ThemeBind.of(Theme.key_listSelector), AudioPlayerAlert.this.resourcesProvider);
 
                 textView.setOnClickListener(view -> {
                     int dialogsCount = MessagesController.getInstance(currentAccount).getTotalDialogsCount();
@@ -670,20 +695,20 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
         progressView = new LineProgressView(context);
         progressView.setVisibility(View.INVISIBLE);
-        progressView.setBackgroundColor(getThemedColor(Theme.key_player_progressBackground));
+        ThemeBind.backgroundColor(progressView, Theme.key_player_progressBackground, resourcesProvider);
         progressView.setProgressColor(getThemedColor(Theme.key_player_progress));
         playerLayout.addView(progressView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 2, Gravity.TOP | Gravity.LEFT, 21, 90, 21, 0));
 
         timeTextView = new SimpleTextView(context);
         timeTextView.setTextSize(12);
         timeTextView.setText("0:00");
-        timeTextView.setTextColor(getThemedColor(Theme.key_player_time));
+        ThemeBind.textColor(timeTextView, Theme.key_player_time, resourcesProvider);
         timeTextView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         playerLayout.addView(timeTextView, LayoutHelper.createFrame(100, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT, 20, 98, 0, 0));
 
         durationTextView = new TextView(context);
         durationTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
-        durationTextView.setTextColor(getThemedColor(Theme.key_player_time));
+        ThemeBind.textColor(durationTextView, Theme.key_player_time, resourcesProvider);
         durationTextView.setGravity(Gravity.CENTER);
         durationTextView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         playerLayout.addView(durationTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.RIGHT, 0, 96, 20, 0));
@@ -742,7 +767,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         playbackSpeedButton.setOnLongClickListener(view -> {
             final float speed = MediaController.getInstance().getPlaybackSpeed(true);
             speedSlider.setSpeed(speed, false);
-            speedSlider.setBackgroundColor(Theme.getColor(Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider));
+            ThemeBind.backgroundColor(speedSlider, Theme.key_actionBarDefaultSubmenuBackground, resourcesProvider);
             updatePlaybackButton(false);
             playbackSpeedButton.setDimMenu(.15f);
             playbackSpeedButton.toggleSubMenu(speedSlider, null);
@@ -768,7 +793,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         repeatButton.setLongClickEnabled(false);
         repeatButton.setShowSubmenuByMove(false);
         repeatButton.setAdditionalYOffset(-dp(166));
-        repeatButton.setBackgroundDrawable(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(18)));
+        ThemeBind.selectorBackground(repeatButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(18)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
         bottomView.addView(repeatButton, LayoutHelper.createFrame(48, 48, Gravity.LEFT | Gravity.TOP));
         repeatButton.setOnClickListener(v -> {
             updateSubMenu();
@@ -954,7 +979,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         prevButton.setLayerColor("Triangle 3", iconColor);
         prevButton.setLayerColor("Triangle 4", iconColor);
         prevButton.setLayerColor("Rectangle 4", iconColor);
-        prevButton.setBackgroundDrawable(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(22)));
+        ThemeBind.selectorBackground(prevButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(22)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
         bottomView.addView(prevButton, LayoutHelper.createFrame(48, 48, Gravity.LEFT | Gravity.TOP));
         prevButton.setContentDescription(LocaleController.getString(R.string.AccDescrPrevious));
 
@@ -962,8 +987,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         playButton.setScaleType(ImageView.ScaleType.CENTER);
         playButton.setImageDrawable(playPauseDrawable = new PlayPauseDrawable(28));
         playPauseDrawable.setPause(!MediaController.getInstance().isMessagePaused(), false);
-        playButton.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_player_button), PorterDuff.Mode.MULTIPLY));
-        playButton.setBackgroundDrawable(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(24)));
+        ThemeBind.colorFilter(playButton, Theme.key_player_button, resourcesProvider, PorterDuff.Mode.MULTIPLY);
+        ThemeBind.selectorBackground(playButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(24)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
         bottomView.addView(playButton, LayoutHelper.createFrame(48, 48, Gravity.LEFT | Gravity.TOP));
         playButton.setOnClickListener(v -> {
             if (MediaController.getInstance().isDownloadingCurrentMessage()) {
@@ -1074,7 +1099,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         nextButton.setLayerColor("Triangle 4", iconColor);
         nextButton.setLayerColor("Rectangle 4", iconColor);
         nextButton.setRotation(180f);
-        nextButton.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(22)));
+        ThemeBind.selectorBackground(nextButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(22)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
         bottomView.addView(nextButton, LayoutHelper.createFrame(48, 48, Gravity.LEFT | Gravity.TOP));
         nextButton.setContentDescription(LocaleController.getString(R.string.Next));
 
@@ -1082,7 +1107,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         optionsButton.setIcon(optionsIcon = new ChooseQualityLayout.QualityIcon(context, R.drawable.ic_ab_other, resourcesProvider));
         optionsButton.setLongClickEnabled(false);
         optionsButton.setAdditionalYOffset(-dp(157 + 40));
-        optionsButton.setBackgroundDrawable(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(18)));
+        ThemeBind.selectorBackground(optionsButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(18)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
         optionsButton.setOnClickListener(this::showMenuOptions);
 
         bottomView.addView(optionsButton, LayoutHelper.createFrame(48, 48, Gravity.LEFT | Gravity.TOP));
@@ -1122,11 +1147,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
 
         emptyImageView = new ImageView(context);
         emptyImageView.setImageResource(R.drawable.music_empty);
-        emptyImageView.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_dialogEmptyImage), PorterDuff.Mode.MULTIPLY));
+        ThemeBind.colorFilter(emptyImageView, Theme.key_dialogEmptyImage, resourcesProvider, PorterDuff.Mode.MULTIPLY);
         emptyView.addView(emptyImageView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
 
         emptyTitleTextView = new TextView(context);
-        emptyTitleTextView.setTextColor(getThemedColor(Theme.key_dialogEmptyText));
+        ThemeBind.textColor(emptyTitleTextView, Theme.key_dialogEmptyText, resourcesProvider);
         emptyTitleTextView.setGravity(Gravity.CENTER);
         emptyTitleTextView.setText(LocaleController.getString(R.string.NoAudioFound));
         emptyTitleTextView.setTypeface(AndroidUtilities.bold());
@@ -1135,7 +1160,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         emptyView.addView(emptyTitleTextView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 0, 11, 0, 0));
 
         emptySubtitleTextView = new TextView(context);
-        emptySubtitleTextView.setTextColor(getThemedColor(Theme.key_dialogEmptyText));
+        ThemeBind.textColor(emptySubtitleTextView, Theme.key_dialogEmptyText, resourcesProvider);
         emptySubtitleTextView.setGravity(Gravity.CENTER);
         emptySubtitleTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
         emptySubtitleTextView.setPadding(dp(40), 0, dp(40), 0);
@@ -1184,7 +1209,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         listView.setVerticalScrollBarEnabled(false);
         containerView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
         listView.setAdapter(listAdapter = new ListAdapter(context));
-        listView.setGlowColor(getThemedColor(Theme.key_dialogScrollGlow));
+        ThemeBind.listGlowColor(listView, Theme.key_dialogScrollGlow, resourcesProvider);
         listView.setOnItemClickListener((view, position) -> {
             if (view instanceof AudioPlayerCell) {
                 ((AudioPlayerCell) view).didPressedButton();
@@ -1326,9 +1351,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         searchItem.setContentDescription(LocaleController.getString(R.string.Search));
         EditTextBoldCursor editText = searchItem.getSearchField();
         editText.setHint(LocaleController.getString(R.string.Search));
-        editText.setTextColor(getThemedColor(Theme.key_player_actionBarTitle));
-        editText.setHintTextColor(getThemedColor(Theme.key_player_time));
-        editText.setCursorColor(getThemedColor(Theme.key_player_actionBarTitle));
+        ThemeBind.textColor(editText, Theme.key_player_actionBarTitle, resourcesProvider);
+        ThemeBind.hintTextColor(editText, Theme.key_player_time, resourcesProvider);
+        ThemeBind.cursorColor(editText, Theme.key_player_actionBarTitle, resourcesProvider);
 
         if (isProfilePlaylist) {
             listView.setSections();
@@ -1469,6 +1494,33 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         bigAlbumConver.setScaleX(0.9f);
         bigAlbumConver.setScaleY(0.9f);
         blurredView.addView(bigAlbumConver, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.LEFT | Gravity.TOP, 30, 30, 30, 30));
+
+        alkuFullScreen = new AlkuGramFullScreenPlayer(context, resourcesProvider, new AlkuGramFullScreenPlayer.Delegate() {
+            @Override
+            public int getControlsHeight() {
+                return playerLayout.getLayoutParams().height;
+            }
+
+            @Override
+            public void onCollapse() {
+                dismiss();
+            }
+
+            @Override
+            public void onDragOffset(float offset) {
+                containerView.setTranslationY(offset);
+            }
+
+            @Override
+            public void onSleepPressed(View anchor) {
+                alkuShowSleepMenu(anchor);
+            }
+        });
+        alkuFullScreen.setVisibility(View.GONE);
+        final FrameLayout.LayoutParams fullScreenParams = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT);
+        fullScreenParams.leftMargin = fullScreenParams.rightMargin = -backgroundPaddingLeft;
+        containerView.addView(alkuFullScreen, fullScreenParams);
+        playerLayout.bringToFront();
 
         updateTitle(false);
         updateRepeatButton();
@@ -1891,10 +1943,16 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             savedMusicList = MediaController.getInstance().currentSavedMusicList;
             playlist = MediaController.getInstance().getPlaylist();
             listAdapter.notifyDataSetChanged();
+            if (alkuFullScreen != null) {
+                alkuFullScreen.updateQueue();
+            }
         } else if (id == NotificationCenter.moreMusicDidLoad) {
             savedMusicList = MediaController.getInstance().currentSavedMusicList;
             playlist = MediaController.getInstance().getPlaylist();
             listAdapter.notifyDataSetChanged();
+            if (alkuFullScreen != null) {
+                alkuFullScreen.updateQueue();
+            }
             if (SharedConfig.playOrderReversed) {
                 listView.stopScroll();
                 int addedCount = (Integer) args[0];
@@ -1911,6 +1969,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             if (name.equals(currentFile)) {
                 updateTitle(false);
                 currentAudioFinishedLoading = true;
+                if (alkuFullScreen != null) {
+                    alkuFullScreen.onFileLoaded();
+                }
             }
         } else if (id == NotificationCenter.fileLoadProgressChanged) {
             String name = (String) args[0];
@@ -2017,6 +2078,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             rad = 1.0f - moveProgress;
         }
 
+        lastStatusBarRad = rad;
         boolean light = rad <= 0.5f && ColorUtils.calculateLuminance(getThemedColor(Theme.key_dialogBackground)) > 0.7f;
         if (light != wasLight) {
             AndroidUtilities.setLightStatusBar(this, wasLight = light);
@@ -2082,6 +2144,10 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         }
         if (blurredView.getTag() != null) {
             showAlbumCover(false, true);
+            return;
+        }
+        if (alkuFullScreenShown && alkuFullScreen.hasPanelShown()) {
+            alkuFullScreen.hidePanels(true);
             return;
         }
         super.onBackPressed();
@@ -2255,7 +2321,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             final boolean noforwards = (
                 dialogId < 0 && MessagesController.getInstance(currentAccount).isPeerNoForwards(dialogId) ||
                 MessagesController.getInstance(currentAccount).isPeerNoForwards(messageObject.getDialogId()) ||
-                messageObject.messageOwner.noforwards
+                messageObject.messageOwner.alkuNoforwards()
             );
             if (noforwards != this.noforwards) {
                 this.noforwards = noforwards;
@@ -2284,6 +2350,9 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             checkIfMusicDownloaded(messageObject);
             updateProgress(messageObject, !sameMessageObject);
             updateCover(messageObject, !sameMessageObject);
+            if (alkuFullScreen != null) {
+                alkuFullScreen.setTrack(messageObject);
+            }
 
             if (MediaController.getInstance().isMessagePaused()) {
                 playPauseDrawable.setPause(false);
@@ -2453,11 +2522,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 }
             }
             if (playlist.size() > 1) {
-                playerLayout.setBackgroundColor(getThemedColor(Theme.key_player_background));
+                ThemeBind.backgroundColor(playerLayout, Theme.key_player_background, AudioPlayerAlert.this.resourcesProvider);
                 playerShadow.setVisibility(View.VISIBLE);
                 listView.setPadding(0, listView.getPaddingTop(), 0, dp(179 + 52));
             } else {
-                playerLayout.setBackgroundColor(getThemedColor(Theme.key_player_background));
+                ThemeBind.backgroundColor(playerLayout, Theme.key_player_background, AudioPlayerAlert.this.resourcesProvider);
                 playerShadow.setVisibility(View.VISIBLE);
                 listView.setPadding(0, listView.getPaddingTop(), 0, 0);
             }
@@ -2535,7 +2604,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             } else {
                 onReorderTouch = null;
             }
-            cell.setBackgroundColor(Theme.getColor(Theme.key_dialogBackground, resourcesProvider));
+            ThemeBind.backgroundColor(cell, Theme.key_dialogBackground, resourcesProvider);
             cell.setMessageObject(messageObject, isMyList(), isMyList() || noforwards || messageObject.getId() <= 0 ? null : btn -> showOptions(cell, messageObject), needDivider, onReorderTouch);
         }
 
@@ -2648,62 +2717,25 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     public ArrayList<ThemeDescription> getThemeDescriptions() {
         ArrayList<ThemeDescription> themeDescriptions = new ArrayList<>();
 
-        ThemeDescription.ThemeDescriptionDelegate delegate = () -> {
-            EditTextBoldCursor editText = searchItem.getSearchField();
-            editText.setCursorColor(getThemedColor(Theme.key_player_actionBarTitle));
-
-            repeatButton.setIconColor(getThemedColor((Integer) repeatButton.getTag()));
-            Theme.setSelectorDrawableColor(repeatButton.getBackground(), getThemedColor(Theme.key_listSelector), true);
-
-            optionsButton.setIconColor(getThemedColor(Theme.key_player_button));
-            Theme.setSelectorDrawableColor(optionsButton.getBackground(), getThemedColor(Theme.key_listSelector), true);
-
-            progressView.setBackgroundColor(getThemedColor(Theme.key_player_progressBackground));
-            progressView.setProgressColor(getThemedColor(Theme.key_player_progress));
-
-            updateSubMenu();
-            repeatButton.redrawPopup(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground));
-
-            optionsButton.setPopupItemsColor(getThemedColor(Theme.key_actionBarDefaultSubmenuItem), false);
-            optionsButton.setPopupItemsColor(getThemedColor(Theme.key_actionBarDefaultSubmenuItem), true);
-            optionsButton.redrawPopup(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground));
-        };
+        ThemeDescription.ThemeDescriptionDelegate delegate = this::delegateThemeColors;
 
 //        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_dialogBackground));
-        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_ITEMSCOLOR, null, null, null, delegate, Theme.key_player_actionBarTitle));
-        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_TITLECOLOR, null, null, null, null, Theme.key_player_actionBarTitle));
         themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_SUBTITLECOLOR, null, null, null, null, Theme.key_player_actionBarTitle));
-        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_SELECTORCOLOR, null, null, null, null, Theme.key_player_actionBarSelector));
-        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_SEARCH, null, null, null, null, Theme.key_player_actionBarTitle));
         themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_SEARCHPLACEHOLDER, null, null, null, null, Theme.key_player_time));
 
-        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{AudioPlayerCell.class}, null, null, null, Theme.key_chat_inLoader));
-        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{AudioPlayerCell.class}, null, null, null, Theme.key_chat_outLoader));
-        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{AudioPlayerCell.class}, null, null, null, Theme.key_chat_inLoaderSelected));
-        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{AudioPlayerCell.class}, null, null, null, Theme.key_chat_inMediaIcon));
-        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{AudioPlayerCell.class}, null, null, null, Theme.key_chat_inMediaIconSelected));
-        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{AudioPlayerCell.class}, null, null, null, Theme.key_windowBackgroundWhiteGrayText2));
-        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{AudioPlayerCell.class}, null, null, null, Theme.key_chat_inAudioSelectedProgress));
-        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{AudioPlayerCell.class}, null, null, null, Theme.key_chat_inAudioProgress));
 
         themeDescriptions.add(new ThemeDescription(containerView, 0, null, null, new Drawable[]{shadowDrawable}, null, Theme.key_dialogBackground));
 
-        themeDescriptions.add(new ThemeDescription(progressView, 0, null, null, null, null, Theme.key_player_progressBackground));
         themeDescriptions.add(new ThemeDescription(progressView, 0, null, null, null, null, Theme.key_player_progress));
-        themeDescriptions.add(new ThemeDescription(seekBarView, 0, null, null, null, null, Theme.key_player_progressBackground));
-        themeDescriptions.add(new ThemeDescription(seekBarView, 0, null, null, null, null, Theme.key_player_progressCachedBackground));
-        themeDescriptions.add(new ThemeDescription(seekBarView, ThemeDescription.FLAG_PROGRESSBAR, null, null, null, null, Theme.key_player_progress));
 
         themeDescriptions.add(new ThemeDescription(playbackSpeedButton, ThemeDescription.FLAG_CHECKTAG | ThemeDescription.FLAG_IMAGECOLOR, null, null, null, null, Theme.key_inappPlayerPlayPause));
         themeDescriptions.add(new ThemeDescription(playbackSpeedButton, ThemeDescription.FLAG_CHECKTAG | ThemeDescription.FLAG_IMAGECOLOR, null, null, null, null, Theme.key_inappPlayerClose));
 
         themeDescriptions.add(new ThemeDescription(repeatButton, 0, null, null, null, delegate, Theme.key_player_button));
         themeDescriptions.add(new ThemeDescription(repeatButton, 0, null, null, null, delegate, Theme.key_player_buttonActive));
-        themeDescriptions.add(new ThemeDescription(repeatButton, 0, null, null, null, delegate, Theme.key_listSelector));
         themeDescriptions.add(new ThemeDescription(repeatButton, 0, null, null, null, delegate, Theme.key_actionBarDefaultSubmenuItem));
         themeDescriptions.add(new ThemeDescription(repeatButton, 0, null, null, null, delegate, Theme.key_actionBarDefaultSubmenuBackground));
         themeDescriptions.add(new ThemeDescription(optionsButton, 0, null, null, null, delegate, Theme.key_player_button));
-        themeDescriptions.add(new ThemeDescription(optionsButton, 0, null, null, null, delegate, Theme.key_listSelector));
         themeDescriptions.add(new ThemeDescription(optionsButton, 0, null, null, null, delegate, Theme.key_actionBarDefaultSubmenuItem));
         themeDescriptions.add(new ThemeDescription(optionsButton, 0, null, null, null, delegate, Theme.key_actionBarDefaultSubmenuBackground));
 
@@ -2712,7 +2744,6 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         themeDescriptions.add(new ThemeDescription(prevButton, 0, null, new RLottieDrawable[]{prevButton.getAnimatedDrawable()}, "Rectangle 4", Theme.key_player_button));
         themeDescriptions.add(new ThemeDescription(prevButton, ThemeDescription.FLAG_IMAGECOLOR | ThemeDescription.FLAG_USEBACKGROUNDDRAWABLE, null, null, null, null, Theme.key_listSelector));
 
-        themeDescriptions.add(new ThemeDescription(playButton, ThemeDescription.FLAG_IMAGECOLOR, null, null, null, null, Theme.key_player_button));
         themeDescriptions.add(new ThemeDescription(playButton, ThemeDescription.FLAG_IMAGECOLOR | ThemeDescription.FLAG_USEBACKGROUNDDRAWABLE, null, null, null, null, Theme.key_listSelector));
 
         themeDescriptions.add(new ThemeDescription(nextButton, 0, null, new RLottieDrawable[]{nextButton.getAnimatedDrawable()}, "Triangle 3", Theme.key_player_button));
@@ -2720,24 +2751,16 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         themeDescriptions.add(new ThemeDescription(nextButton, 0, null, new RLottieDrawable[]{nextButton.getAnimatedDrawable()}, "Rectangle 4", Theme.key_player_button));
         themeDescriptions.add(new ThemeDescription(nextButton, ThemeDescription.FLAG_IMAGECOLOR | ThemeDescription.FLAG_USEBACKGROUNDDRAWABLE, null, null, null, null, Theme.key_listSelector));
 
-        themeDescriptions.add(new ThemeDescription(playerLayout, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_player_background));
 
-        themeDescriptions.add(new ThemeDescription(playerShadow, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_dialogShadowLine));
 
-        themeDescriptions.add(new ThemeDescription(emptyImageView, ThemeDescription.FLAG_IMAGECOLOR, null, null, null, null, Theme.key_dialogEmptyImage));
         themeDescriptions.add(new ThemeDescription(emptyTitleTextView, ThemeDescription.FLAG_IMAGECOLOR, null, null, null, null, Theme.key_dialogEmptyText));
         themeDescriptions.add(new ThemeDescription(emptySubtitleTextView, ThemeDescription.FLAG_IMAGECOLOR, null, null, null, null, Theme.key_dialogEmptyText));
 
-        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_LISTGLOWCOLOR, null, null, null, null, Theme.key_dialogScrollGlow));
 
-        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_SELECTOR, null, null, null, null, Theme.key_listSelector));
-        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{View.class}, Theme.dividerPaint, null, null, Theme.key_divider));
 
         themeDescriptions.add(new ThemeDescription(progressView, ThemeDescription.FLAG_TEXTCOLOR, null, null, null, null, Theme.key_emptyListPlaceholder));
         themeDescriptions.add(new ThemeDescription(progressView, ThemeDescription.FLAG_PROGRESSBAR, null, null, null, null, Theme.key_progressCircle));
 
-        themeDescriptions.add(new ThemeDescription(durationTextView, ThemeDescription.FLAG_TEXTCOLOR, null, null, null, null, Theme.key_player_time));
-        themeDescriptions.add(new ThemeDescription(timeTextView, ThemeDescription.FLAG_TEXTCOLOR, null, null, null, null, Theme.key_player_time));
         themeDescriptions.add(new ThemeDescription(titleTextView.getTextView(), ThemeDescription.FLAG_TEXTCOLOR, null, null, null, null, Theme.key_player_actionBarTitle));
         themeDescriptions.add(new ThemeDescription(titleTextView.getNextTextView(), ThemeDescription.FLAG_TEXTCOLOR, null, null, null, null, Theme.key_player_actionBarTitle));
         themeDescriptions.add(new ThemeDescription(authorTextView.getTextView(), ThemeDescription.FLAG_TEXTCOLOR, null, null, null, null, Theme.key_player_time));
@@ -2908,8 +2931,164 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             o.dismiss();
             onSubItemClick(7);
         });
+        // AlkuGram (iOS 167): lyrics from the file and a sleep timer.
+        o.addGap();
+        o.add(R.drawable.msg_text_outlined, org.telegram.messenger.AlkuGramLang.alkuL("Текст песни", "Lyrics", "歌词", "الكلمات"), () -> {
+            o.dismiss();
+            alkuShowLyrics(messageObject);
+        });
+        // AlkuGram (iOS player equalizer panel): the preset list right from the player, settings one tap further
+        final ItemOptions eq = o.makeSwipeback();
+        eq.add(R.drawable.ic_ab_back, getString(R.string.Back), o::closeSwipeback);
+        eq.addGap();
+        eq.add(org.telegram.messenger.AlkuGramEqualizer.isEnabled() ? R.drawable.msg_cancel : R.drawable.msg_settings,
+            org.telegram.messenger.AlkuGramEqualizer.isEnabled() ? org.telegram.messenger.AlkuGramLang.alkuL("Выключить", "Turn Off", "关闭", "إيقاف") : org.telegram.messenger.AlkuGramLang.alkuL("Включить", "Turn On", "开启", "تشغيل"), () -> {
+                org.telegram.messenger.AlkuGramEqualizer.setEnabled(!org.telegram.messenger.AlkuGramEqualizer.isEnabled());
+                o.dismiss();
+            });
+        for (org.telegram.messenger.AlkuGramEqualizer.Preset preset : org.telegram.messenger.AlkuGramEqualizer.PRESETS) {
+            final boolean current = org.telegram.messenger.AlkuGramEqualizer.isEnabled() && preset.id.equals(org.telegram.messenger.AlkuGramEqualizer.getPresetId());
+            eq.add(current ? R.drawable.msg_select : 0, preset.title(), () -> {
+                org.telegram.messenger.AlkuGramEqualizer.applyPreset(preset);
+                org.telegram.messenger.AlkuGramEqualizer.setEnabled(true);
+                o.dismiss();
+            });
+        }
+        eq.addGap();
+        eq.add(R.drawable.msg_settings, org.telegram.messenger.AlkuGramLang.alkuL("Настроить полосы", "Adjust Bands", "调节频段", "ضبط النطاقات"), () -> {
+            o.dismiss();
+            final org.telegram.ui.ActionBar.BaseFragment last = org.telegram.ui.LaunchActivity.getLastFragment();
+            if (last != null) {
+                dismiss();
+                last.presentFragment(new org.telegram.ui.AlkuGram.AlkuGramEqualizerActivity());
+            }
+        });
+        o.add(R.drawable.msg_filled_data_music, org.telegram.messenger.AlkuGramEqualizer.isEnabled()
+            ? org.telegram.messenger.AlkuGramLang.alkuL("Эквалайзер · ", "Equalizer · ", "均衡器 · ", "المعادل · ") + org.telegram.messenger.AlkuGramEqualizer.presetTitle()
+            : org.telegram.messenger.AlkuGramLang.alkuL("Эквалайзер", "Equalizer", "均衡器", "المعادل"), () -> o.openSwipeback(eq));
+        if (o.getLast() != null) {
+            o.getLast().setRightIcon(R.drawable.msg_arrowright);
+        }
+        final String sleepText = org.telegram.messenger.AlkuGramPlayerExtras.SleepTimer.remainingText();
+        final ItemOptions sleep = o.makeSwipeback();
+        sleep.add(R.drawable.ic_ab_back, getString(R.string.Back), o::closeSwipeback);
+        sleep.addGap();
+        for (int minutes : new int[] {15, 30, 45, 60, 90}) {
+            sleep.add(R.drawable.msg_mute_period, org.telegram.messenger.AlkuGramLang.alkuL(minutes + " мин", minutes + " min", minutes + " 分钟", minutes + " د"), () -> {
+                org.telegram.messenger.AlkuGramPlayerExtras.SleepTimer.start(minutes * 60L, false);
+                o.dismiss();
+                alkuSleepToast();
+            });
+        }
+        sleep.add(R.drawable.msg_mute_period, org.telegram.messenger.AlkuGramLang.alkuL("До конца трека", "End of track", "曲目结束", "نهاية المقطع"), () -> {
+            org.telegram.messenger.AlkuGramPlayerExtras.SleepTimer.startEndOfTrack();
+            o.dismiss();
+            alkuSleepToast();
+        });
+        if (sleepText != null) {
+            sleep.addGap();
+            sleep.add(R.drawable.msg_cancel, org.telegram.messenger.AlkuGramLang.alkuL("Выключить таймер", "Turn Off Timer", "关闭定时器", "إيقاف المؤقت"), true, () -> {
+                org.telegram.messenger.AlkuGramPlayerExtras.SleepTimer.cancel();
+                o.dismiss();
+            });
+        }
+        o.add(R.drawable.msg_mute_period, sleepText != null ? org.telegram.messenger.AlkuGramLang.alkuL("Таймер сна · " + sleepText, "Sleep Timer · " + sleepText, "睡眠定时 · " + sleepText, "مؤقت النوم · " + sleepText) : org.telegram.messenger.AlkuGramLang.alkuL("Таймер сна", "Sleep Timer", "睡眠定时器", "مؤقت النوم"), () -> o.openSwipeback(sleep));
+        if (o.getLast() != null) {
+            o.getLast().setRightIcon(R.drawable.msg_arrowright);
+        }
         o.setTranslationY(dp(64));
         o.show();
+    }
+
+    /** AlkuGram (iOS full-screen player): turns the full-screen player on in portrait and off in landscape. */
+    private void alkuSetFullScreen(boolean show) {
+        if (alkuFullScreen == null || show == alkuFullScreenShown) {
+            return;
+        }
+        alkuFullScreenShown = show;
+        alkuFullScreen.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (!show) {
+            alkuFullScreen.hidePanels(false);
+        }
+        coverContainer.setVisibility(show ? View.INVISIBLE : View.VISIBLE);
+        if (titleTextView != null && coverContainer.getImageReceiver().hasBitmapImage()) {
+            setCustomPaddingRight(show ? 0 : dp(64), false);
+        }
+        playerShadow.setAlpha(show ? 0f : 1f);
+        playerLayout.invalidate();
+    }
+
+    /** AlkuGram (iOS full-screen player): the sleep timer button under the cover. */
+    private void alkuShowSleepMenu(View anchor) {
+        final ItemOptions o = ItemOptions.makeOptions(containerView, resourcesProvider, anchor);
+        for (int minutes : new int[] {15, 30, 45, 60, 90}) {
+            o.add(R.drawable.msg_mute_period, org.telegram.messenger.AlkuGramLang.alkuL(minutes + " мин", minutes + " min", minutes + " 分钟", minutes + " د"), () -> {
+                org.telegram.messenger.AlkuGramPlayerExtras.SleepTimer.start(minutes * 60L, false);
+                alkuFullScreen.onSleepTimerChanged();
+                alkuSleepToast();
+            });
+        }
+        o.add(R.drawable.msg_mute_period, org.telegram.messenger.AlkuGramLang.alkuL("В конце трека", "At the end of the track", "曲目结束时", "في نهاية المقطع"), () -> {
+            org.telegram.messenger.AlkuGramPlayerExtras.SleepTimer.startEndOfTrack();
+            alkuFullScreen.onSleepTimerChanged();
+            alkuSleepToast();
+        });
+        if (org.telegram.messenger.AlkuGramPlayerExtras.SleepTimer.isActive()) {
+            o.addGap();
+            o.add(R.drawable.msg_cancel, org.telegram.messenger.AlkuGramLang.alkuL("Выключить таймер", "Turn off timer", "关闭定时器", "إيقاف المؤقت"), true, () -> {
+                org.telegram.messenger.AlkuGramPlayerExtras.SleepTimer.cancel();
+                alkuFullScreen.onSleepTimerChanged();
+            });
+        }
+        o.setGravity(Gravity.CENTER_HORIZONTAL);
+        o.show();
+    }
+
+    private void alkuSleepToast() {
+        final String text = org.telegram.messenger.AlkuGramPlayerExtras.SleepTimer.remainingText();
+        if (text != null) {
+            BulletinFactory.of((FrameLayout) containerView, resourcesProvider).createSimpleBulletin(R.raw.info, org.telegram.messenger.AlkuGramLang.alkuL("Музыка остановится: " + text, "Music stops: " + text, "音乐将停止：" + text, "تتوقف الموسيقى: " + text)).show();
+        }
+    }
+
+    /** Lyrics embedded in the file (ID3 USLT, MP4 ©lyr, Vorbis LYRICS), shown large and scrollable as on iOS. */
+    private void alkuShowLyrics(MessageObject messageObject) {
+        Utilities.globalQueue.postRunnable(() -> {
+            final String lyrics = org.telegram.messenger.AlkuGramPlayerExtras.readLyrics(messageObject);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (lyrics == null) {
+                    final boolean downloaded = messageObject.attachPathExists || messageObject.mediaExists;
+                    BulletinFactory.of((FrameLayout) containerView, resourcesProvider).createSimpleBulletin(R.raw.info, downloaded
+                        ? org.telegram.messenger.AlkuGramLang.alkuL("В этом файле нет текста песни", "This file has no lyrics", "此文件没有歌词", "هذا الملف لا يحتوي على كلمات")
+                        : org.telegram.messenger.AlkuGramLang.alkuL("Текст появится, когда трек загрузится", "Lyrics appear once the track is downloaded", "曲目下载完成后显示歌词", "تظهر الكلمات بعد تنزيل المقطع")).show();
+                    return;
+                }
+                final Context context = getContext();
+                final BottomSheet.Builder builder = new BottomSheet.Builder(context, false, resourcesProvider);
+                final android.widget.ScrollView scroll = new android.widget.ScrollView(context);
+                final LinearLayout column = new LinearLayout(context);
+                column.setOrientation(LinearLayout.VERTICAL);
+                final TextView title = new TextView(context);
+                title.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+                title.setTypeface(AndroidUtilities.bold());
+                title.setTextColor(getThemedColor(Theme.key_dialogTextGray2));
+                final String trackTitle = messageObject.getMusicTitle();
+                final String performer = messageObject.getMusicAuthor();
+                title.setText(TextUtils.isEmpty(performer) ? trackTitle : trackTitle + " — " + performer);
+                column.addView(title, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 22, 18, 22, 6));
+                final TextView text = new TextView(context);
+                text.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 21);
+                text.setTypeface(AndroidUtilities.bold());
+                text.setLineSpacing(dp(6), 1.0f);
+                text.setTextColor(getThemedColor(Theme.key_dialogTextBlack));
+                text.setTextIsSelectable(true);
+                text.setText(lyrics);
+                column.addView(text, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 22, 6, 22, 24));
+                scroll.addView(column);
+                builder.setCustomView(scroll);
+                builder.show();
+            });
+        });
     }
 
     private ItemOptions buildSaveOptions(ItemOptions o, MessageObject messageObject) {
@@ -3609,5 +3788,124 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             authorTextView.setCustomPaddingRight((int) animation.getAnimatedValue());
         });
         rightPaddingAnimator.start();
+    }
+
+    @Override
+    public void onThemeColorsChanged() {
+        super.onThemeColorsChanged();
+        try {
+            if (searchItem != null && repeatButton != null && optionsButton != null && progressView != null) {
+                delegateThemeColors();
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        try {
+            updateThemeColorsInternal();
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        try {
+            if (lastStatusBarRad >= 0) {
+                final boolean light = lastStatusBarRad <= 0.5f && ColorUtils.calculateLuminance(getThemedColor(Theme.key_dialogBackground)) > 0.7f;
+                if (light != wasLight) {
+                    AndroidUtilities.setLightStatusBar(this, wasLight = light);
+                }
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private int lastSheetBackgroundColor;
+
+    private void updateThemeColorsInternal() {
+        final int sheetBackground = getThemedColor(isProfilePlaylist ? Theme.key_windowBackgroundGray : Theme.key_dialogBackground);
+        if (sheetBackground != lastSheetBackgroundColor) {
+            lastSheetBackgroundColor = sheetBackground;
+            setBackgroundColor(sheetBackground);
+        }
+        final int iconColor = getThemedColor(Theme.key_player_button);
+        if (prevButton != null) {
+            prevButton.setLayerColor("Triangle 3", iconColor);
+            prevButton.setLayerColor("Triangle 4", iconColor);
+            prevButton.setLayerColor("Rectangle 4", iconColor);
+        }
+        if (nextButton != null) {
+            nextButton.setLayerColor("Triangle 3", iconColor);
+            nextButton.setLayerColor("Triangle 4", iconColor);
+            nextButton.setLayerColor("Rectangle 4", iconColor);
+        }
+        if (seekBarView != null) {
+            seekBarView.setOuterColor(getThemedColor(Theme.key_player_progress));
+        }
+        if (playbackSpeedButton != null) {
+            final float currentPlaybackSpeed = MediaController.getInstance().getPlaybackSpeed(true);
+            final int color = getThemedColor(!equals(currentPlaybackSpeed, 1.0f) ? Theme.key_featuredStickers_addButtonPressed : Theme.key_inappPlayerClose);
+            if (speedIcon != null) {
+                speedIcon.setColor(color);
+            }
+            Theme.setSelectorDrawableColor(playbackSpeedButton.getBackground(), color & 0x19ffffff, true);
+            for (int a = 0; a < speedItems.length; a++) {
+                if (speedItems[a] == null) continue;
+                final int c = getThemedColor(equals(currentPlaybackSpeed, speeds[a]) ? Theme.key_featuredStickers_addButtonPressed : Theme.key_actionBarDefaultSubmenuItem);
+                speedItems[a].setColors(c, c);
+            }
+        }
+        if (castItem != null) {
+            castItem.setEnabledByColor(castItemButton != null && castItemButton.isConnected(), getThemedColor(Theme.key_actionBarDefaultSubmenuItem), getThemedColor(Theme.key_actionBarDefaultSubmenuItemIcon), getThemedColor(Theme.key_featuredStickers_addButton));
+            castItem.setSelectorColor(castItemButton != null && castItemButton.isConnected() ? Theme.multAlpha(getThemedColor(Theme.key_featuredStickers_addButton), .10f) : getThemedColor(Theme.key_listSelector));
+        }
+    }
+
+    private boolean delegateColorsApplied;
+    private int lastRepeatIconColor, lastOptionsIconColor, lastSelectorColor;
+
+    private void delegateThemeColors() {
+        // search field cursor and progressView background: ThemeBind bindings set at creation
+        final int repeatColor = getThemedColor((Integer) repeatButton.getTag());
+        final int optionsColor = getThemedColor(Theme.key_player_button);
+        final int selectorColor = getThemedColor(Theme.key_listSelector);
+        if (!delegateColorsApplied || repeatColor != lastRepeatIconColor) {
+            lastRepeatIconColor = repeatColor;
+            repeatButton.setIconColor(repeatColor);
+        }
+        if (!delegateColorsApplied || optionsColor != lastOptionsIconColor) {
+            lastOptionsIconColor = optionsColor;
+            optionsButton.setIconColor(optionsColor);
+        }
+        if (!delegateColorsApplied || selectorColor != lastSelectorColor) {
+            lastSelectorColor = selectorColor;
+            Theme.setSelectorDrawableColor(repeatButton.getBackground(), selectorColor, true);
+            Theme.setSelectorDrawableColor(optionsButton.getBackground(), selectorColor, true);
+        }
+        delegateColorsApplied = true;
+
+        progressView.setProgressColor(getThemedColor(Theme.key_player_progress));
+
+        updateSubMenu();
+        repeatButton.redrawPopup(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground));
+
+        optionsButton.setPopupItemsColor(getThemedColor(Theme.key_actionBarDefaultSubmenuItem), false);
+        optionsButton.setPopupItemsColor(getThemedColor(Theme.key_actionBarDefaultSubmenuItem), true);
+        optionsButton.redrawPopup(getThemedColor(Theme.key_actionBarDefaultSubmenuBackground));
+    }
+
+    /** theme editor: colors this page shows (former ThemeDescription keys) */
+    @Override
+    public void addThemeColorKeys(HashSet<Integer> keys) {
+        super.addThemeColorKeys(keys);
+        keys.add(Theme.key_divider);
+        keys.add(Theme.key_player_background);
+        keys.add(Theme.key_player_progress);
+        keys.add(Theme.key_player_progressCachedBackground);
+        keys.add(Theme.key_chat_inAudioProgress);
+        keys.add(Theme.key_chat_inAudioSelectedProgress);
+        keys.add(Theme.key_windowBackgroundWhiteGrayText2);
+        keys.add(Theme.key_chat_inMediaIconSelected);
+        keys.add(Theme.key_chat_inMediaIcon);
+        keys.add(Theme.key_chat_inLoaderSelected);
+        keys.add(Theme.key_chat_outLoader);
+        keys.add(Theme.key_chat_inLoader);
     }
 }

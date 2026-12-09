@@ -13,6 +13,110 @@ public class TL_update {
 
     }
 
+    public static class TL_updateWalletState extends TLRPC.Update {
+        public static final int constructor = 1791226538;
+        public TL_wallet.WalletState state;
+
+        @Override
+        public void readParams(InputSerializedData inputSerializedData, boolean z10) {
+            this.state = TL_wallet.WalletState.TLdeserialize(inputSerializedData, inputSerializedData.readInt32(z10), z10);
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData outputSerializedData) {
+            outputSerializedData.writeInt32(constructor);
+            this.state.serializeToStream(outputSerializedData);
+        }
+    }
+
+    public static class TL_updateSentWalletTransaction extends TLRPC.Update {
+        public static final int constructor = -1320989366;
+        public boolean gasless;
+        public String msg_hash;
+        public TL_wallet.walletTransaction transaction;
+
+        @Override
+        public void readParams(InputSerializedData inputSerializedData, boolean z10) {
+            int int32 = inputSerializedData.readInt32(z10);
+            this.gasless = (int32 & 1) != 0;
+            this.msg_hash = inputSerializedData.readString(z10);
+            if ((int32 & 2) != 0) {
+                this.transaction = TL_wallet.walletTransaction.TLdeserialize(inputSerializedData, inputSerializedData.readInt32(z10), z10);
+            }
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData outputSerializedData) {
+            outputSerializedData.writeInt32(constructor);
+            outputSerializedData.writeInt32((this.gasless ? 1 : 0) | (this.transaction != null ? 2 : 0));
+            outputSerializedData.writeString(this.msg_hash);
+            TL_wallet.walletTransaction wallettransaction = this.transaction;
+            if (wallettransaction != null) {
+                wallettransaction.serializeToStream(outputSerializedData);
+            }
+        }
+    }
+
+    public static class TL_updateWalletGaslessInfo extends TLRPC.Update {
+        public static final int constructor = -1464984404;
+        public boolean available;
+        public int left;
+        public long min_amount;
+        public String relayer_address;
+        public int reset_at;
+
+        @Override
+        public void readParams(InputSerializedData inputSerializedData, boolean z10) {
+            this.available = (inputSerializedData.readInt32(z10) & 1) != 0;
+            this.left = inputSerializedData.readInt32(z10);
+            this.reset_at = inputSerializedData.readInt32(z10);
+            this.min_amount = inputSerializedData.readInt64(z10);
+            this.relayer_address = inputSerializedData.readString(z10);
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData outputSerializedData) {
+            outputSerializedData.writeInt32(constructor);
+            outputSerializedData.writeInt32(this.available ? 1 : 0);
+            outputSerializedData.writeInt32(this.left);
+            outputSerializedData.writeInt32(this.reset_at);
+            outputSerializedData.writeInt64(this.min_amount);
+            outputSerializedData.writeString(this.relayer_address);
+        }
+    }
+
+    public static class TL_updateWalletTonConnectSession extends TLRPC.Update {
+        public static final int constructor = 1352896014;
+        public TL_wallet.tonConnectSession session;
+
+        @Override
+        public void readParams(InputSerializedData inputSerializedData, boolean z10) {
+            this.session = TL_wallet.tonConnectSession.TLdeserialize(inputSerializedData, inputSerializedData.readInt32(z10), z10);
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData outputSerializedData) {
+            outputSerializedData.writeInt32(constructor);
+            this.session.serializeToStream(outputSerializedData);
+        }
+    }
+
+    public static class TL_updateWalletTonConnectPendingDisconnect extends TLRPC.Update {
+        public static final int constructor = -772898407;
+        public ArrayList<Long> session_ids = new ArrayList<>();
+
+        @Override
+        public void readParams(InputSerializedData inputSerializedData, boolean z10) {
+            this.session_ids = Vector.deserializeLong(inputSerializedData, z10);
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData outputSerializedData) {
+            outputSerializedData.writeInt32(constructor);
+            Vector.serializeLong(outputSerializedData, this.session_ids);
+        }
+    }
+
     public static class TL_updateStarsRevenueStatus extends TLRPC.Update {
         public static final int constructor = 0xa584b019;
 
@@ -297,6 +401,37 @@ public class TL_update {
         @Override
         public void readParams(InputSerializedData stream, boolean exception) {
             super.readParams(stream, exception);
+        }
+    }
+
+    public static class TL_updateReadFeed extends TLRPC.Update {
+        public static final int constructor = 0x74585fb1;
+
+        public int flags;
+        public int filter_id;
+        public TL_feed.FeedPosition max_position;
+        public int unread_count;
+        public int unread_muted_count;
+
+        public void readParams(InputSerializedData stream, boolean exception) {
+            flags = stream.readInt32(exception);
+            filter_id = stream.readInt32(exception);
+            max_position = TL_feed.FeedPosition.TLdeserialize(stream, stream.readInt32(exception), exception);
+            if (hasFlag(flags, FLAG_0)) {
+                unread_count = stream.readInt32(exception);
+                unread_muted_count = stream.readInt32(exception);
+            }
+        }
+
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            stream.writeInt32(flags);
+            stream.writeInt32(filter_id);
+            max_position.serializeToStream(stream);
+            if (hasFlag(flags, FLAG_0)) {
+                stream.writeInt32(unread_count);
+                stream.writeInt32(unread_muted_count);
+            }
         }
     }
 
@@ -2246,17 +2381,23 @@ public class TL_update {
     }
 
     public static class TL_updateChannelTooLong extends TLRPC.Update {
-        public static final int constructor = 0x108d941f;
+        public static final int constructor = 0x0f4e4e5a;
 
         public int flags;
         public long channel_id;
         public int pts;
+        public int last_msg_id;
+        public int last_msg_date;
 
         public void readParams(InputSerializedData stream, boolean exception) {
             flags = stream.readInt32(exception);
             channel_id = stream.readInt64(exception);
             if (hasFlag(flags, FLAG_0)) {
                 pts = stream.readInt32(exception);
+            }
+            if (hasFlag(flags, FLAG_1)) {
+                last_msg_id = stream.readInt32(exception);
+                last_msg_date = stream.readInt32(exception);
             }
         }
 
@@ -2266,6 +2407,10 @@ public class TL_update {
             stream.writeInt64(channel_id);
             if (hasFlag(flags, FLAG_0)) {
                 stream.writeInt32(pts);
+            }
+            if (hasFlag(flags, FLAG_1)) {
+                stream.writeInt32(last_msg_id);
+                stream.writeInt32(last_msg_date);
             }
         }
     }
@@ -2371,6 +2516,30 @@ public class TL_update {
             stream.writeInt32(flags);
             peer.serializeToStream(stream);
             stream.writeInt32(msg_id);
+            stream.writeInt64(transcription_id);
+            stream.writeString(text);
+        }
+    }
+
+    public static class TL_updateTranscribedAudioFile extends TLRPC.Update {
+        public static final int constructor = 0x734c2e7b;
+
+        public int flags;
+        public boolean pending;
+        public long transcription_id;
+        public String text;
+
+        public void readParams(InputSerializedData stream, boolean exception) {
+            flags = stream.readInt32(exception);
+            pending = hasFlag(flags, FLAG_0);
+            transcription_id = stream.readInt64(exception);
+            text = stream.readString(exception);
+        }
+
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            flags = setFlag(flags, FLAG_0, pending);
+            stream.writeInt32(flags);
             stream.writeInt64(transcription_id);
             stream.writeString(text);
         }
@@ -2977,6 +3146,432 @@ public class TL_update {
                 stream.writeInt64(chat_instance);
             }
             message.serializeToStream(stream);
+        }
+    }
+
+
+    public static class TL_updateEditForumTopic extends TLRPC.Update {
+        public static final int constructor = 0x2366665c;
+
+        public int flags;
+        public TLRPC.Peer peer;
+        public int topic_id;
+        public String title;
+        public long icon_emoji_id;
+        public boolean closed;
+        public boolean hidden;
+
+        public void readParams(InputSerializedData stream, boolean exception) {
+            flags = stream.readInt32(exception);
+            peer = TLRPC.Peer.TLdeserialize(stream, stream.readInt32(exception), exception);
+            topic_id = stream.readInt32(exception);
+            if (hasFlag(flags, FLAG_0)) {
+                title = stream.readString(exception);
+            }
+            if (hasFlag(flags, FLAG_1)) {
+                icon_emoji_id = stream.readInt64(exception);
+            }
+            if (hasFlag(flags, FLAG_2)) {
+                closed = stream.readBool(exception);
+            }
+            if (hasFlag(flags, FLAG_3)) {
+                hidden = stream.readBool(exception);
+            }
+        }
+
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            stream.writeInt32(flags);
+            peer.serializeToStream(stream);
+            stream.writeInt32(topic_id);
+            if (hasFlag(flags, FLAG_0)) {
+                stream.writeString(title);
+            }
+            if (hasFlag(flags, FLAG_1)) {
+                stream.writeInt64(icon_emoji_id);
+            }
+            if (hasFlag(flags, FLAG_2)) {
+                stream.writeBool(closed);
+            }
+            if (hasFlag(flags, FLAG_3)) {
+                stream.writeBool(hidden);
+            }
+        }
+    }
+
+    public static class TL_updateBotWidgetQuery extends TLRPC.Update {
+        public static final int constructor = 0xb373fe68;
+
+        public int flags;
+        public long query_id;
+        public TLRPC.WidgetQueryType query_type;
+        public long user_id;
+        public TLRPC.Peer peer;
+        public int msg_id;
+        public long chat_instance;
+        public String chat_type;
+        public byte[] data;
+        public long widget_id;
+        public TL_wallet.card wallet_card;
+
+        @Override
+        public void readParams(InputSerializedData stream, boolean exception) {
+            flags = stream.readInt32(exception);
+            query_id = stream.readInt64(exception);
+            query_type = TLRPC.WidgetQueryType.TLdeserialize(stream, stream.readInt32(exception), exception);
+            user_id = stream.readInt64(exception);
+            peer = TLRPC.Peer.TLdeserialize(stream, stream.readInt32(exception), exception);
+            msg_id = stream.readInt32(exception);
+            chat_instance = stream.readInt64(exception);
+            chat_type = stream.readString(exception);
+            data = stream.readByteArray(exception);
+            if (hasFlag(flags, FLAG_0)) {
+                widget_id = stream.readInt64(exception);
+            }
+            if (hasFlag(flags, FLAG_1)) {
+                wallet_card = TL_wallet.card.TLdeserialize(stream, stream.readInt32(exception), exception);
+            }
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            stream.writeInt32(flags);
+            stream.writeInt64(query_id);
+            query_type.serializeToStream(stream);
+            stream.writeInt64(user_id);
+            peer.serializeToStream(stream);
+            stream.writeInt32(msg_id);
+            stream.writeInt64(chat_instance);
+            stream.writeString(chat_type);
+            stream.writeByteArray(data);
+            if (hasFlag(flags, FLAG_0)) {
+                stream.writeInt64(widget_id);
+            }
+            if (hasFlag(flags, FLAG_1)) {
+                wallet_card.serializeToStream(stream);
+            }
+        }
+    }
+
+    /** The form before the query types and the wallet card (the production server's until the scheme is rolled out). */
+    public static class TL_updateBotWidgetQuery_layer233 extends TL_updateBotWidgetQuery {
+        public static final int constructor = 0x26816906;
+
+        @Override
+        public void readParams(InputSerializedData stream, boolean exception) {
+            flags = stream.readInt32(exception);
+            query_id = stream.readInt64(exception);
+            user_id = stream.readInt64(exception);
+            peer = TLRPC.Peer.TLdeserialize(stream, stream.readInt32(exception), exception);
+            msg_id = stream.readInt32(exception);
+            chat_instance = stream.readInt64(exception);
+            chat_type = stream.readString(exception);
+            data = stream.readByteArray(exception);
+            if (hasFlag(flags, FLAG_0)) {
+                widget_id = stream.readInt64(exception);
+            }
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            stream.writeInt32(flags);
+            stream.writeInt64(query_id);
+            stream.writeInt64(user_id);
+            peer.serializeToStream(stream);
+            stream.writeInt32(msg_id);
+            stream.writeInt64(chat_instance);
+            stream.writeString(chat_type);
+            stream.writeByteArray(data);
+            if (hasFlag(flags, FLAG_0)) {
+                stream.writeInt64(widget_id);
+            }
+        }
+    }
+
+    public static class TL_updateInlineBotWidgetQuery extends TLRPC.Update {
+        public static final int constructor = 0xa5f07e08;
+
+        public int flags;
+        public long query_id;
+        public TLRPC.WidgetQueryType query_type;
+        public long user_id;
+        public TLRPC.TL_inputBotInlineMessageID inline_message_id;
+        public long chat_instance;
+        public String chat_type;
+        public byte[] data;
+        public long widget_id;
+        public TL_wallet.card wallet_card;
+
+        @Override
+        public void readParams(InputSerializedData stream, boolean exception) {
+            flags = stream.readInt32(exception);
+            query_id = stream.readInt64(exception);
+            query_type = TLRPC.WidgetQueryType.TLdeserialize(stream, stream.readInt32(exception), exception);
+            user_id = stream.readInt64(exception);
+            inline_message_id = TLRPC.TL_inputBotInlineMessageID.TLdeserialize(stream, stream.readInt32(exception), exception);
+            chat_instance = stream.readInt64(exception);
+            chat_type = stream.readString(exception);
+            data = stream.readByteArray(exception);
+            if (hasFlag(flags, FLAG_0)) {
+                widget_id = stream.readInt64(exception);
+            }
+            if (hasFlag(flags, FLAG_1)) {
+                wallet_card = TL_wallet.card.TLdeserialize(stream, stream.readInt32(exception), exception);
+            }
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            stream.writeInt32(flags);
+            stream.writeInt64(query_id);
+            query_type.serializeToStream(stream);
+            stream.writeInt64(user_id);
+            inline_message_id.serializeToStream(stream);
+            stream.writeInt64(chat_instance);
+            stream.writeString(chat_type);
+            stream.writeByteArray(data);
+            if (hasFlag(flags, FLAG_0)) {
+                stream.writeInt64(widget_id);
+            }
+            if (hasFlag(flags, FLAG_1)) {
+                wallet_card.serializeToStream(stream);
+            }
+        }
+    }
+
+    /** The form before the query types and the wallet card (the production server's until the scheme is rolled out). */
+    public static class TL_updateInlineBotWidgetQuery_layer233 extends TL_updateInlineBotWidgetQuery {
+        public static final int constructor = 0xab6fb64b;
+
+        @Override
+        public void readParams(InputSerializedData stream, boolean exception) {
+            flags = stream.readInt32(exception);
+            query_id = stream.readInt64(exception);
+            user_id = stream.readInt64(exception);
+            inline_message_id = TLRPC.TL_inputBotInlineMessageID.TLdeserialize(stream, stream.readInt32(exception), exception);
+            chat_instance = stream.readInt64(exception);
+            chat_type = stream.readString(exception);
+            data = stream.readByteArray(exception);
+            if (hasFlag(flags, FLAG_0)) {
+                widget_id = stream.readInt64(exception);
+            }
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            stream.writeInt32(flags);
+            stream.writeInt64(query_id);
+            stream.writeInt64(user_id);
+            inline_message_id.serializeToStream(stream);
+            stream.writeInt64(chat_instance);
+            stream.writeString(chat_type);
+            stream.writeByteArray(data);
+            if (hasFlag(flags, FLAG_0)) {
+                stream.writeInt64(widget_id);
+            }
+        }
+    }
+
+    public static class TL_updateBotWidgetCopyQuery extends TLRPC.Update {
+        public static final int constructor = 0xfa89bef7;
+
+        public int flags;
+        public long query_id;
+        public TLRPC.WidgetQueryType query_type;
+        public long user_id;
+        public byte[] data;
+        public long widget_id;
+        public TL_wallet.card wallet_card;
+
+        @Override
+        public void readParams(InputSerializedData stream, boolean exception) {
+            flags = stream.readInt32(exception);
+            query_id = stream.readInt64(exception);
+            query_type = TLRPC.WidgetQueryType.TLdeserialize(stream, stream.readInt32(exception), exception);
+            user_id = stream.readInt64(exception);
+            data = stream.readByteArray(exception);
+            widget_id = stream.readInt64(exception);
+            if (hasFlag(flags, FLAG_1)) {
+                wallet_card = TL_wallet.card.TLdeserialize(stream, stream.readInt32(exception), exception);
+            }
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            stream.writeInt32(flags);
+            stream.writeInt64(query_id);
+            query_type.serializeToStream(stream);
+            stream.writeInt64(user_id);
+            stream.writeByteArray(data);
+            stream.writeInt64(widget_id);
+            if (hasFlag(flags, FLAG_1)) {
+                wallet_card.serializeToStream(stream);
+            }
+        }
+    }
+
+    /** The form before the query types and the wallet card (the production server's until the scheme is rolled out). */
+    public static class TL_updateBotWidgetCopyQuery_layer233 extends TL_updateBotWidgetCopyQuery {
+        public static final int constructor = 0xb3323f58;
+
+        @Override
+        public void readParams(InputSerializedData stream, boolean exception) {
+            flags = stream.readInt32(exception);
+            query_id = stream.readInt64(exception);
+            user_id = stream.readInt64(exception);
+            data = stream.readByteArray(exception);
+            widget_id = stream.readInt64(exception);
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            stream.writeInt32(flags);
+            stream.writeInt64(query_id);
+            stream.writeInt64(user_id);
+            stream.writeByteArray(data);
+            stream.writeInt64(widget_id);
+        }
+    }
+
+    /** The widget on a bot's profile page changed (Start, a block, an unblock, "Delete and stop"); none: the plain profile. */
+    public static class TL_updateBotProfileWidget extends TLRPC.Update {
+        public static final int constructor = 0x8ecbfbed;
+
+        public int flags;
+        public long bot_id;
+        public TL_bots.TL_botProfileWidget widget;
+
+        @Override
+        public void readParams(InputSerializedData stream, boolean exception) {
+            flags = stream.readInt32(exception);
+            bot_id = stream.readInt64(exception);
+            if (hasFlag(flags, FLAG_0)) {
+                widget = TL_bots.TL_botProfileWidget.TLdeserialize(stream, stream.readInt32(exception), exception);
+            }
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            flags = setFlag(flags, FLAG_0, widget != null);
+            stream.writeInt32(flags);
+            stream.writeInt64(bot_id);
+            if (hasFlag(flags, FLAG_0)) {
+                widget.serializeToStream(stream);
+            }
+        }
+    }
+
+    /** The bot changed the chat state of its profile widget for this user (bots.editProfileWidgetChatData). */
+    public static class TL_updateBotProfileWidgetData extends TLRPC.Update {
+        public static final int constructor = 0xe8c61aa8;
+
+        public long bot_id;
+        public String chat_data;
+
+        @Override
+        public void readParams(InputSerializedData stream, boolean exception) {
+            bot_id = stream.readInt64(exception);
+            chat_data = stream.readString(exception);
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            stream.writeInt64(bot_id);
+            stream.writeString(chat_data);
+        }
+    }
+
+    /** A request from a bot's profile widget, sent to the bot (parsed only). */
+    public static class TL_updateBotProfileWidgetQuery extends TLRPC.Update {
+        public static final int constructor = 0xa9e0f526;
+
+        public int flags;
+        public long query_id;
+        public TLRPC.WidgetQueryType query_type;
+        public long user_id;
+        public byte[] data;
+        public TL_wallet.card wallet_card;
+
+        @Override
+        public void readParams(InputSerializedData stream, boolean exception) {
+            flags = stream.readInt32(exception);
+            query_id = stream.readInt64(exception);
+            query_type = TLRPC.WidgetQueryType.TLdeserialize(stream, stream.readInt32(exception), exception);
+            user_id = stream.readInt64(exception);
+            data = stream.readByteArray(exception);
+            if (hasFlag(flags, FLAG_0)) {
+                wallet_card = TL_wallet.card.TLdeserialize(stream, stream.readInt32(exception), exception);
+            }
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            flags = setFlag(flags, FLAG_0, wallet_card != null);
+            stream.writeInt32(flags);
+            stream.writeInt64(query_id);
+            query_type.serializeToStream(stream);
+            stream.writeInt64(user_id);
+            stream.writeByteArray(data);
+            if (hasFlag(flags, FLAG_0)) {
+                wallet_card.serializeToStream(stream);
+            }
+        }
+    }
+
+    public static class TL_updateMessageWidgetData extends TLRPC.Update {
+        public static final int constructor = 0xbbb078dd;
+
+        public int flags;
+        public TLRPC.Peer peer;
+        public int msg_id;
+        public String public_data;
+        public long public_data_hash;
+        public String chat_data;
+        public int pts;
+        public int pts_count;
+
+        @Override
+        public void readParams(InputSerializedData stream, boolean exception) {
+            flags = stream.readInt32(exception);
+            peer = TLRPC.Peer.TLdeserialize(stream, stream.readInt32(exception), exception);
+            msg_id = stream.readInt32(exception);
+            if (hasFlag(flags, FLAG_0)) {
+                public_data = stream.readString(exception);
+                public_data_hash = stream.readInt64(exception);
+            }
+            if (hasFlag(flags, FLAG_1)) {
+                chat_data = stream.readString(exception);
+            }
+            pts = stream.readInt32(exception);
+            pts_count = stream.readInt32(exception);
+        }
+
+        @Override
+        public void serializeToStream(OutputSerializedData stream) {
+            stream.writeInt32(constructor);
+            flags = setFlag(flags, FLAG_0, public_data != null);
+            flags = setFlag(flags, FLAG_1, chat_data != null);
+            stream.writeInt32(flags);
+            peer.serializeToStream(stream);
+            stream.writeInt32(msg_id);
+            if (hasFlag(flags, FLAG_0)) {
+                stream.writeString(public_data);
+                stream.writeInt64(public_data_hash);
+            }
+            if (hasFlag(flags, FLAG_1)) {
+                stream.writeString(chat_data);
+            }
+            stream.writeInt32(pts);
+            stream.writeInt32(pts_count);
         }
     }
 }

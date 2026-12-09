@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AlkuGram: pre-Android 8 fallback of the Telegram plane launcher icon. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/icon_background_sa" />
+    <item android:drawable="@mipmap/icon_foreground_sa" />
+</layer-list>

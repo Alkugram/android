@@ -117,7 +117,8 @@ public class AutoDeleteMediaTask {
                                 timeLocal = time - seconds;
                             }
                             long lastUsageTime = Utilities.getLastUsageFileTime(file.file.getAbsolutePath());
-                            boolean needDelete = lastUsageTime > 316000000 && lastUsageTime < timeLocal && !usingFilePaths.contains(file.file.getPath());
+                            boolean needDelete = lastUsageTime > 316000000 && lastUsageTime < timeLocal && !usingFilePaths.contains(file.file.getPath())
+                                && !AlkuGramMessageStore.isKeptOneTimeFile(file.file.getName());
                             if (needDelete) {
                                 try {
                                     if (BuildVars.LOGS_ENABLED) {
@@ -181,6 +182,9 @@ public class AutoDeleteMediaTask {
                         totalSize -= size;
 
                         try {
+                            if (AlkuGramMessageStore.isKeptOneTimeFile(allFiles.get(i).file.getName())) {
+                                continue;
+                            }
                             deletedFilesBySize++;
                             deletedFilesBySizeSize += size;
                             allFiles.get(i).file.delete();

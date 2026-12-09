@@ -33,6 +33,7 @@ import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.UserObject;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
@@ -52,7 +53,7 @@ import me.vkryl.android.AnimatorUtils;
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 
-public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, FactorAnimator.Target {
+public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, FactorAnimator.Target, Theme.Colorable {
     private final TextView textView;
     private final RLottieImageView imageView;
     private BackupImageView backupImageView;
@@ -244,14 +245,14 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     @Override
     public void onFactorChanged(int id, float factor, float fraction, FactorAnimator callee) {
         if (id == ANIMATOR_ID_IS_SELECTED) {
-            updateColors();
+            applyColors();
         }
         invalidate();
     }
 
     private boolean needUpdateBackupViewColor;
 
-    private void updateColors() {
+    private void applyColors() {
         final int color = ColorUtils.blendARGB(colorDefault, colorSelected, isSelectedAnimator.getFloatValue());
         final int colorText = ColorUtils.blendARGB(colorDefault, colorSelectedText, isSelectedAnimator.getFloatValue());
 
@@ -264,11 +265,28 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         textView.setTextColor(colorText);
     }
 
+    @Override
+    public void updateColors() {
+        // every theme frame: applyColors allocates a color filter, so only when a color changed
+        if (colorDefault != Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider) ||
+            colorSelected != Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider) ||
+            colorSelectedText != Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider)) {
+            updateColorsLottie();
+        }
+    }
+
+    @Override
+    public void addColorKeys(java.util.HashSet<Integer> colors) {
+        colors.add(Theme.key_glass_tabUnselected);
+        colors.add(Theme.key_glass_tabSelected);
+        colors.add(Theme.key_glass_tabSelectedText);
+    }
+
     public void updateColorsLottie() {
         colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
         colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
         colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
-        updateColors();
+        applyColors();
         invalidate();
     }
 
@@ -276,6 +294,14 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     private boolean lastIsSelected;
     private int lastIconAnimationRaw;
     private long lastBotIconId;
+    /**
+     * The attach strip's tabs (views that are rebound and re-attached): a state set without an animation shows its
+     * final frame at once and never plays, also when the view is attached again.
+     */
+    private boolean iconJumpsWithoutAnimation;
+    /** The icon rests at the final frame of the selected state {@code restingSelected} (see showIconStateNow). */
+    private boolean iconAtRest;
+    private boolean restingSelected;
 
     private void checkPlayAnimation(boolean animated) {
         final boolean isSelected = isSelectedAnimator.getValue();
@@ -302,7 +328,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             } else {
                 backupImageView.clearImage();
             }
-            updateColors();
+            applyColors();
             return;
         }
 
@@ -312,9 +338,15 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
         if (tabAnimation.iconStatic != -1) {
             imageView.setImageResource(tabAnimation.iconStatic);
-            updateColors();
+            applyColors();
             return;
         }
+
+        if (!animated && iconJumpsWithoutAnimation) {
+            showIconStateNow(isSelected);
+            return;
+        }
+        iconAtRest = false;
 
         final int animationToSet = isSelected ?
             tabAnimation.iconToFilled : tabAnimation.iconToOutline;
@@ -397,6 +429,46 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         }
     }
 
+    /**
+     * The icon at the final frame of {@code selected}'s state, at once: a running animation stops, nothing plays (also
+     * not when the view is attached again). Only the state shown decides the frame, never what the view showed before.
+     */
+    private void showIconStateNow(boolean selected) {
+        final RLottieDrawable shown = imageView.getAnimatedDrawable();
+        if (iconAtRest && restingSelected == selected && shown != null && !shown.isRunning()) {
+            imageView.stopAnimation();
+            return;
+        }
+        final int res = selected ? tabAnimation.iconToFilled : tabAnimation.iconToOutline;
+        // a new drawable: no frame of an animation that ran on the old one can land after this
+        imageView.clearAnimationDrawable();
+        imageView.setAnimation(res, 24, 24);
+        imageView.stopAnimation();
+        final RLottieDrawable drawable = imageView.getAnimatedDrawable();
+        if (drawable != null) {
+            final int end = (int) (drawable.getFramesCount() * 0.99f);
+            final int frame;
+            if (tabAnimation.endFrameMid != -1) {
+                frame = selected ? tabAnimation.endFrameMid : 0;
+            } else if (tabAnimation.iconToFilled != tabAnimation.iconToOutline) {
+                // each file ends at its state
+                frame = end;
+            } else {
+                frame = selected ? end : 0;
+            }
+            drawable.setPlayInDirectionOfCustomEndFrame(false);
+            drawable.setCustomEndFrame(frame);
+            if (frame > 0) {
+                drawable.setCurrentFrame(frame, false);
+            }
+        }
+        lastIconAnimationRaw = res;
+        lastIsSelected = selected;
+        iconAtRest = true;
+        restingSelected = selected;
+        applyColors();
+    }
+
     public static GlassTabView createMainTab(Context context, Theme.ResourcesProvider resourcesProvider, TabAnimation tabAnimation, @StringRes int stringRes) {
         GlassTabView tab = new GlassTabView(context);
         tab.resourcesProvider = resourcesProvider;
@@ -407,8 +479,27 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         tab.colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
         tab.colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
         tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
-        tab.updateColors();
+        tab.applyColors();
         return tab;
+    }
+
+    /** AlkuGram 13.2 beta port: switches a main tab between Contacts and News. */
+    public void setMainTab(TabAnimation animation, CharSequence text) {
+        tabAnimation = animation;
+        lastIconAnimationRaw = 0;
+        textView.setText(text);
+        if (animation.iconToFilled == animation.iconToOutline && animation.endFrameMid == -1) {
+            // single-file animations keep their drawable: load the new one at the frame of the current state
+            imageView.setAnimation(animation.iconToFilled, 24, 24);
+            final RLottieDrawable drawable = imageView.getAnimatedDrawable();
+            if (drawable != null) {
+                final boolean selected = isSelectedAnimator.getValue();
+                drawable.setCurrentFrame(selected ? drawable.getFramesCount() - 1 : 0, false);
+                lastIsSelected = selected;
+            }
+            updateColors();
+        }
+        checkPlayAnimation(false);
     }
 
     public static GlassTabView createAvatar(Context context, Theme.ResourcesProvider resourcesProvider, int currentAccount, @StringRes int stringRes) {
@@ -428,6 +519,93 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         tab.colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
         tab.colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
         tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
+        tab.applyColors();
+        return tab;
+    }
+
+    /** AlkuGram (iOS 13.2): a chat kept as a bottom-bar tab — its round avatar over its name. */
+    /**
+     * AlkuGram (iOS 30d36a9276): a chat's long name on the tab bar is cut to the whole words that fit {@code maxWidth}
+     * (trailing punctuation and short prepositions dropped), or to characters with "…" when even the first word is too
+     * long, so every tab stays about as wide as the system ones.
+     */
+    static String alkuFittedTitle(String title, android.graphics.Paint paint, float maxWidth) {
+        if (title == null) {
+            return "";
+        }
+        title = title.trim();
+        if (paint.measureText(title) <= maxWidth) {
+            return title;
+        }
+        final String trim = ",.;:|/-–—·•()[] ";
+        final String[] words = title.split("\\s+");
+        final java.util.ArrayList<String> fitted = new java.util.ArrayList<>();
+        for (String word : words) {
+            if (word.isEmpty()) continue;
+            fitted.add(word);
+            if (paint.measureText(alkuTrim(android.text.TextUtils.join(" ", fitted), trim)) > maxWidth) {
+                fitted.remove(fitted.size() - 1);
+                break;
+            }
+        }
+        // A cut title does not end on a preposition or conjunction ("Скачать из" → "Скачать").
+        while (fitted.size() > 1 && alkuTrim(fitted.get(fitted.size() - 1), trim).length() <= 2) {
+            fitted.remove(fitted.size() - 1);
+        }
+        final String result = alkuTrim(android.text.TextUtils.join(" ", fitted), trim);
+        if (!result.isEmpty()) {
+            return result;
+        }
+        final StringBuilder characters = new StringBuilder();
+        for (int i = 0; i < title.length(); ) {
+            final int cp = title.codePointAt(i);
+            final String next = characters + new String(Character.toChars(cp));
+            if (paint.measureText(next + "…") > maxWidth) break;
+            characters.setLength(0);
+            characters.append(next);
+            i += Character.charCount(cp);
+        }
+        return alkuTrim(characters.toString(), trim) + "…";
+    }
+
+    private static String alkuTrim(String s, String chars) {
+        int start = 0, end = s.length();
+        while (start < end && chars.indexOf(s.charAt(start)) >= 0) start++;
+        while (end > start && chars.indexOf(s.charAt(end - 1)) >= 0) end--;
+        return s.substring(start, end);
+    }
+
+    public static GlassTabView createPeerTab(Context context, Theme.ResourcesProvider resourcesProvider, int currentAccount, long dialogId) {
+        GlassTabView tab = new GlassTabView(context);
+        tab.imageView.setVisibility(GONE);
+        final MessagesController controller = MessagesController.getInstance(currentAccount);
+        final org.telegram.tgnet.TLObject peer = dialogId >= 0 ? controller.getUser(dialogId) : controller.getChat(-dialogId);
+        final AvatarDrawable avatarDrawable = new AvatarDrawable();
+        String title = "";
+        if (peer instanceof TLRPC.User) {
+            avatarDrawable.setInfo(currentAccount, (TLRPC.User) peer);
+            title = ((TLRPC.User) peer).first_name;
+            if (UserObject.isUserSelf((TLRPC.User) peer)) {
+                avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_SAVED);
+                title = LocaleController.getString(R.string.SavedMessages);
+            }
+        } else if (peer instanceof TLRPC.Chat) {
+            avatarDrawable.setInfo(currentAccount, (TLRPC.Chat) peer);
+            title = ((TLRPC.Chat) peer).title;
+        }
+        tab.textView.setText(alkuFittedTitle(title, tab.textView.getPaint(), dp(68)));
+        BackupImageView backupImageView = new BackupImageView(context);
+        if (peer instanceof TLRPC.User && UserObject.isUserSelf((TLRPC.User) peer)) {
+            backupImageView.setImageDrawable(avatarDrawable);
+        } else {
+            backupImageView.setForUserOrChat(peer, avatarDrawable);
+        }
+        backupImageView.setRoundRadius(dp(11));
+        tab.backupImageView = backupImageView;
+        tab.addView(backupImageView, LayoutHelper.createFrame(22, 22, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 5, 0, 0));
+        tab.colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
+        tab.colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
+        tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
         tab.updateColors();
         return tab;
     }
@@ -441,6 +619,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     public static GlassTabView createAttachTab(Context context, Theme.ResourcesProvider resourcesProvider) {
         GlassTabView tab = new GlassTabView(context);
         tab.resourcesProvider = resourcesProvider;
+        tab.iconJumpsWithoutAnimation = true;
         tab.selfMeasure = true;
         tab.textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 11);
         tab.textView.setPadding(dp(8), 0, dp(8), 0);
@@ -449,7 +628,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         tab.colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
         tab.colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
         tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
-        tab.updateColors();
+        tab.applyColors();
         return tab;
     }
 
@@ -466,7 +645,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         tab.colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
         tab.colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
         tab.colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
-        tab.updateColors();
+        tab.applyColors();
         return tab;
     }
 
@@ -544,6 +723,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     public enum TabAnimation {
         CONTACTS(R.raw.tab_contacts),
+        NEWS(R.raw.tab_news),
         CALLS(R.raw.tab_calls),
         CHATS(R.raw.tab_chats),
         SETTINGS(R.raw.tab_settings),
@@ -564,9 +744,12 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         WALLET(R.raw.tab_wallet, R.raw.tab_wallet_reverse),
         LINK(TabAnimationType.STATIC, R.drawable.tabs_link_24),
         ARTICLE(R.raw.tab_article, R.raw.tab_article_reverse),
+        GRAM(R.raw.gram, R.raw.gram_reverse),
 
         BOOSTS(R.raw.boosts, 25, 49),
-        MONETIZATION(R.raw.monetize, 19, 45);
+        MONETIZATION(R.raw.monetize, 19, 45),
+        STORIES_SAVED(R.raw.msg_stories_saved, 20, 40),
+        STORIES_ARCHIVE(R.raw.msg_stories_archive);
 
         public final @RawRes int iconToFilled;
         public final @RawRes int iconToOutline;
@@ -617,6 +800,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         tabAnimationBot = null;
         lastIconAnimationRaw = 0;
         lastBotIconId = 0;
+        iconAtRest = false;
         imageView.clearAnimationDrawable();
         checkPlayAnimation(false);
     }
@@ -643,7 +827,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         backupImageView.setLayoutParams(LayoutHelper.createFrame(24, 24, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 4, 0, 0));
         needUpdateBackupViewColor = true;
         checkPlayAnimation(false);
-        updateColors();
+        applyColors();
         invalidate();
     }
 

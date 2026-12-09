@@ -46,7 +46,7 @@ public class BackDrawable extends Drawable {
 
     public BackDrawable(boolean close) {
         super();
-        paint.setStrokeWidth(AndroidUtilities.dp(2));
+        paint.setStrokeWidth(AndroidUtilities.dp(org.telegram.messenger.AlkuGramConfig.iosDesign ? 2.3f : 2));
         paint.setStrokeCap(Paint.Cap.ROUND);
         prevPaint.setStrokeWidth(AndroidUtilities.dp(2));
         prevPaint.setColor(Color.RED);
@@ -134,7 +134,19 @@ public class BackDrawable extends Drawable {
             canvas.rotate(135 + currentRotation * (reverseAngle ? -180 : 180));
             rotation = 1.0f;
         }
-        canvas.drawLine(AndroidUtilities.dp(AndroidUtilities.lerp(-6.75f, -8f, rotation)), 0, AndroidUtilities.dp(8) - (paint.getStrokeWidth() / 2f) * (1f - rotation), 0, paint);
+        final boolean iosChevron = org.telegram.messenger.AlkuGramConfig.iosDesign && !alwaysClose;
+        if (iosChevron) {
+            // AlkuGram "Дизайн iOS": a chevron (no shaft) that still morphs into the close cross.
+            canvas.translate(AndroidUtilities.dp(3.5f) * (1f - rotation), 0);
+            final int wasAlpha = paint.getAlpha();
+            paint.setAlpha((int) (wasAlpha * rotation));
+            if (rotation > 0) {
+                canvas.drawLine(AndroidUtilities.dp(AndroidUtilities.lerp(-6.75f, -8f, rotation)), 0, AndroidUtilities.dp(8) - (paint.getStrokeWidth() / 2f) * (1f - rotation), 0, paint);
+            }
+            paint.setAlpha(wasAlpha);
+        } else {
+            canvas.drawLine(AndroidUtilities.dp(AndroidUtilities.lerp(-6.75f, -8f, rotation)), 0, AndroidUtilities.dp(8) - (paint.getStrokeWidth() / 2f) * (1f - rotation), 0, paint);
+        }
         float startYDiff = AndroidUtilities.dp(-0.25f);
         float endYDiff = AndroidUtilities.dp(AndroidUtilities.lerp(7f, 8f, rotation)) - (paint.getStrokeWidth() / 4f) * (1f - rotation);
         float startXDiff = AndroidUtilities.dp(AndroidUtilities.lerp(-7f - 0.25f, 0f, rotation));

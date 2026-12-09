@@ -47,6 +47,7 @@ import java.util.ArrayList;
 import me.vkryl.android.AnimatorUtils;
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
+import java.util.HashSet;
 
 @SuppressLint("ViewConstructor")
 public class FragmentSearchField extends FrameLayout implements FactorAnimator.Target, Theme.Colorable {
@@ -195,6 +196,10 @@ public class FragmentSearchField extends FrameLayout implements FactorAnimator.T
                 getHeight() - getPaddingBottom()
             );
             bg.draw(canvas);
+            // AlkuGram NewYear Interface: the search field is a pill (the glass one decorates itself).
+            org.telegram.ui.AlkuGram.AlkuGramFestiveDecor.draw(this, canvas, org.telegram.messenger.AlkuGramFestive.ROLE_PILL,
+                getPaddingLeft(), getPaddingTop(), getWidth() - getPaddingLeft() - getPaddingRight(), getHeight() - getPaddingTop() - getPaddingBottom(),
+                -1f, bg.getAlpha() / 255f);
         }
         if (blurredBackgroundDrawable != null) {
             blurredBackgroundDrawable.setBounds(
@@ -306,6 +311,13 @@ public class FragmentSearchField extends FrameLayout implements FactorAnimator.T
 
         invalidate();
     }
+    @Override
+    public void addColorKeys(HashSet<Integer> colors) {
+        colors.add(Theme.key_windowBackgroundWhite);
+        colors.add(Theme.key_windowBackgroundWhiteBlackText);
+        colors.add(Theme.key_listSelector);
+        colors.add(Theme.key_groupcreate_cursor);
+    }
 
     private int getThemedColor(int key) {
         return Theme.getColor(key, resourcesProvider);
@@ -326,8 +338,20 @@ public class FragmentSearchField extends FrameLayout implements FactorAnimator.T
         checkCloseButtonVisible();
     }
 
+    private long closeButtonHideDuration = -1;
+
+    /** A quicker fade for the clear button when it hides (e.g. as search closes); showing keeps the usual timing. */
+    public void setCloseButtonHideDuration(long duration) {
+        closeButtonHideDuration = duration;
+    }
+
     private void checkCloseButtonVisible() {
-        animatorCloseIconVisible.setValue(closeButtonForcedVisible || editText.length() > 0, true);
+        final boolean visible = closeButtonForcedVisible || editText.length() > 0;
+        if (closeButtonHideDuration > 0 && visible != animatorCloseIconVisible.getValue()) {
+            animatorCloseIconVisible.setDuration(visible ? 380 : closeButtonHideDuration);
+            animatorCloseIconVisible.setInterpolator(visible ? CubicBezierInterpolator.EASE_OUT_QUINT : CubicBezierInterpolator.EASE_OUT);
+        }
+        animatorCloseIconVisible.setValue(visible, true);
     }
 
     @Override

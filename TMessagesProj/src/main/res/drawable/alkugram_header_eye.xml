@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- AlkuGram: eye button in the chat list header (opens the AlkuGram menu). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,5C7.2,5 3.4,8 1.8,11.6c-0.1,0.25 -0.1,0.55 0,0.8C3.4,16 7.2,19 12,19s8.6,-3 10.2,-6.6c0.1,-0.25 0.1,-0.55 0,-0.8C20.6,8 16.8,5 12,5zM12,6.8c3.9,0 7,2.3 8.4,5.2C19,14.9 15.9,17.2 12,17.2S5,14.9 3.6,12C5,9.1 8.1,6.8 12,6.8zM12,8.3a3.7,3.7 0 1,0 0,7.4a3.7,3.7 0 1,0 0,-7.4zM12,10.1a1.9,1.9 0 1,1 0,3.8a1.9,1.9 0 1,1 0,-3.8z" />
+</vector>
