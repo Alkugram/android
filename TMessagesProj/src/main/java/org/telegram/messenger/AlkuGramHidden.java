@@ -614,8 +614,11 @@ public final class AlkuGramHidden {
         return new String(hex);
     }
 
-    /** Signed @AlkuHelperbot web view data for the account (any thread), which the directory accepts as proof. */
-    private static void signedInitData(int account, String startParam, StringCallback done) {
+    /**
+     * Signed @AlkuHelperbot web view data for the account (any thread), which the key directory and the "Alk" registry
+     * accept as proof. {@code startParam} may be null (the registry needs none).
+     */
+    static void signedInitData(int account, String startParam, StringCallback done) {
         AndroidUtilities.runOnUIThread(() -> MessagesController.getInstance(account).getUserNameResolver().resolve(BOT_USERNAME, botId -> {
             TLRPC.User bot = botId != null ? MessagesController.getInstance(account).getUser(botId) : null;
             if (bot == null) {
@@ -628,8 +631,11 @@ public final class AlkuGramHidden {
             req.peer = MessagesController.getInputPeer(bot);
             req.bot = MessagesController.getInstance(account).getInputUser(bot);
             req.url = DIRECTORY_URL + "/auth";
-            req.start_param = startParam;
-            req.flags |= org.telegram.tgnet.TLObject.FLAG_1 | org.telegram.tgnet.TLObject.FLAG_3;
+            req.flags |= org.telegram.tgnet.TLObject.FLAG_1;
+            if (startParam != null) {
+                req.start_param = startParam;
+                req.flags |= org.telegram.tgnet.TLObject.FLAG_3;
+            }
             req.platform = "android";
             ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> {
                 String initData = res instanceof TLRPC.TL_webViewResultUrl ? initData(((TLRPC.TL_webViewResultUrl) res).url) : null;

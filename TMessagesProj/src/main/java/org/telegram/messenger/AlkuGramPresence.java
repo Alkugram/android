@@ -5,6 +5,11 @@
  * "alkugram-presence-v2", 19 MiB, 2 iterations, parallelism 1, 32-byte tag). Clients download the whole list of hashes
  * and check people on the device, so showing a badge never costs a request and the server never learns whose profile
  * is open. Argon2id is what makes walking every Telegram id expensive; a fast hash of the same id is not.
+ *
+ * Registry v3 (the relay's presence.mjs, same as iOS AlkuGramPresence.swift): every request is signed with AlkuGram's
+ * client key ({@code X-Alk-Sig}), and an account proves itself with signed @AlkuHelperbot web view data at
+ * POST /presence/session, which registers or removes it and returns a token for GET /presence. The server derives the
+ * hash from that proven id, so an account can only add or remove itself.
  */
 
 package org.telegram.messenger;
@@ -23,6 +28,10 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -38,8 +47,15 @@ public class AlkuGramPresence {
     private static final String KEY_LIST = "alkugram.presence.list";
     private static final String KEY_ETAG = "alkugram.presence.etag";
     private static final String KEY_FETCHED_AT = "alkugram.presence.fetchedAt";
-    /** JSON object: hash → time of the last successful PUT (0 — a DELETE is still owed). */
+    /** v2 registrations (hash → time). The server drops them; only cleared now. */
     private static final String KEY_REGISTERED = "alkugram.presence.registered";
+    /** JSON object: Telegram user id → time of the last successful v3 registration. */
+    private static final String KEY_REGISTERED_V3 = "alkugram.presence.registeredV3";
+    private static final String KEY_TOKEN = "alkugram.presence.token";
+    /** Milliseconds. */
+    private static final String KEY_TOKEN_EXPIRES = "alkugram.presence.tokenExpires";
+    private static final String SESSION_PATH = "/presence/session";
+    private static final String LIST_PATH = "/presence";
 
     private static final byte[] SALT = "alkugram-presence-v2".getBytes(StandardCharsets.UTF_8);
     private static final int MEMORY_KIB = 19456;
@@ -127,6 +143,11 @@ public class AlkuGramPresence {
             if (refreshing || !force && System.currentTimeMillis() - prefs().getLong(KEY_FETCHED_AT, 0) < REFRESH_INTERVAL_MS) {
                 return;
             }
+            final String token = validToken();
+            if (token == null) {
+                // No token yet: the next registration pass gets one and refreshes then.
+                return;
+            }
             refreshing = true;
             HttpURLConnection connection = null;
             try {
@@ -134,13 +155,19 @@ public class AlkuGramPresence {
                 connection.setConnectTimeout(20000);
                 connection.setReadTimeout(20000);
                 connection.setUseCaches(false);
+                sign(connection, "GET", LIST_PATH);
+                connection.setRequestProperty("Authorization", "Bearer " + token);
                 String etag = prefs().getString(KEY_ETAG, null);
                 if (etag != null && !loadedHashes().isEmpty()) {
                     connection.setRequestProperty("If-None-Match", etag);
                 }
                 int code = connection.getResponseCode();
+                FileLog.d("AlkuGramPresence: list → " + code);
                 if (code == 304) {
                     prefs().edit().putLong(KEY_FETCHED_AT, System.currentTimeMillis()).apply();
+                } else if (code == 401) {
+                    // The token expired or the server's secret changed: the next registration pass gets a new one.
+                    prefs().edit().remove(KEY_TOKEN).remove(KEY_TOKEN_EXPIRES).apply();
                 } else if (code == 200) {
                     JSONArray list = new JSONObject(readAll(connection.getInputStream())).getJSONArray("h");
                     HashSet<String> updated = new HashSet<>();
@@ -175,77 +202,154 @@ public class AlkuGramPresence {
     }
 
     /**
-     * Registers the signed-in accounts (when the setting allows it) or removes them. A registration is repeated at
-     * most once a day; an account that is signed out or turned off is removed once. A failed call is retried on the
-     * next resume.
+     * Registers the signed-in accounts (when the setting allows it) or removes them, proving each account with
+     * Telegram's signature. A registration is renewed at most once a day; an account that is turned off is removed once
+     * while it is still signed in (a signed-out account cannot prove itself any more; its entry leaves the list after a
+     * month without renewal). With nothing to register, one account still fetches a token, so the list can be read with
+     * the badge turned off. A failed call is retried on the next resume.
      */
     public static void updateRegistration() {
         AlkuGramConfig.load();
         final boolean enabled = AlkuGramConfig.showAlkuGramPresence;
-        final HashSet<String> wanted = new HashSet<>();
-        if (enabled) {
-            for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-                UserConfig config = UserConfig.getInstance(a);
-                if (config.isClientActivated() && config.getClientUserId() != 0) {
-                    wanted.add(hash(config.getClientUserId()));
-                }
+        final ArrayList<long[]> accounts = new ArrayList<>(); // {account, user id}
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            UserConfig config = UserConfig.getInstance(a);
+            if (config.isClientActivated() && config.getClientUserId() != 0) {
+                accounts.add(new long[] { a, config.getClientUserId() });
             }
         }
         queue.postRunnable(() -> {
-            JSONObject registered;
-            try {
-                registered = new JSONObject(prefs().getString(KEY_REGISTERED, "{}"));
-            } catch (Exception e) {
-                registered = new JSONObject();
-            }
+            // Hashes registered by builds before v3 are dropped by the server; forget them.
+            prefs().edit().remove(KEY_REGISTERED).apply();
+            JSONObject registered = registeredV3();
             final long now = System.currentTimeMillis();
-            ArrayList<String[]> requests = new ArrayList<>();
-            for (String hash : wanted) {
-                if (now - registered.optLong(hash, 0) > REGISTRATION_INTERVAL_MS) {
-                    requests.add(new String[] { "PUT", hash });
-                }
-            }
-            for (Iterator<String> it = registered.keys(); it.hasNext(); ) {
-                String hash = it.next();
-                if (!wanted.contains(hash)) {
-                    requests.add(new String[] { "DELETE", hash });
-                }
-            }
-            boolean registeredSomething = false;
-            for (String[] request : requests) {
-                final boolean put = "PUT".equals(request[0]);
-                final boolean ok = send(request[0], request[1]);
-                try {
-                    if (put) {
-                        if (ok) {
-                            registered.put(request[1], now);
-                            registeredSomething = true;
-                        }
-                    } else if (ok) {
-                        registered.remove(request[1]);
-                    } else {
-                        registered.put(request[1], 0);
+            final HashSet<String> signedIn = new HashSet<>();
+            final ArrayList<Object[]> tasks = new ArrayList<>(); // {account, user id key, action}
+            for (long[] account : accounts) {
+                final String key = Long.toString(account[1]);
+                signedIn.add(key);
+                if (enabled) {
+                    if (now - registered.optLong(key, 0) > REGISTRATION_INTERVAL_MS) {
+                        tasks.add(new Object[] { (int) account[0], key, ACTION_REGISTER });
                     }
-                } catch (Exception ignore) {
+                } else if (registered.has(key)) {
+                    tasks.add(new Object[] { (int) account[0], key, ACTION_UNREGISTER });
                 }
             }
-            if (!requests.isEmpty()) {
-                prefs().edit().putString(KEY_REGISTERED, registered.toString()).apply();
+            boolean pruned = false;
+            for (Iterator<String> it = registered.keys(); it.hasNext(); ) {
+                if (!signedIn.contains(it.next())) {
+                    it.remove();
+                    pruned = true;
+                }
             }
-            if (registeredSomething) {
-                refreshIfNeeded(true);
+            if (pruned) {
+                prefs().edit().putString(KEY_REGISTERED_V3, registered.toString()).apply();
+            }
+            if (tasks.isEmpty() && validToken() == null && !accounts.isEmpty()) {
+                tasks.add(new Object[] { (int) accounts.get(0)[0], Long.toString(accounts.get(0)[1]), ACTION_TOKEN });
+            }
+            for (Object[] task : tasks) {
+                final int account = (int) task[0];
+                final String key = (String) task[1];
+                final int action = (int) task[2];
+                AlkuGramHidden.signedInitData(account, null, initData -> queue.postRunnable(() -> {
+                    if (initData == null || !session(initData, action)) {
+                        return;
+                    }
+                    JSONObject current = registeredV3();
+                    try {
+                        if (action == ACTION_REGISTER) {
+                            current.put(key, System.currentTimeMillis());
+                        } else if (action == ACTION_UNREGISTER) {
+                            current.remove(key);
+                        }
+                    } catch (Exception ignore) {
+                    }
+                    prefs().edit().putString(KEY_REGISTERED_V3, current.toString()).apply();
+                    refreshIfNeeded(true);
+                }));
             }
         });
     }
 
-    private static boolean send(String method, String hash) {
+    private static final int ACTION_REGISTER = 0;
+    private static final int ACTION_UNREGISTER = 1;
+    private static final int ACTION_TOKEN = 2;
+
+    private static JSONObject registeredV3() {
+        try {
+            return new JSONObject(prefs().getString(KEY_REGISTERED_V3, "{}"));
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    /** The token from the last session, unless it expires within a day. */
+    private static String validToken() {
+        String token = prefs().getString(KEY_TOKEN, null);
+        if (TextUtils.isEmpty(token) || prefs().getLong(KEY_TOKEN_EXPIRES, 0) - System.currentTimeMillis() < REGISTRATION_INTERVAL_MS) {
+            return null;
+        }
+        return token;
+    }
+
+    /** {@code X-Alk-Sig: <unix time>.<hex HMAC-SHA256(client key, "<METHOD>\n<path>\n<unix time>")>}. */
+    private static void sign(HttpURLConnection connection, String method, String path) throws Exception {
+        final String time = Long.toString(System.currentTimeMillis() / 1000);
+        final byte[] key = AlkuGramClientKey.bytes();
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            byte[] digest = mac.doFinal((method + "\n" + path + "\n" + time).getBytes(StandardCharsets.UTF_8));
+            connection.setRequestProperty("X-Alk-Sig", time + "." + hex(digest));
+        } finally {
+            Arrays.fill(key, (byte) 0);
+        }
+    }
+
+    /**
+     * POST /presence/session: trades the account's signed web view data for a token, registering or removing the
+     * account on the way. Returns whether the server took it. On the presence queue.
+     */
+    private static boolean session(String initData, int action) {
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL(REGISTRY_URL + "/" + hash).openConnection();
-            connection.setRequestMethod(method);
-            connection.setConnectTimeout(20000);
-            connection.setReadTimeout(20000);
-            return connection.getResponseCode() == 204;
+            JSONObject body = new JSONObject();
+            body.put("initData", initData);
+            if (action == ACTION_REGISTER) {
+                body.put("register", true);
+            } else if (action == ACTION_UNREGISTER) {
+                body.put("unregister", true);
+            }
+            byte[] data = body.toString().getBytes(StandardCharsets.UTF_8);
+            connection = (HttpURLConnection) new URL(REGISTRY_URL + "/session").openConnection();
+            connection.setRequestMethod("POST");
+            connection.setConnectTimeout(30000);
+            connection.setReadTimeout(30000);
+            connection.setUseCaches(false);
+            connection.setDoOutput(true);
+            connection.setRequestProperty("Content-Type", "application/json");
+            sign(connection, "POST", SESSION_PATH);
+            try (java.io.OutputStream out = connection.getOutputStream()) {
+                out.write(data);
+            }
+            int code = connection.getResponseCode();
+            FileLog.d("AlkuGramPresence: session " + (action == ACTION_REGISTER ? "register" : action == ACTION_UNREGISTER ? "unregister" : "token") + " → " + code);
+            if (code != 200) {
+                return false;
+            }
+            JSONObject result = new JSONObject(readAll(connection.getInputStream()));
+            String token = result.optString("token", null);
+            if (TextUtils.isEmpty(token)) {
+                return false;
+            }
+            long lifetime = result.optLong("expires", 0);
+            prefs().edit()
+                .putString(KEY_TOKEN, token)
+                .putLong(KEY_TOKEN_EXPIRES, System.currentTimeMillis() + lifetime * 1000L)
+                .apply();
+            return true;
         } catch (Exception e) {
             FileLog.e(e);
             return false;
