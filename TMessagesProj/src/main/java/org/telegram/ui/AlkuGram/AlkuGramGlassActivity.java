@@ -105,7 +105,7 @@ public class AlkuGramGlassActivity extends BaseFragment implements NotificationC
                 listView.adapter.update(true);
                 break;
             case BUTTON_BLUR:
-                SharedConfig.toggleChatBlur();
+                LiteMode.toggleFlag(LiteMode.FLAG_CHAT_BLUR);
                 listView.adapter.update(true);
                 break;
             case BUTTON_BORDER:

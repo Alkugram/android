@@ -105,7 +105,7 @@ public final class AlkuGramFonts {
             return;
         }
         final String url = "https://raw.githubusercontent.com/google/fonts/main/" + path;
-        Utilities.globalQueue.postRunnable(() -> {
+        AlkuGramQueues.net.postRunnable(() -> {
             String error = null;
             final File target = fileOf(id);
             final File temp = new File(target.getAbsolutePath() + ".part");
@@ -140,7 +140,7 @@ public final class AlkuGramFonts {
 
     /** Copies a picked .ttf / .otf as the custom font; {@code done} gets null on success or an error text. */
     public static void importCustom(Context context, Uri uri, Utilities.Callback<String> done) {
-        Utilities.globalQueue.postRunnable(() -> {
+        AlkuGramQueues.net.postRunnable(() -> {
             String error = null;
             final File temp = new File(dir(), "custom.part");
             try (InputStream in = context.getContentResolver().openInputStream(uri); FileOutputStream out = new FileOutputStream(temp)) {
@@ -211,6 +211,22 @@ public final class AlkuGramFonts {
     /** Telegram's "bold" face (its medium) in the chosen font, or null for the system font. */
     public static Typeface bold() {
         return applied ? bold : null;
+    }
+
+    /**
+     * The typeface a text field should use: plain regular faces (system families of the theme) become the app font;
+     * bold, italic, monospace and the app's own faces stay as they are. The system font returns {@code tf} untouched.
+     */
+    public static Typeface forTextField(Typeface tf) {
+        if (!applied || regular == null) return tf;
+        if (tf == null) return regular;
+        if (tf == regular || tf == bold || tf == Typeface.MONOSPACE || tf == Typeface.SERIF) return tf;
+        if (tf.getStyle() != Typeface.NORMAL) return tf;
+        if (Build.VERSION.SDK_INT >= 28) {
+            final int weight = tf.getWeight();
+            if (weight < 300 || weight > 500 || tf.isItalic()) return tf;
+        }
+        return regular;
     }
 
     /** Called once at start: makes the chosen font the default sans-serif typeface of the process. */

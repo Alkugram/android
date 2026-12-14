@@ -33,7 +33,7 @@ public class AlkuGramShopApi {
     }
 
     public static void request(String method, String path, JSONObject body, Map<String, String> headers, Callback callback) {
-        Utilities.globalQueue.postRunnable(() -> {
+        AlkuGramQueues.net.postRunnable(() -> {
             JSONObject result = null;
             String error = null;
             int code = 0;

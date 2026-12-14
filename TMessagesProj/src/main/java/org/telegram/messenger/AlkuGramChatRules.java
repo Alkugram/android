@@ -120,6 +120,26 @@ public class AlkuGramChatRules {
         return false;
     }
 
+    private static int hiddenSetVersion = -1;
+    private static java.util.HashSet<Long> hiddenSet;
+
+    /**
+     * The hidden chats as a set, or null when there are none: rebuilt only when a chat is hidden or shown, not on
+     * every chat list refresh and scroll step.
+     */
+    public static synchronized java.util.HashSet<Long> hiddenSet() {
+        loadIfNeeded();
+        if (hiddenSetVersion != hiddenVersion || hiddenSet == null && hiddenSetVersion == -1) {
+            final java.util.HashSet<Long> set = new java.util.HashSet<>();
+            for (java.util.Map.Entry<Long, Integer> e : rules.entrySet()) {
+                if ((e.getValue() & HIDDEN) != 0) set.add(e.getKey());
+            }
+            hiddenSet = set.isEmpty() ? null : set;
+            hiddenSetVersion = hiddenVersion;
+        }
+        return hiddenSet;
+    }
+
     public static int hiddenVersion() {
         return hiddenVersion;
     }

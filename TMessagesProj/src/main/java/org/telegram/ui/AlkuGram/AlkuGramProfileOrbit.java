@@ -296,9 +296,8 @@ public class AlkuGramProfileOrbit {
         float[] tangent = ringTangent(ringIndex, projected[0]);
         float tl2 = Math.max(1f, tangent[0] * tangent[0] + tangent[1] * tangent[1]);
         float spin = (vx * tangent[0] + vy * tangent[1]) / tl2;
-        // A throw sends the gift gliding, not racing.
-        spin *= 0.55f;
-        spin = Math.max(-4.5f, Math.min(4.5f, spin));
+        // A throw keeps the finger's speed along the ring (as on iOS), capped so it stays readable.
+        spin = Math.max(-8f, Math.min(8f, spin));
         spin -= angularVelocity * factor;
         s.spin = spin;
         float along = spin + angularVelocity * factor;
@@ -344,10 +343,8 @@ public class AlkuGramProfileOrbit {
         } else if (touch != 1) {
             // A flick keeps the carousel turning for a few revolutions, and friction slows it to the cruise.
             float target = direction * cruise;
-            float difference = target - angularVelocity;
-            float friction = 2.4f * dt;
-            if (Math.abs(difference) > friction) angularVelocity += difference > 0 ? friction : -friction;
-            else angularVelocity = target;
+            // Eases back to the cruise exponentially, so a flick slows down smoothly.
+            angularVelocity += (target - angularVelocity) * decay(dt, 1.6f);
             phase += angularVelocity * dt;
         }
 
@@ -419,9 +416,9 @@ public class AlkuGramProfileOrbit {
             } else if (!s.held) {
                 // A thrown gift coasts along its ring, and friction gives it back to the carousel.
                 s.angle += s.spin * dt;
-                s.spin *= (float) Math.exp(-dt / 1.1f);
-                float friction = 0.3f * dt;
-                s.spin = Math.abs(s.spin) > friction ? s.spin - (s.spin > 0 ? friction : -friction) : 0f;
+                // Eases out: the impulse fades exponentially instead of a hard stop.
+                s.spin *= (float) Math.exp(-dt / 1.4f);
+                if (Math.abs(s.spin) < 0.01f) s.spin = 0f;
                 // While it still coasts it passes its neighbours; spacing takes over once it has slowed down.
                 s.angle += spacing[index] * dt * Math.max(0f, 1f - Math.abs(s.spin) / 1.2f);
             }

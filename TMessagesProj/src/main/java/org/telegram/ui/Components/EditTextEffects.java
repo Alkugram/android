@@ -67,6 +67,13 @@ public class EditTextEffects extends EditText {
     private Rect rect = new Rect();
     private boolean clipToPadding;
 
+    // AlkuGram: the app font (Шрифт) also in text fields — their typeface comes from the theme's text appearance,
+    // which may name a system family (e.g. google-sans-text) that the app font doesn't replace.
+    @Override
+    public void setTypeface(android.graphics.Typeface tf) {
+        super.setTypeface(org.telegram.messenger.AlkuGramFonts.forTextField(tf));
+    }
+
     public EditTextEffects(Context context) {
         super(context, null, 0, R.style.EditTextNoBackgroundStyle);
 

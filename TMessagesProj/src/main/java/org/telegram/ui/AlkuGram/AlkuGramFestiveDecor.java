@@ -125,11 +125,19 @@ public final class AlkuGramFestiveDecor {
             // AlkuGram (iOS AlkuGramFestivePower): slower twinkle on battery saver, none while the phone is hot.
             final int power = AlkuGramFestive.powerLevel();
             if (host != null && power != AlkuGramFestive.POWER_PAUSED) {
-                host.postInvalidateDelayed(power == AlkuGramFestive.POWER_REDUCED ? 200 : 100);
+                // One pending redraw per host: every pill of a bar draws here, and each used to post its own.
+                final long now = SystemClock.uptimeMillis();
+                final Long last = lastPosted.get(host);
+                if (last == null || now - last >= 50) {
+                    lastPosted.put(host, now);
+                    host.postInvalidateDelayed(power == AlkuGramFestive.POWER_REDUCED ? 200 : 100);
+                }
             }
         }
         canvas.restore();
     }
+
+    private static final java.util.WeakHashMap<android.view.View, Long> lastPosted = new java.util.WeakHashMap<>();
 
     // Drawing
 

@@ -131,6 +131,36 @@ public class AlkuGramPresence {
         return !set.isEmpty() && set.contains(hash(userId));
     }
 
+    private static final Set<Long> hashing = java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
+
+    /**
+     * The same check without blocking the caller: Argon2id (19 MiB, about 0.1–0.3 s) runs on the presence queue the first
+     * time an id is seen, and {@code onKnown} runs on the UI thread once the answer is ready. Until then: false.
+     */
+    public static boolean isAlkuGramUserAsync(long userId, Runnable onKnown) {
+        final String cached = hashCache.get(userId);
+        if (cached != null) {
+            final Set<String> set = loadedHashes();
+            return !set.isEmpty() && set.contains(cached);
+        }
+        if (hashing.add(userId)) {
+            queue.postRunnable(() -> {
+                try {
+                    loadedHashes();
+                    hash(userId);
+                } catch (Throwable e) {
+                    FileLog.e(e);
+                } finally {
+                    hashing.remove(userId);
+                }
+                if (onKnown != null && hashCache.containsKey(userId)) {
+                    AndroidUtilities.runOnUIThread(onKnown);
+                }
+            });
+        }
+        return false;
+    }
+
     /** Called when the app comes to the front: refreshes the registry and the own registrations. */
     public static void onAppResumed() {
         refreshIfNeeded(false);

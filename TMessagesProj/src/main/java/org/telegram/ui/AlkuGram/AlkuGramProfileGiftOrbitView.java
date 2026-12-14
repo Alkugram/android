@@ -47,7 +47,8 @@ public class AlkuGramProfileGiftOrbitView extends View {
         public AnimatedEmojiDrawable emoji;
         public AnimatedEmojiDrawable pattern;
         final Sparkles sparkles;
-        Paint fill, rim, specular, glow;
+        Paint fill, rim, specular, glow, bounce;
+        RadialGradient light; // the gift's light on the avatar's edge: unit radius at 0,0, placed by a local matrix
 
         public Item(String id, int color, long seed) {
             this.id = id;
@@ -122,6 +123,7 @@ public class AlkuGramProfileGiftOrbitView extends View {
     // region Frame
 
     private final float[] avatar = new float[3];
+    private static final java.util.Comparator<AlkuGramProfileOrbit.Moment> BY_DEPTH = (a, b) -> Float.compare(a.z, b.z);
 
     /** Steps the orbit; ProfileGiftsView calls it once per frame from its draw. Returns false when nothing shows. */
     public boolean stepFrame(float viewWidth) {
@@ -173,12 +175,66 @@ public class AlkuGramProfileGiftOrbitView extends View {
         return orbit.isMoving() || orbit.hasTouch();
     }
 
+    private final ArrayList<AlkuGramProfileOrbit.Moment> sorted = new ArrayList<>();
+    private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint haloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Matrix rimMatrix = new android.graphics.Matrix();
+
+    {
+        rimPaint.setStyle(Paint.Style.STROKE);
+        haloPaint.setStyle(Paint.Style.STROKE);
+        final android.graphics.PorterDuffXfermode screen = new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD);
+        rimPaint.setXfermode(screen);
+        haloPaint.setXfermode(screen);
+    }
+
+    /**
+     * As on iOS: every gift lights the avatar's edge on its side in its own color — the near ones fully, the ones
+     * behind the avatar at half strength, fading with the distance and as the gifts are drawn into the avatar.
+     */
+    private void drawAvatarLight(Canvas canvas, float alpha) {
+        final float R = avatarRadiusPx;
+        if (R <= dp(8) || suck >= 0.95f) return;
+        final float fade = alpha * (1f - suck) * (1f - suck);
+        rimPaint.setStrokeWidth(dp(2.5f));
+        haloPaint.setStrokeWidth(dp(10));
+        for (AlkuGramProfileOrbit.Moment m : moments) {
+            Item item = items.get(m.id);
+            if (item == null) continue;
+            final float x = cx + m.x * ppu, y = cy + m.y * ppu;
+            final float distance = (float) Math.hypot(x - cx, y - cy);
+            // iOS: exp(-gap / 24pt), the gap between the avatar's edge and the drop's.
+            final float gap = Math.max(0f, distance - R - m.radius * ppu);
+            final float near = (float) Math.exp(-gap / dp(24));
+            final float strength = fade * near * (m.z >= 0f ? 1f : 0.5f) * clamp01(m.radius * ppu / dp(10));
+            if (strength < 0.02f) continue;
+            if (item.light == null) {
+                item.light = new RadialGradient(0f, 0f, 1f, new int[]{item.color | 0xFF000000, item.color & 0x00FFFFFF}, null, Shader.TileMode.CLAMP);
+            }
+            final float reach = Math.max(R * 0.55f, distance - R + R * 0.95f);
+            rimMatrix.setScale(reach, reach);
+            rimMatrix.postTranslate(x, y);
+            item.light.setLocalMatrix(rimMatrix);
+            rimPaint.setShader(item.light);
+            rimPaint.setAlpha((int) (255 * Math.min(1f, 1.4f * strength)));
+            canvas.drawCircle(cx, cy, R - dp(1f), rimPaint);
+            // And a wash of it a little inside the avatar.
+            haloPaint.setShader(item.light);
+            haloPaint.setAlpha((int) (90 * strength));
+            canvas.drawCircle(cx, cy, R - dp(6), haloPaint);
+        }
+        rimPaint.setShader(null);
+        haloPaint.setShader(null);
+    }
+
     /** The far half (z < 0) from the view behind the avatar, the near half from this one. */
     public void drawHalf(Canvas canvas, boolean front, float alpha) {
         if (moments.isEmpty() || alpha <= 0f) return;
-        // Far to near.
-        ArrayList<AlkuGramProfileOrbit.Moment> sorted = new ArrayList<>(moments);
-        sorted.sort((a, b) -> Float.compare(a.z, b.z));
+        if (front) drawAvatarLight(canvas, alpha);
+        // Far to near (a reused list: this runs every frame).
+        sorted.clear();
+        sorted.addAll(moments);
+        sorted.sort(BY_DEPTH);
         final float clipBottom = host.getClipBottom();
         for (AlkuGramProfileOrbit.Moment m : sorted) {
             if ((m.z >= 0f) != front) continue;
@@ -235,19 +291,25 @@ public class AlkuGramProfileGiftOrbitView extends View {
         if (item.fill != null) return;
         int tint = item.color;
         item.fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        // A dense drop: the gift's color, lighter in the middle where the model sits, deeper at the edge.
-        final int light = blend(tint, Color.WHITE, 0.32f);
-        item.fill.setShader(new RadialGradient(-0.08f * U, -0.14f * U, 1.12f * U,
-                new int[]{alpha(light, 0.62f), alpha(blend(tint, Color.WHITE, 0.12f), 0.66f), alpha(tint, 0.8f), alpha(blend(tint, Color.BLACK, 0.25f), 0.88f)},
-                new float[]{0f, 0.45f, 0.8f, 1f}, Shader.TileMode.CLAMP));
+        // A liquid drop as on iOS: a light haze of the gift's color in the middle, where the model shows through,
+        // thickening toward the edge (iOS: pow(rim, 1.6) * 0.75 of the haze).
+        final int light = blend(tint, Color.WHITE, 0.18f);
+        item.fill.setShader(new RadialGradient(-0.06f * U, -0.1f * U, 1.06f * U,
+                new int[]{alpha(light, 0.3f), alpha(light, 0.36f), alpha(tint, 0.58f), alpha(blend(tint, Color.BLACK, 0.18f), 0.86f)},
+                new float[]{0f, 0.45f, 0.78f, 1f}, Shader.TileMode.CLAMP));
         item.rim = new Paint(Paint.ANTI_ALIAS_FLAG);
         item.rim.setStyle(Paint.Style.STROKE);
-        item.rim.setStrokeWidth(0.055f * U);
-        item.rim.setShader(new LinearGradient(-0.6f * U, -0.8f * U, 0.6f * U, 0.8f * U,
-                new int[]{alpha(Color.WHITE, 0.75f), alpha(blend(tint, Color.WHITE, 0.4f), 0.6f), alpha(Color.WHITE, 0.35f)}, null, Shader.TileMode.CLAMP));
+        // A thin glass rim lit from the top left (iOS: 0.06 + 0.2 · lit).
+        item.rim.setStrokeWidth(0.04f * U);
+        item.rim.setShader(new LinearGradient(-0.55f * U, -0.83f * U, 0.55f * U, 0.83f * U,
+                new int[]{alpha(Color.WHITE, 0.8f), alpha(blend(tint, Color.WHITE, 0.5f), 0.32f), alpha(Color.WHITE, 0.14f)}, null, Shader.TileMode.CLAMP));
         item.specular = new Paint(Paint.ANTI_ALIAS_FLAG);
         item.specular.setShader(new RadialGradient(0, 0, 0.37f * U,
-                new int[]{alpha(Color.WHITE, 0.55f), Color.TRANSPARENT}, null, Shader.TileMode.CLAMP));
+                new int[]{alpha(Color.WHITE, 0.85f), alpha(Color.WHITE, 0.25f), Color.TRANSPARENT}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+        // The bounce: light coming back through the liquid at the bottom right.
+        item.bounce = new Paint(Paint.ANTI_ALIAS_FLAG);
+        item.bounce.setShader(new RadialGradient(0, 0, 0.3f * U,
+                new int[]{alpha(blend(tint, Color.WHITE, 0.6f), 0.45f), Color.TRANSPARENT}, null, Shader.TileMode.CLAMP));
         item.glow = new Paint(Paint.ANTI_ALIAS_FLAG);
         item.glow.setShader(new RadialGradient(0, 0, 1.3f * U,
                 new int[]{alpha(tint, 0.0f), alpha(tint, 0.0f), alpha(tint, 0.28f), alpha(tint, 0f)},
@@ -323,12 +385,14 @@ public class AlkuGramProfileGiftOrbitView extends View {
         canvas.drawCircle(0, 0, U - 0.03f * U, item.rim);
         // The highlight at the top left.
         canvas.save();
-        canvas.translate(-0.37f * U, -0.52f * U);
-        canvas.rotate(-30f);
-        canvas.scale(1f, 0.68f);
+        canvas.translate(-0.42f * U, -0.55f * U);
+        canvas.rotate(-37f);
+        canvas.scale(1f, 0.55f);
         item.specular.setAlpha(a);
-        canvas.drawCircle(0, 0, 0.37f * U, item.specular);
+        canvas.drawCircle(0, 0, 0.3f * U, item.specular);
         canvas.restore();
+        item.bounce.setAlpha(a);
+        canvas.drawCircle(0.42f * U, 0.52f * U, 0.3f * U, item.bounce);
         canvas.restore();
 
         canvas.restore();

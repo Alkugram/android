@@ -516,6 +516,9 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             glassBack.setBounds((int) (cx - hw) - p, (int) (cy - hh) - p, (int) (cx + hw) + p, (int) (cy + hh) + p);
             glassBack.setAlpha((int) (255 * backButton.getAlpha()));
             glassBack.draw(canvas);
+            if (org.telegram.messenger.AlkuGramConfig.iosDesign) {
+                org.telegram.ui.AlkuGram.AlkuGramGlassDrawable.drawLiquidRim(canvas, cx - hw, cy - hh, cx + hw, cy + hh, (int) (255 * backButton.getAlpha()));
+            }
         }
 
         if (glassDone != null && doneButton != null && doneButton.drawsGlass() && doneButton.getVisibility() == VISIBLE && doneButton.getAlpha() > 0) {
@@ -569,6 +572,9 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
                 glassMenu.setBounds((int) menuPillRect.left - p, (int) menuPillRect.top - p, (int) menuPillRect.right + p, (int) menuPillRect.bottom + p);
                 glassMenu.setAlpha(getGlassAlphaUnderMenu(pillInOverlay, (int) (255 * alpha * menuPillAlpha)));
                 glassMenu.draw(canvas);
+                if (org.telegram.messenger.AlkuGramConfig.iosDesign && !pillInOverlay) {
+                    org.telegram.ui.AlkuGram.AlkuGramGlassDrawable.drawLiquidRim(canvas, menuPillRect.left, menuPillRect.top, menuPillRect.right, menuPillRect.bottom, (int) (255 * alpha * menuPillAlpha));
+                }
             }
         }
 

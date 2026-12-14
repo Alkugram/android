@@ -90,7 +90,6 @@ import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Wallet.GramWallet;
 import org.telegram.ui.Wallet.WalletActivity;
-import org.telegram.utils.settings.SharedSettings;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.DialogObject;
@@ -890,14 +889,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(SettingCell.Factory.of(23, IconBackgroundColors.PURPLE.top, IconBackgroundColors.PURPLE.bottom, R.drawable.settings_features, getString(R.string.TelegramFeatures)));
         items.add(SettingCell.Factory.of(19, IconBackgroundColors.GREEN.top, IconBackgroundColors.GREEN.bottom, R.drawable.settings_policy, getString(R.string.PrivacyPolicy)));
 
-        if (SharedSettings.experimentalSettingsAllowed.get()) {
-            items.add(UItem.asShadow(null));
-            items.add(UItem.asHeader(getString(R.string.SettingsExperimental)));
-            items.add(SettingCell.Factory.of(24, 0xFFF45255, 0xFFDF3955, 0, getString(R.string.RoundVideoSettings)));
-            items.add(SettingCell.Factory.of(26, 0xFF55CA47, 0xFF27B434, 0, getString(R.string.AudioRecorderSettings)));
-            items.add(SettingCell.Factory.of(27, 0xFF3D8BEB, 0xFF2A6FD9, 0, getString(R.string.HeaderSettings)));
-        }
-
         if (BuildVars.LOGS_ENABLED || BuildVars.DEBUG_PRIVATE_VERSION) {
             items.add(UItem.asShadow(null));
             items.add(UItem.asHeader(getString(R.string.SettingsDebug)));
@@ -973,7 +964,22 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         topView.addView(subtitleRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 28, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, s + 172, 16, 0));
         getNotificationCenter().addObserver(this, NotificationCenter.userInfoDidLoad);
 
-        // 13.2 already has a glass QR button at the left of the header (checkUi_menuItems).
+        // iOS: the QR code is a glass circle level with "Edit" (the action bar's own left button sat lower, in another
+        // glass, and the header above it took its taps). The action bar keeps its left button only as "back" in search.
+        alkuQrButton = new FrameLayout(context);
+        alkuQrIcon = new ImageView(context);
+        alkuQrIcon.setScaleType(ImageView.ScaleType.CENTER);
+        alkuQrIcon.setImageResource(R.drawable.outline_header_qr_24);
+        alkuQrButton.addView(alkuQrIcon, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        alkuQrButton.setContentDescription(getString(R.string.QrCode));
+        alkuQrButton.setOnClickListener(v -> {
+            final Bundle args = new Bundle();
+            args.putLong("user_id", getUserConfig().getClientUserId());
+            args.putBoolean(QrShareActivity.ARG_IMMEDIATE, true);
+            presentFragment(new QrShareActivity(args));
+        });
+        ScaleStateListAnimator.apply(alkuQrButton);
+        topView.addView(alkuQrButton, LayoutHelper.createFrame(44, 44, Gravity.LEFT | Gravity.TOP, 16, s + 8, 0, 0));
 
         alkuEditButton = new TextView(context);
         alkuEditButton.setText(alkuL("Изм.", getString(R.string.Edit)));
@@ -1065,14 +1071,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         private Drawable glassBackground(boolean circle) {
-            if (hasCover()) {
-                GradientDrawable d = new GradientDrawable();
-                d.setCornerRadius(dp(22));
-                d.setColor(0x33000000);
-                d.setStroke(Math.max(1, dp(0.5f)), 0x33FFFFFF);
-                return d;
-            }
-            return new org.telegram.ui.AlkuGram.AlkuGramGlassDrawable();
+            // Liquid glass on a cover too: dark glass, so the white glyphs stay readable on any photo or color.
+            final org.telegram.ui.AlkuGram.AlkuGramGlassDrawable glass = new org.telegram.ui.AlkuGram.AlkuGramGlassDrawable();
+            if (hasCover()) glass.setDarkOverride(true);
+            return glass;
         }
 
         @Override
@@ -1272,10 +1274,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         items.add(SettingCell.Factory.of(18, IconBackgroundColors.BLUE_LIGHT.top, IconBackgroundColors.BLUE_LIGHT.bottom, R.drawable.settings_faq, alkuL("Вопросы о Telegram", "Telegram FAQ", "Telegram 常见问题", "أسئلة Telegram الشائعة")));
         items.add(SettingCell.Factory.of(23, 0xFFFFCC00, 0xFFFFB300, R.drawable.settings_features, alkuL("Возможности Telegram", "Telegram Features", "Telegram 功能", "ميزات Telegram")));
 
-        if (SharedSettings.experimentalSettingsAllowed.get()) {
-            items.add(UItem.asShadow(null));
-            items.add(SettingCell.Factory.of(24, 0xFFF45255, 0xFFDF3955, 0, getString(R.string.RoundVideoSettings)));
-        }
         if (BuildVars.LOGS_ENABLED || BuildVars.DEBUG_PRIVATE_VERSION) {
             items.add(UItem.asShadow(null));
             items.add(UItem.asHeader(getString(R.string.SettingsDebug)));
@@ -1559,18 +1557,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 } else {
                     Browser.openUrl(getContext(), LocaleController.getString(R.string.TelegramFeaturesUrl));
                 }
-                break;
-            }
-            case 24: {
-                presentFragment(new RoundVideoSettingsActivity());
-                break;
-            }
-            case 26: {
-                presentFragment(new AudioRecorderSettingsActivity());
-                break;
-            }
-            case 27: {
-                presentFragment(new HeaderSettingsActivity());
                 break;
             }
         }
@@ -2412,6 +2398,20 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         // the main tab has no back: the left button is the QR code, turning into back while the search is open
         // (the bar swaps the icons inside the glass circle, so the title does not move)
         final boolean back = simpleActionBar.isSearchFieldVisible();
+        if (alkuQrButton != null) {
+            // AlkuGram iOS header: our QR circle in the header; the bar shows only "back" while searching.
+            if (back != leftButtonIsBack) {
+                leftButtonIsBack = back;
+                if (back) {
+                    simpleActionBar.setBackButtonImageAnimated(R.drawable.ic_ab_back);
+                } else {
+                    simpleActionBar.setBackButtonDrawable(null);
+                }
+                simpleActionBar.setBackButtonContentDescription(getString(R.string.AccDescrGoBack));
+            }
+            alkuQrButton.setVisibility(back ? View.GONE : View.VISIBLE);
+            return;
+        }
         if (back != leftButtonIsBack) {
             leftButtonIsBack = back;
             simpleActionBar.setBackButtonImageAnimated(back ? R.drawable.ic_ab_back : R.drawable.outline_header_qr_24);

@@ -1,6 +1,6 @@
 /*
- * AlkuGram for Android — encodes and decodes Telegram API objects as JSON from the layer-236 scheme, for plugins'
- * send_request. The scheme (assets/alkugram/tl_scheme_236.tl.gz, a copy of iOS TelegramApi/swift_scheme.tl) must be
+ * AlkuGram for Android — encodes and decodes Telegram API objects as JSON from the layer-237 scheme, for plugins'
+ * send_request. The scheme (assets/alkugram/tl_scheme_237.tl.gz, a copy of iOS TelegramApi/swift_scheme.tl) must be
  * the layer TLRPC.LAYER talks, or answers holding a changed constructor (user, channel, …) fail to decode.
  * Mirrors iOS AlkuGramTL.swift. A request is {"_": "messages.sendMessage", "peer": …, "message": "…"}. Longs
  * are strings when they do not fit in a 53-bit integer, and are accepted as either strings or numbers.
@@ -189,8 +189,8 @@ public final class AlkuGramTL {
         // The packager stores a .gz asset unpacked under the name without .gz; either form is read.
         for (int attempt = 0; attempt < 2 && text == null; attempt++) {
             try (InputStream input = attempt == 0
-                    ? ApplicationLoader.applicationContext.getAssets().open("alkugram/tl_scheme_236.tl")
-                    : new GZIPInputStream(ApplicationLoader.applicationContext.getAssets().open("alkugram/tl_scheme_236.tl.gz"))) {
+                    ? ApplicationLoader.applicationContext.getAssets().open("alkugram/tl_scheme_237.tl")
+                    : new GZIPInputStream(ApplicationLoader.applicationContext.getAssets().open("alkugram/tl_scheme_237.tl.gz"))) {
                 final ByteArrayOutputStream output = new ByteArrayOutputStream();
                 final byte[] buffer = new byte[16384];
                 int read;
@@ -240,7 +240,7 @@ public final class AlkuGramTL {
         }
         final Constructor check = schema.byName.get("messages.sendMessage");
         if (check == null || check.id != -17526942) {
-            FileLog.d("AlkuGramTL: scheme does not match layer 236");
+            FileLog.d("AlkuGramTL: scheme does not match layer 237");
             return null;
         }
         return schema;

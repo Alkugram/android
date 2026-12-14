@@ -85,7 +85,7 @@ public class AlkuGramCrashReporter {
             return;
         }
         sending = true;
-        Utilities.globalQueue.postRunnable(() -> {
+        AlkuGramQueues.net.postRunnable(() -> {
             JSONObject report = null;
             try {
                 final byte[] data = new byte[(int) Math.min(file.length(), 256 * 1024)];
@@ -131,7 +131,7 @@ public class AlkuGramCrashReporter {
             return;
         }
         exitReasonsChecked = true;
-        Utilities.globalQueue.postRunnable(() -> {
+        AlkuGramQueues.net.postRunnable(() -> {
             try {
                 final android.content.SharedPreferences prefs = AlkuGramConfig.getPreferences();
                 final long last = prefs.getLong(KEY_LAST_EXIT, 0);

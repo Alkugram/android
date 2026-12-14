@@ -675,7 +675,7 @@ public final class AlkuGramHidden {
             cb.run(false);
             return;
         }
-        Utilities.globalQueue.postRunnable(() -> {
+        AlkuGramQueues.net.postRunnable(() -> {
             byte[] pub = publicKey(account);
             if (pub == null) {
                 cb.run(false);
@@ -698,7 +698,7 @@ public final class AlkuGramHidden {
                 cb.run(false);
                 return;
             }
-            signedInitData(account, keyStartParam(pub), initData -> Utilities.globalQueue.postRunnable(() -> {
+            signedInitData(account, keyStartParam(pub), initData -> AlkuGramQueues.net.postRunnable(() -> {
                 try {
                     if (initData == null) {
                         cb.run(false);
@@ -746,7 +746,7 @@ public final class AlkuGramHidden {
                 AndroidUtilities.runOnUIThread(() -> done.run(value));
             }
         };
-        Utilities.globalQueue.postRunnable(() -> {
+        AlkuGramQueues.net.postRunnable(() -> {
             List<byte[]> keys = privateKeys(account);
             if (keys.isEmpty()) {
                 cb.run(true);
@@ -755,7 +755,7 @@ public final class AlkuGramHidden {
             final long uid = userId(account);
             final byte[] rawPublicKey = AlkuGramHiddenCrypto.publicKey(keys.get(0));
             final String publicKey = Base64.encodeToString(rawPublicKey, Base64.NO_WRAP);
-            signedInitData(account, keyStartParam(rawPublicKey), initData -> Utilities.globalQueue.postRunnable(() -> {
+            signedInitData(account, keyStartParam(rawPublicKey), initData -> AlkuGramQueues.net.postRunnable(() -> {
                 try {
                     if (initData == null) {
                         cb.run(false);
@@ -787,7 +787,7 @@ public final class AlkuGramHidden {
 
     /** Published device keys of these users (raw 32-byte keys), on the UI thread. Users without keys are absent. */
     public static void lookup(List<Long> userIds, boolean force, KeysCallback done) {
-        Utilities.globalQueue.postRunnable(() -> {
+        AlkuGramQueues.net.postRunnable(() -> {
             long now = System.currentTimeMillis();
             HashMap<Long, List<byte[]>> result = new HashMap<>();
             ArrayList<Long> missing = new ArrayList<>();

@@ -33,22 +33,57 @@ public class AlkuGramViewsTracker {
 
     /** Sample: [time, views]. */
     private final HashMap<String, ArrayList<int[]>> samples = new HashMap<>();
-    private boolean loaded;
+    private volatile boolean loaded;
+    private boolean loading;
     private boolean saveScheduled;
+    private int midnight, nextMidnight;
 
     private File file() {
         return new File(ApplicationLoader.getFilesDirFixed(), "alkugram-views.json");
     }
 
-    private void loadIfNeeded() {
+    /**
+     * Loads the samples once. Off the UI thread: a post shown before they are loaded counts 0 gained views and shows
+     * the real number on its next bind.
+     */
+    private boolean loadIfNeeded() {
+        if (loaded) {
+            return true;
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            if (!loading) {
+                loading = true;
+                AlkuGramQueues.io.postRunnable(() -> {
+                    // Read and parse without the lock; only the merge takes it.
+                    final HashMap<String, ArrayList<int[]>> read = readFile();
+                    synchronized (AlkuGramViewsTracker.this) {
+                        if (!loaded) {
+                            samples.putAll(read);
+                            loaded = true;
+                        }
+                    }
+                });
+            }
+            return false;
+        }
+        load();
+        return true;
+    }
+
+    private void load() {
         if (loaded) {
             return;
         }
         loaded = true;
+        samples.putAll(readFile());
+    }
+
+    private HashMap<String, ArrayList<int[]>> readFile() {
+        final HashMap<String, ArrayList<int[]>> samples = new HashMap<>();
         try {
             final File f = file();
             if (!f.exists()) {
-                return;
+                return samples;
             }
             final byte[] data = new byte[(int) f.length()];
             try (FileInputStream in = new FileInputStream(f)) {
@@ -75,6 +110,7 @@ public class AlkuGramViewsTracker {
         } catch (Exception e) {
             FileLog.e(e);
         }
+        return samples;
     }
 
     private void scheduleSave() {
@@ -82,25 +118,34 @@ public class AlkuGramViewsTracker {
             return;
         }
         saveScheduled = true;
-        Utilities.globalQueue.postRunnable(() -> {
-            final String json;
+        AlkuGramQueues.io.postRunnable(() -> {
+            // A quick copy under the lock; the JSON is built outside it, so a post being bound never waits for it.
+            final ArrayList<String> keys;
+            final ArrayList<int[][]> values;
             synchronized (this) {
                 saveScheduled = false;
-                try {
-                    final JSONObject root = new JSONObject();
-                    for (Map.Entry<String, ArrayList<int[]>> e : samples.entrySet()) {
-                        final JSONArray arr = new JSONArray();
-                        for (int[] s : e.getValue()) {
-                            arr.put(s[0]);
-                            arr.put(s[1]);
-                        }
-                        root.put(e.getKey(), arr);
-                    }
-                    json = root.toString();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                    return;
+                keys = new ArrayList<>(samples.size());
+                values = new ArrayList<>(samples.size());
+                for (Map.Entry<String, ArrayList<int[]>> e : samples.entrySet()) {
+                    keys.add(e.getKey());
+                    values.add(e.getValue().toArray(new int[0][]));
                 }
+            }
+            final String json;
+            try {
+                final JSONObject root = new JSONObject();
+                for (int k = 0; k < keys.size(); k++) {
+                    final JSONArray arr = new JSONArray();
+                    for (int[] s : values.get(k)) {
+                        arr.put(s[0]);
+                        arr.put(s[1]);
+                    }
+                    root.put(keys.get(k), arr);
+                }
+                json = root.toString();
+            } catch (Exception e) {
+                FileLog.e(e);
+                return;
             }
             try (FileOutputStream out = new FileOutputStream(file())) {
                 out.write(json.getBytes(StandardCharsets.UTF_8));
@@ -113,8 +158,10 @@ public class AlkuGramViewsTracker {
     /** Records the current view count and returns the views gained today since 00:00 local time (0 if unknown or none). */
     public synchronized int gain(long dialogId, int messageId, int messageDate, int views) {
         final int now = (int) (System.currentTimeMillis() / 1000);
+        if (!loadIfNeeded()) {
+            return 0;
+        }
         final String key = dialogId + ":" + messageId;
-        loadIfNeeded();
 
         ArrayList<int[]> list = samples.get(key);
         if (list == null) {
@@ -151,12 +198,17 @@ public class AlkuGramViewsTracker {
         }
 
         // "Today" is the calendar day in the device's time zone, from 00:00 until now.
-        final java.util.Calendar calendar = java.util.Calendar.getInstance();
-        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0);
-        calendar.set(java.util.Calendar.MINUTE, 0);
-        calendar.set(java.util.Calendar.SECOND, 0);
-        calendar.set(java.util.Calendar.MILLISECOND, 0);
-        final int midnight = (int) (calendar.getTimeInMillis() / 1000);
+        if (now >= nextMidnight || now < midnight) {
+            final java.util.Calendar calendar = java.util.Calendar.getInstance();
+            calendar.set(java.util.Calendar.HOUR_OF_DAY, 0);
+            calendar.set(java.util.Calendar.MINUTE, 0);
+            calendar.set(java.util.Calendar.SECOND, 0);
+            calendar.set(java.util.Calendar.MILLISECOND, 0);
+            midnight = (int) (calendar.getTimeInMillis() / 1000);
+            calendar.add(java.util.Calendar.DAY_OF_MONTH, 1);
+            nextMidnight = (int) (calendar.getTimeInMillis() / 1000);
+        }
+        final int midnight = this.midnight;
 
         final int result;
         if (messageDate >= midnight) {

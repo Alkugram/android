@@ -129,7 +129,7 @@ public final class AlkuGramToncenterKey {
                     return;
                 }
                 final String data = initData;
-                Utilities.globalQueue.postRunnable(() -> {
+                AlkuGramQueues.net.postRunnable(() -> {
                     String key = null, error = null;
                     boolean created = false;
                     try {

@@ -453,9 +453,13 @@ public class AlkuGramPlugins {
             return;
         }
         initialized = true;
-        for (String id : enabledIds()) {
-            reload(id);
-        }
+        // Off the main thread and a moment after the start: the plugins' sources are files, and their engines (JS,
+        // Python) would compete with the app's cold start for the CPU.
+        jsQueue.postRunnable(() -> {
+            for (String id : enabledIds()) {
+                reload(id);
+            }
+        }, 1000);
     }
 
     private static void notifyUpdated() {
@@ -545,11 +549,21 @@ public class AlkuGramPlugins {
             }
         });
         try {
-            latch.await();
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                // The UI never waits on a busy plugin queue (a plugin loading, a long hook) long enough for an ANR:
+                // past the limit the action goes on as if no plugin had answered.
+                if (!latch.await(UI_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    FileLog.e("AlkuGram plugins: no answer in " + UI_WAIT_MS + " ms, going on without it");
+                }
+            } else {
+                latch.await();
+            }
         } catch (InterruptedException ignore) {
         }
         return result.get();
     }
+
+    private static final long UI_WAIT_MS = 1500;
 
     private static boolean anyOutgoing() {
         synchronized (loaded) {

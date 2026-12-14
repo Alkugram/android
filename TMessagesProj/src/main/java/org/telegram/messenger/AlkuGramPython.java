@@ -309,11 +309,21 @@ public final class AlkuGramPython {
             }
         });
         try {
-            latch.await();
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                // The UI never waits on a busy plugin queue (a plugin loading, a long hook) long enough for an ANR:
+                // past the limit the action goes on as if no plugin had answered.
+                if (!latch.await(UI_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    FileLog.e("AlkuGram plugins: no answer in " + UI_WAIT_MS + " ms, going on without it");
+                }
+            } else {
+                latch.await();
+            }
         } catch (InterruptedException ignore) {
         }
         return result.get();
     }
+
+    private static final long UI_WAIT_MS = 1500;
 
     /** Runs the send hooks; returns null when a plugin cancels sending. {@code androidDialogId} is the chat. */
     public static String processOutgoing(String text, long androidDialogId) {

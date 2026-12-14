@@ -500,7 +500,7 @@ public final class AlkuGramTonOwnership {
                 return;
             }
         }
-        Utilities.globalQueue.postRunnable(() -> {
+        AlkuGramQueues.ton.postRunnable(() -> {
             final Object[] lot = fragmentLot("number/" + number);
             if (lot != null && lot[1] != null) {
                 final NumberOwnership onSale = new NumberOwnership(null, false, -1, new HashSet<>(), (Integer) lot[1]);
@@ -515,7 +515,7 @@ public final class AlkuGramTonOwnership {
                 AndroidUtilities.runOnUIThread(() -> done.run(null));
                 return;
             }
-            Utilities.globalQueue.postRunnable(() -> {
+            AlkuGramQueues.ton.postRunnable(() -> {
                 final Boolean isWallet = isWalletAddress(address);
                 NumberOwnership result = null;
                 if (isWallet != null) {
@@ -600,7 +600,7 @@ public final class AlkuGramTonOwnership {
             return;
         }
         final String key = TextUtils.join(",", names);
-        Utilities.globalQueue.postRunnable(() -> {
+        AlkuGramQueues.ton.postRunnable(() -> {
             Map<String, Object[]> owners = null;
             synchronized (usernameCache) {
                 final Object[] cached = usernameCache.get(key);

@@ -737,7 +737,7 @@ public class AlkuGramLocalAsr {
                         DictationAsr.nativeFree(loadedHandle);
                         loadedHandle = 0;
                     }
-                    long h = DictationAsr.nativeLoad(path, modelFile(vad).getAbsolutePath());
+                    long h = DictationAsr.nativeLoad(path, modelFile(vad).getAbsolutePath(), null);
                     if (h == 0) {
                         Log.e(TAG, "tinyasr: model rejected " + path);
                         prefs().edit().remove("alku_asr_doc_" + modelFile(model).getName()).apply();
@@ -993,7 +993,7 @@ public class AlkuGramLocalAsr {
                 } catch (Throwable ignore) {
                 }
                 // A model of its own, so a file transcription that loads another one can't free it under us.
-                handle = DictationAsr.nativeLoad(modelFile(model).getAbsolutePath(), modelFile(vad).getAbsolutePath());
+                handle = DictationAsr.nativeLoad(modelFile(model).getAbsolutePath(), modelFile(vad).getAbsolutePath(), null);
                 if (handle == 0) {
                     AndroidUtilities.runOnUIThread(() -> listener.onCaptionsStatus(alkuL("Модель не подошла", "The model was rejected", "模型被拒绝", "رُفض النموذج")));
                     return;
@@ -1285,7 +1285,7 @@ public class AlkuGramLocalAsr {
                 DictationAsr.nativePinFast();
             } catch (Throwable ignore) {
             }
-            long h = DictationAsr.nativeLoad(path, modelFile(lm.vad).getAbsolutePath());
+            long h = DictationAsr.nativeLoad(path, modelFile(lm.vad).getAbsolutePath(), null);
             if (h != 0) {
                 liveHandle = h;
                 liveHandlePath = path;
