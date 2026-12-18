@@ -219,6 +219,10 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     }
 
     private void updateOrbitItems() {
+        if (!gifts.isEmpty()) {
+            // AlkuGram: sign in to the gift markets before a gift is tapped
+            org.telegram.messenger.AlkuGramGiftMarket.prewarm(currentAccount);
+        }
         if (orbitFront == null) return;
         final ArrayList<org.telegram.ui.AlkuGram.AlkuGramProfileGiftOrbitView.Item> items = new ArrayList<>();
         for (Gift gift : gifts) {

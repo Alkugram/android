@@ -37,7 +37,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TimeZone;
 import java.util.TreeMap;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 public class AlkuGramGiftMarket {
@@ -277,17 +282,20 @@ public class AlkuGramGiftMarket {
         void onInfo(Info info);
     }
 
+    /** The coin's ticker after a price (iOS: GRAM). */
+    private static final String COIN = " GRAM";
+
     public static String formatTon(double ton) {
         NumberFormat f = NumberFormat.getNumberInstance(Locale.getDefault());
         f.setGroupingUsed(true);
         f.setMaximumFractionDigits(ton < 10 ? 2 : ton < 1000 ? 1 : 0);
-        return f.format(ton) + " TON";
+        return f.format(ton) + COIN;
     }
 
-    /** "44–58 TON". */
+    /** "44–58 GRAM". */
     public static String formatTonRange(double[] range) {
         final String low = formatTon(range[0]);
-        return low.substring(0, low.length() - 4) + "–" + formatTon(range[1]);
+        return low.substring(0, low.length() - COIN.length()) + "–" + formatTon(range[1]);
     }
 
     /** "~$39.80" for a TON amount at rate dollars a coin. */
@@ -320,11 +328,13 @@ public class AlkuGramGiftMarket {
             });
             return cancel;
         }
+        final long started = SystemClock.elapsedRealtime();
         queue.postRunnable(() -> {
             Info info = cachedGift(key);
             if (info == null && !cancelled[0]) {
                 try {
                     final Creds[] creds = credentials(account);
+                    if (BuildVars.LOGS_ENABLED) android.util.Log.d("AlkuMarket", "creds in " + (SystemClock.elapsedRealtime() - started) + " ms: portals=" + (creds[0] != null) + " mrkt=" + (creds[1] != null));
                     if (!cancelled[0]) {
                         info = fetch(creds[0], creds[1], collection, number, model, backdrop, cancelled);
                     }
@@ -341,6 +351,7 @@ public class AlkuGramGiftMarket {
                 }
             }
             final Info result = info;
+            if (BuildVars.LOGS_ENABLED) android.util.Log.d("AlkuMarket", "gift " + key + " done in " + (SystemClock.elapsedRealtime() - started) + " ms");
             AndroidUtilities.runOnUIThread(() -> {
                 if (!cancelled[0]) done.onInfo(result);
             });
@@ -348,10 +359,36 @@ public class AlkuGramGiftMarket {
         return cancel;
     }
 
+    private static long prewarmedAt;
+
+    /** Signs in to both markets and loads their collection lists ahead of a tap on a gift (a profile with gifts
+     *  is on screen). At most once in 5 minutes. */
+    public static void prewarm(int account) {
+        if (!isEnabled()) return;
+        final long now = SystemClock.elapsedRealtime();
+        if (prewarmedAt != 0 && now - prewarmedAt < 300_000) return;
+        prewarmedAt = now;
+        queue.postRunnable(() -> {
+            try {
+                final Creds[] creds = credentials(account);
+                final Future<Boolean> m = creds[1] == null ? null : async(() -> {
+                    if (mrktToken == null && !mrktAuthenticate(creds[1])) return false;
+                    mrktCollectionName(creds[1], "");
+                    return true;
+                });
+                if (creds[0] != null) portalsCollection(creds[0], "");
+                await(m, false);
+                if (BuildVars.LOGS_ENABLED) android.util.Log.d("AlkuMarket", "prewarm done in " + (SystemClock.elapsedRealtime() - now) + " ms");
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
+        });
+    }
+
     private static Info cachedGift(String key) {
         synchronized (giftCache) {
             Object[] e = giftCache.get(key);
-            if (e != null && SystemClock.elapsedRealtime() - (Long) e[0] < 120_000) {
+            if (e != null && SystemClock.elapsedRealtime() - (Long) e[0] < 600_000) {
                 return (Info) e[1];
             }
             return null;
@@ -465,116 +502,187 @@ public class AlkuGramGiftMarket {
     private static final String MRKT_ORIGIN = "https://www.mrkt.land";
     private static final String UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
 
-    private static Object[] portalsCollections; // {time, JSONArray}
-    private static Object[] mrktCollections;    // {time, JSONArray}
-    private static long lastPortals, lastMrkt;
+    private static volatile Object[] portalsCollections; // {time, JSONArray}
+    private static volatile Object[] mrktCollections;    // {time, JSONArray}
+    private static final Pace portalsPace = new Pace(400), mrktPace = new Pace(400);
 
-    private static Info fetch(Creds portals, Creds mrkt, String collection, int number, String model, String backdrop, boolean[] cancelled) throws Exception {
+    /** Requests of independent steps run at once; each market still spaces its own requests (see Pace). */
+    private static final ExecutorService io = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "AlkuGramGiftMarketIO");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static <T> Future<T> async(Callable<T> task) {
+        return io.submit(task);
+    }
+
+    private static <T> T await(Future<T> f, T fallback) {
+        if (f == null) return fallback;
+        try {
+            T v = f.get(30, TimeUnit.SECONDS);
+            return v != null ? v : fallback;
+        } catch (Throwable e) {
+            FileLog.e(e);
+            f.cancel(true);
+            return fallback;
+        }
+    }
+
+    /** MRKT's part of a gift's info, gathered while Portals is asked. */
+    private static final class MrktPart {
+        String name;
+        Double listedPrice;
+        final Info floors = new Info();
+        List<Sale> backdropSales = Collections.emptyList(), comboSales = Collections.emptyList(), modelSales = Collections.emptyList();
+    }
+
+    private static Info fetch(Creds portals, Creds mrkt, String collection, int number, String modelIn, String backdropIn, boolean[] cancelled) throws Exception {
         final Info info = new Info();
-        if (TextUtils.isEmpty(model)) model = null;
-        if (TextUtils.isEmpty(backdrop)) backdrop = null;
-        final JSONObject coll = portals != null ? portalsCollection(portals, collection) : null;
-        final String id = coll != null ? coll.optString("id", null) : null;
-        final Double portalsFloor = coll != null ? number(coll.opt("floor_price")) : null;
-        final String shortName = coll != null ? coll.optString("short_name", "") : "";
-        info.collectionFloor = portalsFloor;
-        info.portalsCollectionId = id;
-        final boolean resolved = id != null;
+        final String model = TextUtils.isEmpty(modelIn) ? null : modelIn;
+        final String backdrop = TextUtils.isEmpty(backdropIn) ? null : backdropIn;
+        final String backdropKey = normalize(backdrop);
+        final boolean blackBackdrop = backdrop != null && ("black".equals(backdropKey) || "onyxblack".equals(backdropKey));
 
-        if (cancelled[0]) return null;
-        if (resolved) {
-            JSONArray listed = search(portals, id, map("external_collection_number", String.valueOf(number)), 1);
-            JSONObject first = listed.optJSONObject(0);
-            // Portals may ignore the number filter and return the collection's cheapest gift instead
-            if (first != null && first.optInt("external_collection_number", -1) == number) {
-                info.listedPrice = number(first.opt("price"));
-                if (info.listedPrice != null) info.listedMarket = PORTALS;
+        // Whether sales of the backdrop (not of the model) price this gift: Portals decides, MRKT waits for it.
+        final boolean[] premium = new boolean[1];
+        final CountDownLatch decided = new CountDownLatch(1);
+        final Future<Double> usd = async(AlkuGramGiftMarket::currentUsdRate);
+
+        final Future<MrktPart> mrktPart = mrkt == null ? null : async(() -> {
+            final MrktPart m = new MrktPart();
+            if (cancelled[0] || (mrktToken == null && !mrktAuthenticate(mrkt))) return m;
+            final String name = mrktCollectionName(mrkt, collection);
+            m.name = name;
+            final Future<Double> listed = number > 0 ? async(() -> mrktListedPrice(mrkt, name, number)) : null;
+            final Future<Info> floors = async(() -> {
+                fillFromMrkt(m.floors, mrkt, collection, name, model, backdrop);
+                return m.floors;
+            });
+            if (!decided.await(30, TimeUnit.SECONDS) || cancelled[0]) return m;
+            if (premium[0]) {
+                final Future<List<Sale>> combo = model != null ? async(() -> mrktSales(mrkt, name, model, backdrop)) : null;
+                m.backdropSales = mrktSales(mrkt, name, null, backdrop);
+                m.comboSales = await(combo, Collections.<Sale>emptyList());
+            } else if (model != null) {
+                m.modelSales = mrktSales(mrkt, name, model, null);
             }
-        }
+            m.listedPrice = await(listed, null);
+            await(floors, null);
+            return m;
+        });
+
         Map<String, Double> modelFloors = new HashMap<>();
-        if (resolved) {
-            if (cancelled[0]) return null;
-            modelFloors = modelFloors(portals, id, shortName);
-        }
-        if (model != null) {
-            info.modelFloor = modelFloors.get(normalize(model));
-            if (info.modelFloor == null && resolved) {
-                if (cancelled[0]) return null;
-                info.modelFloor = firstPrice(search(portals, id, map("filter_by_models", model), 1), "model", model, -1);
-            }
-            if (info.modelFloor != null) info.modelFloorMarket = PORTALS;
-        }
-        // Asks other than this gift's own, so a listed gift is not valued by its own price tag.
         Double backdropAsk = null;
-        if (backdrop != null && resolved) {
-            if (cancelled[0]) return null;
-            JSONArray cheapest = search(portals, id, map("filter_by_backdrops", backdrop), 5);
-            info.backdropFloor = firstPrice(cheapest, "backdrop", backdrop, -1);
-            backdropAsk = firstPrice(cheapest, "backdrop", backdrop, number);
+        final ArrayList<Sale> portalsBackdropSales = new ArrayList<>(), portalsComboSales = new ArrayList<>(), portalsModelSales = new ArrayList<>();
+        Future<Boolean> monochromeF = null;
+        Double portalsFloor = null;
+        String id = null;
+        try {
+            final JSONObject coll = portals != null && !cancelled[0] ? portalsCollection(portals, collection) : null;
+            id = coll != null ? coll.optString("id", null) : null;
+            portalsFloor = coll != null ? number(coll.opt("floor_price")) : null;
+            final String shortName = coll != null ? coll.optString("short_name", "") : "";
+            info.collectionFloor = portalsFloor;
+            info.portalsCollectionId = id;
+            if (id != null && !cancelled[0]) {
+                final String cid = id;
+                if (blackBackdrop && model != null) monochromeF = async(() -> isMonochrome(shortName, model));
+                final Future<JSONArray> listedF = async(() -> search(portals, cid, map("external_collection_number", String.valueOf(number)), 1));
+                final Future<Map<String, Double>> floorsF = async(() -> modelFloors(portals, cid, shortName));
+                final Future<JSONArray> backdropF = backdrop != null ? async(() -> search(portals, cid, map("filter_by_backdrops", backdrop), 5)) : null;
+
+                final JSONObject first = await(listedF, new JSONArray()).optJSONObject(0);
+                // Portals may ignore the number filter and return the collection's cheapest gift instead
+                if (first != null && first.optInt("external_collection_number", -1) == number) {
+                    info.listedPrice = number(first.opt("price"));
+                    if (info.listedPrice != null) info.listedMarket = PORTALS;
+                }
+                modelFloors = await(floorsF, new HashMap<>());
+                if (model != null) {
+                    info.modelFloor = modelFloors.get(normalize(model));
+                    if (info.modelFloor == null && !cancelled[0]) {
+                        info.modelFloor = firstPrice(search(portals, cid, map("filter_by_models", model), 1), "model", model, -1);
+                    }
+                    if (info.modelFloor != null) info.modelFloorMarket = PORTALS;
+                }
+                if (backdropF != null) {
+                    // Asks other than this gift's own, so a listed gift is not valued by its own price tag.
+                    final JSONArray cheapest = await(backdropF, new JSONArray());
+                    info.backdropFloor = firstPrice(cheapest, "backdrop", backdrop, -1);
+                    backdropAsk = firstPrice(cheapest, "backdrop", backdrop, number);
+                }
+            }
+            final double floor = portalsFloor != null ? portalsFloor : 0;
+            premium[0] = backdrop != null && (blackBackdrop || (floor > 0 && (backdropAsk != null ? backdropAsk : 0) / floor >= 1.3));
+        } finally {
+            decided.countDown();
         }
 
-        // MRKT, when signed in: its name of the collection, and this gift's own listing there.
-        String mrktName = null;
-        if (mrkt != null && !cancelled[0] && (mrktToken != null || mrktAuthenticate(mrkt))) {
-            mrktName = mrktCollectionName(mrkt, collection);
-        }
-        if (info.listedPrice == null && mrktName != null && number > 0 && !cancelled[0]) {
-            final Double price = mrktListedPrice(mrkt, mrktName, number);
-            if (price != null) {
-                info.listedPrice = price;
-                info.listedMarket = MRKT;
+        if (id != null && !cancelled[0]) {
+            final String cid = id;
+            if (premium[0]) {
+                final Future<List<Sale>> comboF = model != null ? async(() -> portalsSales(portals, cid, model, backdrop)) : null;
+                final Future<JSONArray> comboAskF = model != null ? async(() -> search(portals, cid, map("filter_by_models", model, "filter_by_backdrops", backdrop), 5)) : null;
+                portalsBackdropSales.addAll(portalsSales(portals, cid, null, backdrop));
+                portalsComboSales.addAll(await(comboF, Collections.<Sale>emptyList()));
+                if (comboAskF != null) info.modelBackdropFloor = firstPrice(await(comboAskF, new JSONArray()), "backdrop", backdrop, number);
+            } else if (model != null) {
+                final boolean comboAsk = backdrop != null && backdropAsk != null && info.modelFloor != null && backdropAsk <= info.modelFloor * 1.5;
+                final Future<JSONArray> comboAskF = comboAsk ? async(() -> search(portals, cid, map("filter_by_models", model, "filter_by_backdrops", backdrop), 5)) : null;
+                portalsModelSales.addAll(portalsSales(portals, cid, model, null));
+                if (comboAskF != null) info.modelBackdropFloor = firstPrice(await(comboAskF, new JSONArray()), "backdrop", backdrop, number);
             }
+        }
+
+        final MrktPart m = await(mrktPart, new MrktPart());
+        if (cancelled[0]) return null;
+        if (info.listedPrice == null && m.listedPrice != null) {
+            info.listedPrice = m.listedPrice;
+            info.listedMarket = MRKT;
         }
 
         ArrayList<Sale> backdropSales = new ArrayList<>(), comboSales = new ArrayList<>(), modelSales = new ArrayList<>();
-        boolean monochrome = false;
-        if (resolved || mrktName != null) {
-            final String backdropKey = normalize(backdrop);
-            final double floor = portalsFloor != null ? portalsFloor : 0;
-            final boolean premiumBackdrop = backdrop != null && ("black".equals(backdropKey) || "onyxblack".equals(backdropKey)
-                    || (floor > 0 && (backdropAsk != null ? backdropAsk : 0) / floor >= 1.3));
-            if (premiumBackdrop) {
-                if (cancelled[0]) return null;
-                backdropSales = sales(portals, id, mrkt, mrktName, null, backdrop, cancelled);
-                if (model != null) {
-                    if (cancelled[0]) return null;
-                    if (resolved) {
-                        info.modelBackdropFloor = firstPrice(search(portals, id, map("filter_by_models", model, "filter_by_backdrops", backdrop), 5), "backdrop", backdrop, number);
-                    }
-                    if (cancelled[0]) return null;
-                    comboSales = sales(portals, id, mrkt, mrktName, model, backdrop, cancelled);
-                    if (resolved && ("black".equals(backdropKey) || "onyxblack".equals(backdropKey))) {
-                        monochrome = isMonochrome(shortName, model);
-                    }
-                }
-            } else if (model != null) {
-                if (cancelled[0]) return null;
-                modelSales = sales(portals, id, mrkt, mrktName, model, null, cancelled);
-                if (resolved && backdrop != null && backdropAsk != null && info.modelFloor != null && backdropAsk <= info.modelFloor * 1.5) {
-                    if (cancelled[0]) return null;
-                    info.modelBackdropFloor = firstPrice(search(portals, id, map("filter_by_models", model, "filter_by_backdrops", backdrop), 5), "backdrop", backdrop, number);
-                }
-            }
+        if (id != null || m.name != null) {
+            backdropSales = merged(portalsBackdropSales, m.backdropSales);
+            comboSales = merged(portalsComboSales, m.comboSales);
+            modelSales = merged(portalsModelSales, m.modelSales);
             final double now = System.currentTimeMillis() / 1000.0;
             final ArrayList<Double> shown = new ArrayList<>();
-            for (Sale sale : premiumBackdrop ? backdropSales : modelSales) {
+            for (Sale sale : premium[0] ? backdropSales : modelSales) {
                 if (now - sale.timestamp <= 7.0 * 86400.0) shown.add(sale.price);
             }
             info.salesMedian = median(shown);
             info.salesCount = shown.size();
-            info.salesAreOfBackdrop = premiumBackdrop;
+            info.salesAreOfBackdrop = premium[0];
         }
-        if (mrktName != null && !cancelled[0]) {
-            fillFromMrkt(info, mrkt, collection, mrktName, model, backdrop);
+        if (m.name != null) {
+            info.collectionFloor = lower(info.collectionFloor, m.floors.collectionFloor);
+            if (m.floors.modelFloor != null && (info.modelFloor == null || m.floors.modelFloor < info.modelFloor)) {
+                info.modelFloor = m.floors.modelFloor;
+                info.modelFloorMarket = MRKT;
+            }
+            info.backdropFloor = lower(info.backdropFloor, m.floors.backdropFloor);
+            if (m.floors.backdropCenter != null) {
+                info.backdropCenter = m.floors.backdropCenter;
+                info.backdropEdge = m.floors.backdropEdge;
+            }
         }
+        final boolean monochrome = id != null && await(monochromeF, false);
         // Portals' own floors for the valuation: its sales are compared with its asks, not with MRKT's.
         final Double portalsModelFloor = model != null ? modelFloors.get(normalize(model)) : null;
         info.valuation = valuate(portalsFloor != null ? portalsFloor : info.collectionFloor, portalsModelFloor != null ? portalsModelFloor : info.modelFloor,
                 backdrop, backdropAsk, info.modelBackdropFloor, backdropSales, comboSales, modelSales, modelFloors, monochrome, System.currentTimeMillis() / 1000.0);
-        if (info.valuation != null && !cancelled[0]) {
-            info.usdRate = currentUsdRate();
+        if (info.valuation != null) {
+            info.usdRate = await(usd, null);
         }
         return info;
+    }
+
+    private static ArrayList<Sale> merged(List<Sale> a, List<Sale> b) {
+        final ArrayList<Sale> all = new ArrayList<>(a);
+        all.addAll(b);
+        return mergeSales(all);
     }
 
     /** Price of the first listing whose attribute matches (Portals may ignore a filter), skipping gift #exceptNumber. */
@@ -590,12 +698,12 @@ public class AlkuGramGiftMarket {
 
     // ---- sales, model floors, monochrome, USD rate (iOS c5ac631e59 / 9d22771c63) ----
 
-    private static final HashMap<String, Object[]> modelFloorsCache = new HashMap<>(); // collection id -> {time, Map}
-    private static final HashMap<String, Object[]> salesCache = new HashMap<>();       // query -> {time, List<Sale>}
-    private static final HashMap<String, Object[]> mrktSalesCache = new HashMap<>();   // query -> {time, List<Sale>}
-    private static final HashMap<String, Boolean> monochromeCache = new HashMap<>();
-    private static Object[] usdRate; // {time, Double}
-    private static long mrktSalingRefusedAt;
+    private static final Map<String, Object[]> modelFloorsCache = new ConcurrentHashMap<>(); // collection id -> {time, Map}
+    private static final Map<String, Object[]> salesCache = new ConcurrentHashMap<>();       // query -> {time, List<Sale>}
+    private static final Map<String, Object[]> mrktSalesCache = new ConcurrentHashMap<>();   // query -> {time, List<Sale>}
+    private static final Map<String, Boolean> monochromeCache = new ConcurrentHashMap<>();
+    private static volatile Object[] usdRate; // {time, Double}
+    private static volatile long mrktSalingRefusedAt;
 
     /** Every model's floor in the collection, by normalized name (/collections/filters); kept 10 min. */
     @SuppressWarnings("unchecked")
@@ -620,14 +728,6 @@ public class AlkuGramGiftMarket {
         }
         modelFloorsCache.put(collectionId, new Object[]{SystemClock.elapsedRealtime(), result});
         return result;
-    }
-
-    /** Sales on both markets, newest first: a sale happens on one of them, so the two feeds add up. */
-    private static ArrayList<Sale> sales(Creds portals, String portalsId, Creds mrkt, String mrktName, String model, String backdrop, boolean[] cancelled) throws Exception {
-        final ArrayList<Sale> result = new ArrayList<>();
-        if (portalsId != null && !cancelled[0]) result.addAll(portalsSales(portals, portalsId, model, backdrop));
-        if (mrktName != null && !cancelled[0]) result.addAll(mrktSales(mrkt, mrktName, model, backdrop));
-        return mergeSales(result);
     }
 
     /** The 20 latest purchases in the collection with this model and / or backdrop (/market/actions/, signed-in only).
@@ -895,7 +995,7 @@ public class AlkuGramGiftMarket {
             }
         }
         for (int attempt = 0; attempt < 3; attempt++) {
-            lastPortals = throttle(lastPortals, 600);
+            portalsPace.await();
             HashMap<String, String> h = new HashMap<>();
             h.put("Authorization", "tma " + (c.initData != null ? c.initData : ""));
             if (c.origin != null) {
@@ -904,7 +1004,8 @@ public class AlkuGramGiftMarket {
             }
             Http r = http("GET", url.toString(), h, null, null);
             if (r.status == 429) {
-                Thread.sleep((long) (1500 * (attempt + 1)));
+                portalsPace.slowDown();
+                Thread.sleep((long) (1000 * (attempt + 1)));
                 continue;
             }
             if (r.status != 200) return null;
@@ -919,8 +1020,9 @@ public class AlkuGramGiftMarket {
 
     // ---- MRKT ----
 
-    private static String mrktToken, mrktTokenOrigin;
-    private static final Map<String, String> mrktCookies = new LinkedHashMap<>();
+    private static volatile String mrktToken, mrktTokenOrigin;
+    private static final Map<String, String> mrktCookies = Collections.synchronizedMap(new LinkedHashMap<>());
+    private static final Object mrktAuthLock = new Object();
 
     /** MRKT's name of the collection (its /gifts/collections list, kept 10 min); the given name when not found. */
     private static String mrktCollectionName(Creds c, String collection) throws Exception {
@@ -1019,6 +1121,13 @@ public class AlkuGramGiftMarket {
     }
 
     private static boolean mrktAuthenticate(Creds c) throws Exception {
+        synchronized (mrktAuthLock) {
+            if (mrktToken != null) return true;
+            return mrktAuthenticateLocked(c);
+        }
+    }
+
+    private static boolean mrktAuthenticateLocked(Creds c) throws Exception {
         final ArrayList<String> origins = new ArrayList<>();
         if (c.origin != null) origins.add(c.origin);
         if (!origins.contains(MRKT_ORIGIN)) origins.add(MRKT_ORIGIN);
@@ -1028,12 +1137,12 @@ public class AlkuGramGiftMarket {
             h.put("Origin", origin);
             h.put("Referer", origin + "/");
             try {
-                lastMrkt = throttle(lastMrkt, 800);
+                mrktPace.await();
                 http("GET", origin + "/", h, null, mrktCookies);
             } catch (Exception ignore) {
             }
             String body = new JSONObject().put("data", c.initData).put("appId", JSONObject.NULL).toString();
-            lastMrkt = throttle(lastMrkt, 800);
+            mrktPace.await();
             Http r = http("POST", MRKT_API + "/auth", h, body, mrktCookies);
             if (r.status == 200) {
                 try {
@@ -1052,7 +1161,7 @@ public class AlkuGramGiftMarket {
 
     private static Object mrktCall(Creds c, String method, String path, String body, int attempts) throws Exception {
         for (int attempt = 0; attempt < attempts; attempt++) {
-            lastMrkt = throttle(lastMrkt, 800);
+            mrktPace.await();
             final String origin = mrktTokenOrigin != null ? mrktTokenOrigin : MRKT_ORIGIN;
             HashMap<String, String> h = new HashMap<>();
             h.put("Origin", origin);
@@ -1060,13 +1169,19 @@ public class AlkuGramGiftMarket {
             if (mrktToken != null) h.put("Authorization", mrktToken);
             Http r = http(method, MRKT_API + path, h, body, mrktCookies);
             if (r.status == 429) {
-                if (attempt + 1 < attempts) Thread.sleep((long) (1500 * (attempt + 1)));
+                mrktPace.slowDown();
+                if (attempt + 1 < attempts) Thread.sleep((long) (1000 * (attempt + 1)));
                 continue;
             }
             if (r.status == 401 && attempt == 0 && attempts > 1) {
-                // the token expired: sign in again once
-                mrktToken = null;
-                if (!mrktAuthenticate(c)) return null;
+                // the token expired: sign in again once (a parallel call may already have)
+                final String expired = mrktToken;
+                synchronized (mrktAuthLock) {
+                    if (mrktToken == null || mrktToken.equals(expired)) {
+                        mrktToken = null;
+                        if (!mrktAuthenticate(c)) return null;
+                    }
+                }
                 continue;
             }
             if (r.status != 200) return null;
@@ -1157,10 +1272,35 @@ public class AlkuGramGiftMarket {
         return m;
     }
 
-    private static long throttle(long last, long gapMs) throws InterruptedException {
-        long wait = last + gapMs - SystemClock.elapsedRealtime();
-        if (wait > 0) Thread.sleep(wait);
-        return SystemClock.elapsedRealtime();
+    /** Spaces one market's requests, from any thread: each takes the next free slot. After a 429 the gap doubles
+     *  (up to 1.6 s) for a minute. */
+    private static final class Pace {
+        private final long base;
+        private long gap, next, slowUntil;
+
+        Pace(long baseMs) {
+            base = gap = baseMs;
+        }
+
+        void await() throws InterruptedException {
+            final long wait;
+            synchronized (this) {
+                final long now = SystemClock.elapsedRealtime();
+                if (slowUntil != 0 && now > slowUntil) {
+                    gap = base;
+                    slowUntil = 0;
+                }
+                final long at = Math.max(now, next);
+                next = at + gap;
+                wait = at - now;
+            }
+            if (wait > 0) Thread.sleep(wait);
+        }
+
+        synchronized void slowDown() {
+            gap = Math.min(gap * 2, 1600);
+            slowUntil = SystemClock.elapsedRealtime() + 60_000;
+        }
     }
 
     private static final class Http {
@@ -1170,8 +1310,8 @@ public class AlkuGramGiftMarket {
 
     private static Http http(String method, String url, Map<String, String> headers, String json, Map<String, String> cookies) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(15000);
-        c.setReadTimeout(15000);
+        c.setConnectTimeout(10000);
+        c.setReadTimeout(10000);
         c.setUseCaches(false);
         c.setRequestMethod(method);
         c.setRequestProperty("Accept", "application/json");
@@ -1179,13 +1319,15 @@ public class AlkuGramGiftMarket {
         if (headers != null) {
             for (Map.Entry<String, String> e : headers.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
         }
-        if (cookies != null && !cookies.isEmpty()) {
-            StringBuilder sb = new StringBuilder();
-            for (Map.Entry<String, String> e : cookies.entrySet()) {
-                if (sb.length() > 0) sb.append("; ");
-                sb.append(e.getKey()).append('=').append(e.getValue());
+        if (cookies != null) {
+            final StringBuilder sb = new StringBuilder();
+            synchronized (cookies) {
+                for (Map.Entry<String, String> e : cookies.entrySet()) {
+                    if (sb.length() > 0) sb.append("; ");
+                    sb.append(e.getKey()).append('=').append(e.getValue());
+                }
             }
-            c.setRequestProperty("Cookie", sb.toString());
+            if (sb.length() > 0) c.setRequestProperty("Cookie", sb.toString());
         }
         if (json != null) {
             c.setDoOutput(true);
@@ -1195,8 +1337,10 @@ public class AlkuGramGiftMarket {
             out.close();
         }
         Http h = new Http();
+        final long t0 = SystemClock.elapsedRealtime();
         try {
             h.status = c.getResponseCode();
+            if (BuildVars.LOGS_ENABLED) android.util.Log.d("AlkuMarket", method + " " + url.replaceAll("\\?.*", "") + " -> " + h.status + " in " + (SystemClock.elapsedRealtime() - t0) + " ms");
             if (cookies != null) {
                 List<String> set = c.getHeaderFields().get("Set-Cookie");
                 if (set != null) {
