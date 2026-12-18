@@ -21,7 +21,11 @@ def request(method, url, params=None, data=None, json_body=None, headers=None, t
     if "json" in kwargs:
         json_body = kwargs["json"]
     body = None
-    all_headers = dict(headers) if headers is not None else {}
+    # pocketpy's dict() takes only a list of pairs, not another dict.
+    all_headers = {}
+    if headers is not None:
+        for key in headers:
+            all_headers[key] = headers[key]
     if json_body is not None:
         body = json.dumps(json_body)
         all_headers["Content-Type"] = "application/json"

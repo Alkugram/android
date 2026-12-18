@@ -62,6 +62,8 @@ final class RoundVideoCameraController {
         final RoundVideoSession.FrameRate frameRate;
         final Size recordingSize;
         final float maximumZoomRatio;
+        /** AlkuGram: below 1 when the camera reaches its ultra-wide lens (iOS round videos zoom out to 0.5x). */
+        final float minimumZoomRatio;
         final boolean torchAvailable;
 
         CameraInfo(
@@ -70,6 +72,7 @@ final class RoundVideoCameraController {
                 RoundVideoSession.FrameRate frameRate,
                 Size recordingSize,
                 float maximumZoomRatio,
+                float minimumZoomRatio,
                 boolean torchAvailable
         ) {
             this.facing = facing;
@@ -77,6 +80,7 @@ final class RoundVideoCameraController {
             this.frameRate = frameRate;
             this.recordingSize = recordingSize;
             this.maximumZoomRatio = maximumZoomRatio;
+            this.minimumZoomRatio = minimumZoomRatio;
             this.torchAvailable = torchAvailable;
         }
     }
@@ -375,8 +379,9 @@ final class RoundVideoCameraController {
         return true;
     }
 
+    /** progress 0..1 zooms in to the maximum; AlkuGram: -1..0 zooms out to the ultra-wide minimum. */
     boolean setZoom(float progress) {
-        zoomProgress = clamp(progress, 0f, 1f);
+        zoomProgress = clamp(progress, -1f, 1f);
         Handler handler = cameraHandler;
         if (!active || handler == null) return false;
         handler.removeCallbacks(applyZoomRunnable);
@@ -590,7 +595,7 @@ final class RoundVideoCameraController {
      * concurrently, so the first zoom ends dual-active and is applied once the standby closed.
      */
     private void applyZoomRequest() {
-        if (dualActiveMode && zoomProgress > 0f) {
+        if (dualActiveMode && zoomProgress != 0f) {
             if (!active || switchingCamera || captureSession == null
                     || !activeDualSessionConfigured) {
                 return;
@@ -963,6 +968,7 @@ final class RoundVideoCameraController {
                         activeFrameRate,
                         recordingSize,
                         maximumZoomRatio,
+                        readMinimumZoomRatio(characteristics),
                         isTorchAvailable()
                 ),
                 true
@@ -1507,6 +1513,7 @@ final class RoundVideoCameraController {
                                         activeFrameRate,
                                         recordingSize,
                                         maximumZoomRatio,
+                                        readMinimumZoomRatio(characteristics),
                                         isTorchAvailable()
                                 ),
                                 wasSwitch
@@ -1926,7 +1933,10 @@ final class RoundVideoCameraController {
 
     private void applyZoom(@NonNull CaptureRequest.Builder builder) {
         // Zoom is applied only after dual-active ended, see applyZoomRequest().
-        float ratio = dualActiveMode ? 1f : 1f + zoomProgress * (maximumZoomRatio - 1f);
+        float progress = zoomProgress;
+        float ratio = dualActiveMode ? 1f : progress >= 0f
+                ? 1f + progress * (maximumZoomRatio - 1f)
+                : 1f + progress * (1f - readMinimumZoomRatio(characteristics));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Range<Float> range = characteristics == null
                     ? null
@@ -2315,9 +2325,19 @@ final class RoundVideoCameraController {
             @NonNull CameraCandidate current,
             @NonNull RoundVideoSession.CameraFacing facing
     ) {
-        return facing == RoundVideoSession.CameraFacing.BACK
-                && hasFlashUnit(candidate.characteristics)
-                && !hasFlashUnit(current.characteristics);
+        if (facing != RoundVideoSession.CameraFacing.BACK) return false;
+        boolean candidateFlash = hasFlashUnit(candidate.characteristics);
+        if (candidateFlash != hasFlashUnit(current.characteristics)) return candidateFlash;
+        // AlkuGram: a back camera that reaches the ultra-wide lens lets round videos zoom out to it (iOS 0.5x).
+        return readMinimumZoomRatio(candidate.characteristics) < readMinimumZoomRatio(current.characteristics);
+    }
+
+    /** AlkuGram: lowest zoom ratio, below 1 on a logical camera that includes the ultra-wide lens (Android 11+). */
+    static float readMinimumZoomRatio(@Nullable CameraCharacteristics cameraCharacteristics) {
+        if (cameraCharacteristics == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return 1f;
+        Range<Float> range = cameraCharacteristics.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+        if (range == null || range.getLower() == null) return 1f;
+        return clamp(range.getLower(), 0.3f, 1f);
     }
 
     private static boolean hasFlashUnit(@NonNull CameraCharacteristics characteristics) {

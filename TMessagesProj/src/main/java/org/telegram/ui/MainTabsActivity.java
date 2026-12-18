@@ -619,6 +619,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             final ActionBarMenuSubItem folderItem = new ActionBarMenuSubItem(getParentActivity(), 2, false, false, getResourceProvider());
             folderItem.setPadding(dp(18), 0, dp(18), 0);
             CharSequence title = folder.isDefault() ? getString(R.string.FilterAllChats) : folder.name;
+            if (folder.isDefault() && org.telegram.messenger.AlkuGramConfig.hideAllChatsFolder) {
+                // AlkuGram: the hidden "All Chats" tab is brought back from here (DialogsActivity.scrollToFolder).
+                title = org.telegram.messenger.AlkuGramLang.alkuL("Показать «Все чаты»", "Show “All Chats”", "显示「所有聊天」", "إظهار «كل الدردشات»");
+            }
             title = Emoji.replaceEmoji(title, folderItem.getTextView().getPaint().getFontMetricsInt(), false);
             if (!folder.isDefault()) {
                 title = MessageObject.replaceAnimatedEmoji(title, folder.entities, folderItem.getTextView().getPaint().getFontMetricsInt());

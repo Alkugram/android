@@ -4398,7 +4398,23 @@ public class AndroidUtilities {
         }
     }
 
+    /** AlkuGram: set while a plugin file that wasn't a plugin (or "Open File") goes to the system chooser. */
+    private static boolean alkuOpeningPluginFileAsFile;
+
     public static boolean openForView(File f, String fileName, String mimeType, final Activity activity, Theme.ResourcesProvider resourcesProvider, boolean restrict) {
+        // AlkuGram: .js / .plugin documents open the plugin install flow, as the in-chat "Install plugin" option does.
+        if (!alkuOpeningPluginFileAsFile && f != null && f.exists() && AlkuGramPluginScanner.openPluginFile(activity, resourcesProvider, f, fileName, () -> {
+            alkuOpeningPluginFileAsFile = true;
+            try {
+                openForView(f, fileName, mimeType, activity, resourcesProvider, restrict);
+            } catch (Exception e) {
+                FileLog.e(e);
+            } finally {
+                alkuOpeningPluginFileAsFile = false;
+            }
+        })) {
+            return true;
+        }
         if (f != null && f.exists()) {
             String realMimeType = null;
             Intent intent = new Intent(Intent.ACTION_VIEW);

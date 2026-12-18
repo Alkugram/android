@@ -401,6 +401,8 @@ public class MessagesController extends BaseController implements NotificationCe
     private int statusRequest;
     private int statusSettingState;
     private boolean offlineSent;
+    /** AlkuGram: when "offline" was last confirmed by the server, to restate it in ghost mode / minimized. */
+    private long alkuLastOfflineTime;
     private String uploadingAvatar;
     private final LongSparseArray<ArrayList<MessageObject>> welcomeMessages = new LongSparseArray<>();
 
@@ -8710,7 +8712,15 @@ public class MessagesController extends BaseController implements NotificationCe
         if (getUserConfig().isClientActivated()) {
             // AlkuGram: ghost mode never reports "online"; "always online" reports it while the app runs, even in the background.
             final boolean alkuAlwaysOnline = !ignoreSetOnline && AlkuGramConfig.isAlwaysOnlineEffective();
-            if (!AlkuGramConfig.ghostMode && (alkuAlwaysOnline || !ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue)) {
+            // AlkuGram (iOS 311 "Offline When Minimized"): in the background the account is kept offline as in ghost mode.
+            final boolean alkuOffline = AlkuGramConfig.isOfflineNow();
+            // Offline is restated every minute while it must hold and the network runs (a paused network shows nothing,
+            // and waking it every minute would cost battery): a send or a background request may have shown it online.
+            if (alkuOffline && offlineSent && statusRequest == 0 && getConnectionsManager().getPauseTime() == 0 && alkuLastOfflineTime != 0 && Math.abs(currentTime - alkuLastOfflineTime) >= 60000) {
+                offlineSent = false;
+                statusSettingState = 0;
+            }
+            if (!alkuOffline && (alkuAlwaysOnline || !ignoreSetOnline && getConnectionsManager().getPauseTime() == 0 && ApplicationLoader.isScreenOn && !ApplicationLoader.mainInterfacePausedStageQueue)) {
                 if (alkuAlwaysOnline || ApplicationLoader.mainInterfacePausedStageQueueTime != 0 && Math.abs(ApplicationLoader.mainInterfacePausedStageQueueTime - System.currentTimeMillis()) > 1000) {
                     if (statusSettingState != 1 && (lastStatusUpdateTime == 0 || Math.abs(System.currentTimeMillis() - lastStatusUpdateTime) >= 55000 || offlineSent)) {
                         statusSettingState = 1;
@@ -8735,7 +8745,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         });
                     }
                 }
-            } else if (statusSettingState != 2 && !offlineSent && (AlkuGramConfig.ghostMode || Math.abs(System.currentTimeMillis() - getConnectionsManager().getPauseTime()) >= 2000)) {
+            } else if (statusSettingState != 2 && !offlineSent && (alkuOffline || Math.abs(System.currentTimeMillis() - getConnectionsManager().getPauseTime()) >= 2000)) {
                 statusSettingState = 2;
                 if (statusRequest != 0) {
                     getConnectionsManager().cancelRequest(statusRequest, true);
@@ -8745,6 +8755,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 statusRequest = getConnectionsManager().sendRequest(req, (response, error) -> {
                     if (error == null) {
                         offlineSent = true;
+                        alkuLastOfflineTime = System.currentTimeMillis();
                     } else {
                         if (lastStatusUpdateTime != 0) {
                             lastStatusUpdateTime += 5000;
@@ -9581,9 +9592,10 @@ public class MessagesController extends BaseController implements NotificationCe
      * status was. Saying "offline" right after, and once more after the server has processed the send, ends that moment.
      */
     public void alkuGramGhostAfterSend() {
-        if (!AlkuGramConfig.ghostMode) return;
+        if (!AlkuGramConfig.isOfflineNow()) return;
         final Runnable offline = () -> {
-            if (!AlkuGramConfig.ghostMode) return;
+            // Also minimized (iOS 311): a message sent from the background (uploads, scheduled) shows the account online.
+            if (!AlkuGramConfig.isOfflineNow()) return;
             TL_account.updateStatus req = new TL_account.updateStatus();
             req.offline = true;
             getConnectionsManager().sendRequest(req, (response, error) -> {});

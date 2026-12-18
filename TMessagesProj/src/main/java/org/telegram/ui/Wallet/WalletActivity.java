@@ -490,6 +490,10 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
                 o.dismiss();
                 presentFragment(new WalletKeysBackupFragment());
             })
+            .add(R.drawable.msg_customize, org.telegram.messenger.AlkuGramLang.alkuL("Оформление", "Appearance", "外观", "المظهر"), () -> {
+                o.dismiss();
+                presentFragment(new AlkuGramCardAppearanceActivity(currentAccount)); // AlkuGram (iOS card appearance)
+            })
             .addIf(!wallet.tonConnect.sessions.isEmpty(), R.drawable.wallet_apps, LocaleController.getString(R.string.WalletConnectedApps), () -> {
                 o.dismiss();
                 presentFragment(new WalletTonConnectSessionsFragment());
@@ -739,6 +743,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             }
         };
         card.setDiamondOnCard(true);
+        card.setAlkuCoinsAllowed(true); // AlkuGram: GRAM coins roll on the own card
         card.setCardOnClickListener(v -> openWalletQRAlert(getContext(), currentAccount, getResourceProvider()));
         listView.addEdgeEffectListener(cardOverscrollListener);
         cardShadowView = new View(context) {
@@ -2132,8 +2137,13 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         // Keep OKLCH lightness contrast with the screen background: lighter than a dark one, darker than a light one.
         final float background = WalletGiftPalette.lightness(getThemedColor(Theme.key_windowBackgroundGray));
         final boolean darkBackground = background < .6f;
+        int tone = WalletGiftPalette.cardTone(getThemedColor(Theme.key_featuredStickers_addButton), style);
+        final AlkuGramCardPalette alkuPalette = card == null ? AlkuGramCardPalette.TELEGRAM : card.alkuPalette(Theme.isCurrentThemeDark());
+        if (alkuPalette.applies && !(style != null && style.length >= 18 && style[14] >= 0)) {
+            tone = alkuPalette.accent; // AlkuGram: the card skin's accent
+        }
         final int color = WalletGiftPalette.clampLightness(
-                WalletGiftPalette.cardTone(getThemedColor(Theme.key_featuredStickers_addButton), style),
+                tone,
                 darkBackground ? background + .25f : 0f, darkBackground ? 1f : background - .2f);
         if (color == buttonColor) return;
         buttonColor = color;
@@ -2148,25 +2158,25 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
     private void updateBalanceTransitionColors(float progress) {
         final int actionBarTextColor = getThemedColor(Theme.key_windowBackgroundWhiteBlackText);
         balanceView.setTextColor(AndroidUtilities.lerpColor(
-                Color.WHITE,
+                card.alkuMainInk(),
                 actionBarTextColor,
                 progress
         ));
         usdBalanceView.setTextColor(AndroidUtilities.lerpColor(
-                card.stickerColor(0xFF87EFFF),
+                card.alkuSecondaryInk(card.stickerColor(0xFF87EFFF)),
                 ColorUtils.setAlphaComponent(actionBarTextColor, Math.round(255 * 0.56f)),
                 progress
         ));
         if (balanceGramIconSpan != null) {
             balanceGramIconSpan.setOverrideColor(AndroidUtilities.lerpColor(
-                    Color.WHITE,
+                    card.alkuMainInk(),
                     getThemedColor(Theme.key_featuredStickers_addButton),
                     progress
             ));
         }
         if (balanceGramLabelSpan != null) {
             balanceGramLabelSpan.setColor(ColorUtils.setAlphaComponent(
-                    card.stickerColor(0xFF6DDCFF),
+                    card.alkuSecondaryInk(card.stickerColor(0xFF6DDCFF)),
                     Math.round(255 * (1.0f - progress))
             ));
         }
@@ -3862,6 +3872,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         }
         sb.setSpan(balanceGramLabelSpan, from, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         balanceView.setText(sb);
+        card.setAlkuCoinsBalance(nanotons); // AlkuGram
 
         final CharSequence currencyText = GramWallet.getInstance(currentAccount).formatCurrency(nanotons);
         if (TextUtils.isEmpty(currencyText)) {
@@ -4147,13 +4158,43 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         }
     }
 
+    private String alkuNftHistoryKey;
+
+    /**
+     * AlkuGram (iOS AlkuGramWalletNftHistory): every NFT transfer is in the history, not only the collectibles
+     * Telegram knows. tonapi.io's list is read again whenever the newest transaction changes.
+     */
+    private java.util.List<TL_wallet.walletTransaction> alkuHistoryWithNftTransfers() {
+        final String address = GramWallet.getInstance(currentAccount).getAddress();
+        final ArrayList<TL_wallet.walletTransaction> all = transactionsList.allTransactions;
+        if (TextUtils.isEmpty(address)) return all;
+        String newest = "";
+        for (int i = 0; i < all.size(); i++) {
+            if (!all.get(i).pending) {
+                newest = all.get(i).id + "";
+                break;
+            }
+        }
+        final String key = address + "|" + newest;
+        if (!key.equals(alkuNftHistoryKey)) {
+            alkuNftHistoryKey = key;
+            AlkuGramWalletNft.loadHistory(address, transfers -> {
+                if (!isFinished && TextUtils.equals(address, GramWallet.getInstance(currentAccount).getAddress()) && listView != null) {
+                    updateHistory(true);
+                }
+            });
+        }
+        return AlkuGramWalletNft.merge(all, AlkuGramWalletNft.cachedHistory(address), address, !transactionsList.isEndReached());
+    }
+
     private void fillTransactions(ArrayList<UItem> items, UniversalAdapter adapter) {
         // Keep one background while transaction rows animate in and out.
         adapter.whiteSectionStart();
         final boolean hasTransactions = transactionsList != null && !transactionsList.allTransactions.isEmpty();
         if (hasTransactions) {
-            for (int i = 0; i < transactionsList.allTransactions.size(); i++) {
-                items.add(TransactionCell.Factory.of(transactionsList.allTransactions.get(i), transactionsList.addressFormatter));
+            final java.util.List<TL_wallet.walletTransaction> rows = alkuHistoryWithNftTransfers();
+            for (int i = 0; i < rows.size(); i++) {
+                items.add(TransactionCell.Factory.of(rows.get(i), transactionsList.addressFormatter));
             }
         }
         if (transactionsList != null && (transactionsList.isLoading() || !transactionsList.hasEndReached())) {
@@ -4189,6 +4230,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
     @Override
     public boolean onFragmentCreate() {
         WalletCard2DMaterial.prewarm(org.telegram.messenger.ApplicationLoader.applicationContext);
+        AlkuGramCardSkinStore.getInstance().addListener(alkuSkinListener);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.walletUpdate);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.starBalanceUpdated);
         getNotificationCenter().addWeakObserver(this, NotificationCenter.walletTransactionsUpdate);
@@ -4267,8 +4309,17 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         }
     }
 
+    // AlkuGram: a new card skin recolors the card's text and the buttons.
+    private final AlkuGramCardSkinStore.Listener alkuSkinListener = skin -> {
+        if (card == null || balanceView == null) return;
+        updateBalanceTransitionColors(balanceTransitionProgress);
+        buttonColor = 0;
+        updateButtonColors(card.getStickerStyle());
+    };
+
     @Override
     public void onFragmentDestroy() {
+        AlkuGramCardSkinStore.getInstance().removeListener(alkuSkinListener);
         destroyScanOverlay();
         AndroidUtilities.cancelRunOnUIThread(hideCardFloat);
         if (cardFloatAnimator != null) cardFloatAnimator.cancel();
@@ -4309,8 +4360,30 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             return;
         }
         if (item.object instanceof TL_wallet.walletTransaction) {
-            openTransactionSheet(getContext(), currentAccount, (TL_wallet.walletTransaction) item.object, null, null, getResourceProvider());
+            final TL_wallet.walletTransaction transaction = (TL_wallet.walletTransaction) item.object;
+            if (AlkuGramWalletNft.isTonapiTransaction(transaction)) {
+                alkuOpenNftTransfer(transaction);
+                return;
+            }
+            openTransactionSheet(getContext(), currentAccount, transaction, null, null, getResourceProvider());
         }
+    }
+
+    /**
+     * AlkuGram: a transfer only tonapi.io knows has no Telegram transaction behind it. An NFT still in the wallet's
+     * collectibles opens its own sheet; any other opens the transaction in the explorer (iOS openTransaction).
+     */
+    private void alkuOpenNftTransfer(TL_wallet.walletTransaction transaction) {
+        final String nftAddress = transaction.nft == null ? null : AlkuGramWalletNft.raw(transaction.nft.address);
+        if (nftAddress != null && nftsList != null) {
+            for (TL_wallet.nftItem nft : nftsList.collectibles) {
+                if (nftAddress.equals(AlkuGramWalletNft.raw(nft.address))) {
+                    openWalletCollectible(nft);
+                    return;
+                }
+            }
+        }
+        openTransactionInExplorer(getContext(), currentAccount, AlkuGramWalletNft.tonapiTransactionHash(transaction));
     }
 
     void openWalletCollectible(TL_wallet.nftItem nft) {

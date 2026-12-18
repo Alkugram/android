@@ -323,4 +323,73 @@ public final class AlkuGramPluginScanner {
             }
         }
     }
+
+    /**
+     * AlkuGram: a .js or .plugin document opened from a chat (or files) goes to the plugin install flow instead of
+     * the system "Open with" chooser. The file is read off the main thread; a file that turns out not to be a plugin
+     * opens as before through {@code fallback}. Returns false when the name isn't a plugin file name.
+     */
+    public static boolean openPluginFile(android.app.Activity activity, Theme.ResourcesProvider rp, java.io.File file, String fileName, Runnable fallback) {
+        final String name = fileName != null ? fileName : (file != null ? file.getName() : null);
+        if (activity == null || file == null || name == null || file.length() > 2 * 1024 * 1024) {
+            return false;
+        }
+        final String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (!lower.endsWith(".js") && !lower.endsWith(".plugin")) {
+            return false;
+        }
+        Utilities.globalQueue.postRunnable(() -> {
+            String source = null;
+            try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {
+                final java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                final byte[] buffer = new byte[8192];
+                int read;
+                while ((read = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, read);
+                }
+                source = out.toString("UTF-8");
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+            final String text = source;
+            final AlkuGramPlugins.Info info = text == null ? null : AlkuGramPlugins.parseInfo(text);
+            AndroidUtilities.runOnUIThread(() -> {
+                if (info == null) {
+                    if (fallback != null) {
+                        fallback.run();
+                    }
+                    return;
+                }
+                // Ask first: a tap on a file must not install anything by itself.
+                final StringBuilder message = new StringBuilder();
+                if (!TextUtils.isEmpty(info.description)) {
+                    message.append(info.description).append("\n\n");
+                }
+                message.append(alkuL("Версия ", "Version ", "版本 ", "الإصدار ")).append(info.version);
+                if (!TextUtils.isEmpty(info.author)) {
+                    message.append(" · ").append(info.author);
+                }
+                final AlertDialog.Builder builder = new AlertDialog.Builder(activity, rp);
+                builder.setTitle(alkuL("Плагин «", "Plugin “", "插件「", "الإضافة «") + info.name + alkuL("»", "”", "」", "»"));
+                builder.setMessage(message.toString());
+                builder.setPositiveButton(alkuL("Установить", "Install", "安装", "تثبيت"), (d, w) -> installChecked(activity, rp, text, (installed, notPlugin) -> {
+                    if (installed != null) {
+                        try {
+                            org.telegram.ui.Components.BulletinFactory.global().createSimpleBulletin(R.raw.info, alkuL("Установлен «", "Installed “", "已安装「", "تم تثبيت «") + installed.name + alkuL("»", "”", "」", "»")).show();
+                        } catch (Exception e) {
+                            FileLog.e(e);
+                        }
+                    }
+                }));
+                builder.setNeutralButton(alkuL("Открыть файл", "Open File", "打开文件", "فتح الملف"), (d, w) -> {
+                    if (fallback != null) {
+                        fallback.run();
+                    }
+                });
+                builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+                builder.show();
+            });
+        });
+        return true;
+    }
 }

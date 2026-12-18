@@ -31,6 +31,7 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.LaunchActivity;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Locale;
 
 public class AlkuGramBackground {
@@ -157,6 +158,69 @@ public class AlkuGramBackground {
 
     // endregion
 
+    // region Plugin requests
+
+    /** A plugin's AlkuGram.keepAlive / alkugram_ui.keep_alive request (iOS AlkuGramBackgroundKeepAlive.PluginRequest). */
+    private static final class PluginRequest {
+        final boolean always;
+        final int limitMinutes;
+
+        PluginRequest(boolean always, int limitMinutes) {
+            this.always = always;
+            this.limitMinutes = limitMinutes;
+        }
+    }
+
+    private static final HashMap<String, PluginRequest> pluginRequests = new HashMap<>();
+
+    /**
+     * Keeps the app running in the background while a plugin asks (null withdraws the owner's request; unloading a
+     * plugin withdraws it too). always=false only lets the usual tasks keep the app alive even with "keep alive" off;
+     * always=true keeps it alive for as long as it is backgrounded. limitMinutes: stop after that long in the
+     * background, 0 = no limit (any request without a limit wins). Any thread.
+     */
+    public static void setPluginRequest(String owner, Boolean always, int limitMinutes) {
+        if (TextUtils.isEmpty(owner)) {
+            return;
+        }
+        AndroidUtilities.runOnUIThread(() -> {
+            if (always != null) {
+                pluginRequests.put(owner, new PluginRequest(always, Math.max(0, limitMinutes)));
+            } else if (pluginRequests.remove(owner) == null) {
+                return;
+            }
+            FileLog.d("AlkuGram background keep-alive plugin requests: " + pluginRequests.keySet());
+            update();
+        });
+    }
+
+    /** Whether a plugin request is in force: there is one, and its time limit in the background has not passed. */
+    private static boolean pluginActive() {
+        if (pluginRequests.isEmpty()) {
+            return false;
+        }
+        int limit = 0;
+        for (PluginRequest request : pluginRequests.values()) {
+            if (request.limitMinutes <= 0) {
+                return true;
+            }
+            limit = Math.max(limit, request.limitMinutes);
+        }
+        return !(ApplicationLoader.mainInterfacePaused && backgroundSince > 0
+            && SystemClock.elapsedRealtime() - backgroundSince >= limit * 60_000L);
+    }
+
+    private static boolean pluginAlways() {
+        for (PluginRequest request : pluginRequests.values()) {
+            if (request.always) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // endregion
+
     // region State
 
     private static int uploadsCount() {
@@ -195,6 +259,12 @@ public class AlkuGramBackground {
         if (!AlkuGramConfig.backgroundActivityEnabled) {
             return false;
         }
+        // A plugin that needs to keep working (iOS: plugin.always) holds the service up on its own; started while
+        // the app is still in front, as Android 12+ refuses it from the background.
+        final boolean pluginOn = pluginActive();
+        if (pluginOn && pluginAlways()) {
+            return true;
+        }
         if (isWaitLimitReached()) {
             return uploadsCount() > 0 || AlkuGramFakeActivity.count() > 0 || AlkuGramBulkTask.runningCount() > 0;
         }
@@ -206,7 +276,7 @@ public class AlkuGramBackground {
             return true;
         }
         boolean tasks = hasTasks();
-        if (AlkuGramConfig.keepAliveInBackground && tasks) {
+        if ((AlkuGramConfig.keepAliveInBackground || pluginOn) && tasks) {
             return true;
         }
         return AlkuGramConfig.liveActivityEnabled && (tasks || AlkuGramConfig.liveActivityDownloads && downloadsCount() > 0);
@@ -370,6 +440,9 @@ public class AlkuGramBackground {
                     lines.add(org.telegram.messenger.AlkuGramLang.alkuL("Загрузка: ", "Downloading: ", "下载：", "التنزيل: ") + downloads + org.telegram.messenger.AlkuGramLang.alkuL(" файл(ов)", " file(s)", " 个文件", " ملف"));
                 }
             }
+        }
+        if (lines.isEmpty() && !pluginRequests.isEmpty()) {
+            lines.add(org.telegram.messenger.AlkuGramLang.alkuL("Плагины работают в фоне", "Plugins are running in the background", "插件正在后台运行", "الإضافات تعمل في الخلفية"));
         }
         if (lines.isEmpty()) {
             lines.add(org.telegram.messenger.AlkuGramLang.alkuL("Работает в фоне", "Running in background", "正在后台运行", "يعمل في الخلفية"));

@@ -441,6 +441,8 @@ public class MentionsContainerView extends FrameLayout implements NotificationCe
         if (show) {
             onOpen();
         } else {
+            // AlkuGram: an inline result's audio playing in the list stops with the panel (as on iOS).
+            ContextLinkCell.alkuStopInlinePreview();
             onClose();
         }
     }

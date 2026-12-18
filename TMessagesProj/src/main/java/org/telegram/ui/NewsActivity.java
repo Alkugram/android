@@ -281,6 +281,13 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
                 for (int page = 0; page < SEARCH; page++) {
                     if (feeds[page] != null && feeds[page].list != null) update(feeds[page]);
                 }
+            } else if (AlkuGramConfig.KEY_HIDE_NEWS_ADS.equals(key)) {
+                // "No Ads in News": placed ads leave at once; turned off, ads are asked for again.
+                for (int page = 0; page < 2; page++) {
+                    if (feeds[page] == null || feeds[page].list == null) continue;
+                    update(feeds[page]);
+                    if (!AlkuGramConfig.hideNewsAds) requestAds(page);
+                }
             }
             return;
         }

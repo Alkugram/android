@@ -121,6 +121,19 @@ public class ContextLinkCell extends FrameLayout implements DownloadController.F
 
     private int TAG;
     private int buttonState;
+    // AlkuGram: one tap on an audio result downloads it and then plays it in place (as on iOS / macOS).
+    private boolean alkuPlayAfterDownload;
+    // AlkuGram: the inline result audio that is playing now, so closing the panel or sending stops it.
+    private static MessageObject alkuPreviewMessage;
+
+    /** AlkuGram: stops an inline result's audio started from the results list (panel closed / result sent). */
+    public static void alkuStopInlinePreview() {
+        MessageObject preview = alkuPreviewMessage;
+        alkuPreviewMessage = null;
+        if (preview != null && MediaController.getInstance().isPlayingMessage(preview)) {
+            MediaController.getInstance().cleanupPlayer(true, true);
+        }
+    }
     private RadialProgress2 radialProgress;
 
     private boolean scaled;
@@ -468,6 +481,9 @@ public class ContextLinkCell extends FrameLayout implements DownloadController.F
                 documentAttachType = DOCUMENT_ATTACH_TYPE_MUSIC;
             } else if (MessageObject.isVoiceDocument(documentAttach)) {
                 documentAttachType = DOCUMENT_ATTACH_TYPE_AUDIO;
+            } else if (documentAttach.mime_type != null && documentAttach.mime_type.startsWith("audio/") && !MessageObject.isRoundVideoDocument(documentAttach)) {
+                // AlkuGram: plain audio files (e.g. @sounds) play too, as on iOS.
+                documentAttachType = DOCUMENT_ATTACH_TYPE_MUSIC;
             }
         } else if (inlineResult != null) {
             if (inlineResult.photo != null) {
@@ -476,6 +492,9 @@ public class ContextLinkCell extends FrameLayout implements DownloadController.F
                 documentAttachType = DOCUMENT_ATTACH_TYPE_MUSIC;
             } else if (inlineResult.type.equals("voice")) {
                 documentAttachType = DOCUMENT_ATTACH_TYPE_AUDIO;
+            } else if (inlineResult.content != null && inlineResult.content.mime_type != null && inlineResult.content.mime_type.startsWith("audio/") && !TextUtils.isEmpty(inlineResult.content.url)) {
+                // AlkuGram: a web file of an audio type plays in the list.
+                documentAttachType = DOCUMENT_ATTACH_TYPE_MUSIC;
             }
         }
         if (documentAttachType == DOCUMENT_ATTACH_TYPE_AUDIO || documentAttachType == DOCUMENT_ATTACH_TYPE_MUSIC) {
@@ -534,6 +553,7 @@ public class ContextLinkCell extends FrameLayout implements DownloadController.F
         needDivider = divider;
         needShadow = shadow;
         inlineBot = bot;
+        alkuPlayAfterDownload = false;
         parentObject = inlineResult = contextResult;
         if (inlineResult != null) {
             documentAttach = inlineResult.document;
@@ -733,6 +753,7 @@ public class ContextLinkCell extends FrameLayout implements DownloadController.F
         if (documentAttachType == DOCUMENT_ATTACH_TYPE_AUDIO || documentAttachType == DOCUMENT_ATTACH_TYPE_MUSIC) {
             if (buttonState == 0) {
                 if (MediaController.getInstance().playMessage(currentMessageObject)) {
+                    alkuPreviewMessage = currentMessageObject;
                     buttonState = 1;
                     radialProgress.setIcon(getIconForCurrentState(), false, true);
                     invalidate();
@@ -751,6 +772,7 @@ public class ContextLinkCell extends FrameLayout implements DownloadController.F
                 } else if (inlineResult.content instanceof TLRPC.TL_webDocument) {
                     FileLoader.getInstance(currentAccount).loadFile(WebFile.createWithWebDocument(inlineResult.content), FileLoader.PRIORITY_HIGH, 1);
                 }
+                alkuPlayAfterDownload = true;
                 buttonState = 4;
                 radialProgress.setIcon(getIconForCurrentState(), false, true);
                 invalidate();
@@ -760,6 +782,7 @@ public class ContextLinkCell extends FrameLayout implements DownloadController.F
                 } else if (inlineResult.content instanceof TLRPC.TL_webDocument) {
                     FileLoader.getInstance(currentAccount).cancelLoadFile(WebFile.createWithWebDocument(inlineResult.content));
                 }
+                alkuPlayAfterDownload = false;
                 buttonState = 2;
                 radialProgress.setIcon(getIconForCurrentState(), false, true);
                 invalidate();
@@ -1037,6 +1060,11 @@ public class ContextLinkCell extends FrameLayout implements DownloadController.F
         fileExist = true;
         radialProgress.setProgress(1, true);
         updateButtonState(false, true);
+        // AlkuGram: the tap that started the download also starts playback once it is there.
+        if (alkuPlayAfterDownload && buttonState == 0 && isAttachedToWindow()) {
+            alkuPlayAfterDownload = false;
+            didPressedButton();
+        }
     }
 
     @Override

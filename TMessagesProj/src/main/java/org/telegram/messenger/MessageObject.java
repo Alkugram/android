@@ -11869,6 +11869,11 @@ public class MessageObject {
         if (document == null) {
             return null;
         }
+        // AlkuGram: a plugin's music-service track brings its own cover.
+        final String alkuArtwork = AlkuGramPluginMusic.artworkUrl(document);
+        if (alkuArtwork != null) {
+            return alkuArtwork;
+        }
 
         if ("audio/ogg".equals(document.mime_type)) {
             return null;

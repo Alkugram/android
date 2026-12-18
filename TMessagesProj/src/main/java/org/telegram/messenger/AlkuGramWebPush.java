@@ -58,6 +58,9 @@ public class AlkuGramWebPush {
     private static final String KEY_AUTH = "authSecret";
     private static final String KEY_ID = "id";
     private static final String KEY_REGISTERED = "registered";
+    private static final String KEY_RELAY_URL = "relayUrl";
+    private static final String KEY_ENABLED = "relayEnabled";
+    private static final String KEY_RESULT = "result";
     private static final String TELEGRAM_PROJECT = "tmessages2";
 
     private static final Object lock = new Object();
@@ -86,8 +89,149 @@ public class AlkuGramWebPush {
 
     /** Default of the keep-alive service and background connection: on while pushes can't arrive. */
     public static boolean keepAliveByDefault() {
-        return !isAvailable();
+        return !isAvailable() || !isEnabled();
     }
+
+    // region Relay settings (iOS AlkuGramPushRelayController)
+
+    /**
+     * Whether accounts subscribe through the relay. On by default: unlike iOS there's no direct path on Android
+     * (Telegram can't push to AlkuGram's Firebase project), so off means the keep-alive connection only.
+     */
+    public static boolean isEnabled() {
+        return prefs().getBoolean(KEY_ENABLED, true);
+    }
+
+    public static void setEnabled(boolean enabled) {
+        prefs().edit().putBoolean(KEY_ENABLED, enabled).apply();
+    }
+
+    /** The relay's base address; the default one unless set on the push relay screen. */
+    public static String relayUrl() {
+        String url = prefs().getString(KEY_RELAY_URL, null);
+        return TextUtils.isEmpty(url) ? DEFAULT_RELAY_URL : url;
+    }
+
+    public static void setRelayUrl(String url) {
+        String value = url == null ? "" : url.trim();
+        while (value.endsWith("/")) {
+            value = value.substring(0, value.length() - 1);
+        }
+        if (TextUtils.isEmpty(value) || DEFAULT_RELAY_URL.equals(value)) {
+            prefs().edit().remove(KEY_RELAY_URL).apply();
+        } else {
+            prefs().edit().putString(KEY_RELAY_URL, value).apply();
+        }
+    }
+
+    /** Per-account outcome of the last registration this run: "" when it worked, the error text otherwise. */
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, String> results = new java.util.concurrent.ConcurrentHashMap<>();
+    private static volatile long resultsTime;
+
+    /** The registration result of an account this run, or null while none came yet. */
+    public static String registrationResult(int account) {
+        return results.get(account);
+    }
+
+    public static long registrationResultsTime() {
+        return resultsTime;
+    }
+
+    public static void clearRegistrationResults() {
+        results.clear();
+        resultsTime = 0;
+    }
+
+    /** Whether Telegram holds a relay subscription of this account (the last registration that succeeded). */
+    public static boolean hasSubscription(int account) {
+        return prefs().getString(KEY_REGISTERED + account, null) != null;
+    }
+
+    /** The last result kept across launches, for "Report a Problem": time and ok / error, nothing secret. */
+    public static String lastResult(int account) {
+        return prefs().getString(KEY_RESULT + account, null);
+    }
+
+    private static void noteResult(int account, String error) {
+        results.put(account, error == null ? "" : error);
+        resultsTime = System.currentTimeMillis();
+        prefs().edit().putString(KEY_RESULT + account, new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(new java.util.Date()) + " " + (error == null ? "ok" : "error " + error)).apply();
+    }
+
+    /** "Through the relay": turns it on and registers every account again with the current token. */
+    public static void connect() {
+        setEnabled(true);
+        clearRegistrationResults();
+        reregister();
+    }
+
+    private static void reregister() {
+        if (!TextUtils.isEmpty(SharedConfig.pushString)) {
+            // Resets registeredForPush of every account, so registerForPush runs even for an unchanged token.
+            PushListenerController.sendRegistrationToServer(SharedConfig.pushType, SharedConfig.pushString);
+        }
+    }
+
+    /**
+     * "Without the relay": removes the relay subscription of every account from Telegram, then turns the relay off,
+     * so the background connection becomes the default. Also works when it's already off: it clears a subscription
+     * an earlier attempt left behind. {@code done} runs on the main thread.
+     */
+    public static void disconnect(Runnable done) {
+        final int[] pending = {1};
+        final boolean[] finished = {false};
+        final Runnable finish = () -> {
+            if (finished[0]) {
+                return;
+            }
+            finished[0] = true;
+            setEnabled(false);
+            clearRegistrationResults();
+            reregister();
+            ApplicationLoader.startPushService();
+            if (done != null) {
+                done.run();
+            }
+        };
+        final Runnable countDown = () -> {
+            if (--pending[0] == 0) {
+                finish.run();
+            }
+        };
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            final int account = a;
+            final String token = prefs().getString(KEY_REGISTERED + a, null);
+            if (token == null || !UserConfig.getInstance(a).isClientActivated()) {
+                continue;
+            }
+            pending[0]++;
+            unregister(account, token, () -> AndroidUtilities.runOnUIThread(countDown));
+        }
+        AndroidUtilities.runOnUIThread(finish, 20_000);
+        countDown.run();
+    }
+
+    private static void unregister(int account, String token, Runnable onDone) {
+        TL_account.unregisterDevice req = new TL_account.unregisterDevice();
+        req.token_type = TOKEN_TYPE_WEB_PUSH;
+        req.token = token;
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            UserConfig userConfig = UserConfig.getInstance(a);
+            if (a != account && userConfig.isClientActivated()) {
+                req.other_uids.add(userConfig.getClientUserId());
+            }
+        }
+        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {
+            if (error == null && token.equals(prefs().getString(KEY_REGISTERED + account, null))) {
+                prefs().edit().remove(KEY_REGISTERED + account).apply();
+            }
+            if (onDone != null) {
+                onDone.run();
+            }
+        });
+    }
+
+    // endregion
 
     /**
      * Asks once to leave AlkuGram out of battery optimization, so Doze doesn't cut the background connection and
@@ -248,7 +392,7 @@ public class AlkuGramWebPush {
         if (privateKey == null || TextUtils.isEmpty(fcmToken) || !fcmToken.matches("[A-Za-z0-9_:\\-]+")) {
             return null;
         }
-        String endpoint = DEFAULT_RELAY_URL + "/push/f/" + fcmToken + "/" + accountId(account);
+        String endpoint = relayUrl() + "/push/f/" + fcmToken + "/" + accountId(account);
         return "{\"endpoint\":\"" + endpoint + "\",\"keys\":{\"p256dh\":\"" + base64Url(publicKey) + "\",\"auth\":\"" + base64Url(authSecret) + "\"}}";
     }
 
@@ -257,7 +401,7 @@ public class AlkuGramWebPush {
      * to Web Push on the relay. Returns false when Web Push isn't available and the caller should go on as usual.
      */
     public static boolean register(int account, String fcmToken, Runnable onDone) {
-        if (!isAvailable()) {
+        if (!isAvailable() || !isEnabled()) {
             return false;
         }
         String token = subscriptionToken(account, fcmToken);
@@ -283,9 +427,18 @@ public class AlkuGramWebPush {
                 SharedConfig.pushString = fcmToken;
                 SharedConfig.pushType = PushListenerController.PUSH_TYPE_FIREBASE;
                 userConfig.saveConfig(false);
+                // A subscription to another relay address (or with an older token) would keep pushing as well.
+                String previous = prefs().getString(KEY_REGISTERED + account, null);
                 prefs().edit().putString(KEY_REGISTERED + account, token).apply();
-            } else if (error != null) {
-                FileLog.e("AlkuGram web push registration failed: " + error.text);
+                if (previous != null && !previous.equals(token)) {
+                    unregister(account, previous, null);
+                }
+                noteResult(account, null);
+            } else {
+                if (error != null) {
+                    FileLog.e("AlkuGram web push registration failed: " + error.text);
+                }
+                noteResult(account, error != null ? error.text : "no response");
             }
             if (onDone != null) {
                 AndroidUtilities.runOnUIThread(onDone);

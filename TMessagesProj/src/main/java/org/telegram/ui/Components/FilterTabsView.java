@@ -90,6 +90,20 @@ public class FilterTabsView extends FrameLayout {
         return positionToStableId.get(selectedType, -1);
     }
 
+    /** AlkuGram: the stable id of the tab with this id; ids and positions differ while "All Chats" is hidden. */
+    public int getStableIdForTabId(int id) {
+        final int position = idToPosition.get(id, -1);
+        return position < 0 ? -1 : positionToStableId.get(position, -1);
+    }
+
+    /** AlkuGram: selects the tab with this id as a tap would (the page follows). */
+    public void selectTabById(int id) {
+        final int position = idToPosition.get(id, -1);
+        if (position >= 0 && position < tabs.size()) {
+            scrollToTab(tabs.get(position), position);
+        }
+    }
+
     public boolean selectTabWithStableId(int stableId) {
         for (int i = 0; i < tabs.size(); i++) {
             if (positionToStableId.get(i, -1) == stableId) {

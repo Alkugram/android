@@ -46,6 +46,8 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
 
     void setStickerStyle(float[] style) {
         gradientSurface.style = style;
+        // AlkuGram: a gift backdrop lies over the skin (as on iOS); the skin fades with the backdrop's reveal.
+        alkuSkinView.setAlpha(alkuSkinVisibility(style));
         projectedCard.invalidate();
         gradientSurface.invalidate();
         cardSurface.invalidate();
@@ -65,6 +67,10 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
     private final FaceLayout faceContent;
     private final GradientSurface gradientSurface;
     private final CardSurface cardSurface;
+    // AlkuGram: the card skin over Telegram's face and the GRAM coins above it (iOS AlkuGramCardSkinView, AlkuGramGramCoinsView).
+    private final AlkuGramCardSkinView alkuSkinView;
+    private final AlkuGramGramCoinsView alkuCoinsView;
+    private int alkuLeanSignX, alkuLeanSignY;
     private final FrameLayout frontFace;
     private final WalletCardProjection faceProjection =
             new WalletCardProjection();
@@ -125,6 +131,8 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
                     appliedSensorRotationX * gyroscopeTiltScale + dragRotationX + additionalTilt,
                     appliedSensorRotationY * gyroscopeTiltScale + dragRotationY
             );
+            alkuSkinView.advance();
+            updateAlkuCoinsLean();
             postOnAnimation(this);
         }
     };
@@ -176,8 +184,22 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
                 Gravity.CENTER
         ));
 
+        alkuSkinView = new AlkuGramCardSkinView(context);
+        faceContent.addView(alkuSkinView, LayoutHelper.createFrame(
+                LayoutHelper.MATCH_PARENT,
+                LayoutHelper.MATCH_PARENT,
+                Gravity.CENTER
+        ));
+
         cardSurface = new CardSurface(context, cardIconResId, qrButtonRightPadding);
         faceContent.addView(cardSurface, LayoutHelper.createFrame(
+                LayoutHelper.MATCH_PARENT,
+                LayoutHelper.MATCH_PARENT,
+                Gravity.CENTER
+        ));
+
+        alkuCoinsView = new AlkuGramGramCoinsView(context);
+        faceContent.addView(alkuCoinsView, LayoutHelper.createFrame(
                 LayoutHelper.MATCH_PARENT,
                 LayoutHelper.MATCH_PARENT,
                 Gravity.CENTER
@@ -268,6 +290,40 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
 
     public FrameLayout getFrontFace() {
         return frontFace;
+    }
+
+    /** AlkuGram: shows a card skin over the face (standard hides it); {@code nftArt} is a MyTonWallet card's painted face or null. */
+    void setAlkuSkin(AlkuGramCardSkin skin, android.graphics.Bitmap nftArt) {
+        alkuSkinView.setSkin(skin, nftArt);
+        alkuSkinView.setCardRotation(currentRotationX, currentRotationY);
+    }
+
+    AlkuGramGramCoinsView getAlkuCoinsView() {
+        return alkuCoinsView;
+    }
+
+    /** 0 while a gift backdrop covers the card, 1 without one; in between while the backdrop is revealed or removed. */
+    private static float alkuSkinVisibility(float[] style) {
+        if (style == null || style.length < 18) return 1f;
+        final boolean shown = style[14] >= 0, old = style[10] >= 0;
+        final float p = Math.max(0f, Math.min(1f, style[8]));
+        if (shown) return old ? 0f : 1f - p;
+        return old ? p : 1f;
+    }
+
+    /** The coins roll towards the side the card is pushed away to by a drag (iOS 39c73ba057). */
+    private void updateAlkuCoinsLean() {
+        if (alkuCoinsView.getVisibility() != VISIBLE) return;
+        if (alkuLeanSignX == 0) {
+            // Which rotation sign pushes the right / bottom edge away, from the projection itself.
+            final WalletCardProjection projection = new WalletCardProjection();
+            final float[] c = new float[8];
+            projection.project(1000, 600, 0, 5, false, c);
+            alkuLeanSignY = Math.hypot(c[2] - c[4], c[3] - c[5]) < Math.hypot(c[0] - c[6], c[1] - c[7]) ? 1 : -1;
+            projection.project(1000, 600, 5, 0, false, c);
+            alkuLeanSignX = Math.hypot(c[4] - c[6], c[5] - c[7]) < Math.hypot(c[0] - c[2], c[1] - c[3]) ? 1 : -1;
+        }
+        alkuCoinsView.setCardLean(alkuLeanSignY * dragRotationY / MAX_DRAG_Y_ROTATION, alkuLeanSignX * dragRotationX / MAX_DRAG_X_ROTATION);
     }
 
     public void setAdditionalTilt(float tilt) {
@@ -367,6 +423,7 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
                 && getWindowVisibility() == VISIBLE && hasWindowFocus();
         if (trackingMotion == active) return;
         trackingMotion = active;
+        alkuSkinView.setRunning(active);
         removeCallbacks(transformUpdater);
         if (active) {
             // Keep the established neutral pose across focus/visibility changes,
@@ -548,6 +605,7 @@ public class WalletCard2DView extends FrameLayout implements SensorEventListener
             projectedCard.setProjectedCorners(projectedCorners);
         }
         if (material != null) material.setRotation(rotationX, rotationY);
+        if (alkuSkinView.isShowingSkin()) alkuSkinView.setCardRotation(rotationX, rotationY);
         gradientSurface.setTilt(rotationX, rotationY);
         cardSurface.setTilt(rotationX, rotationY);
     }

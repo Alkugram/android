@@ -182,6 +182,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     // AlkuGram (iOS full-screen player): in portrait the player is only the full-screen one.
     private AlkuGramFullScreenPlayer alkuFullScreen;
     private boolean alkuFullScreenShown;
+    /** AlkuGram (iOS 324): closes the player and opens the chat at the playing track's message. */
+    private ImageView alkuGoToMessageButton;
     private ActionBarMenuItem addItem;
     private ActionBarMenuItem searchItem;
     private boolean blurredAnimationInProgress;
@@ -544,6 +546,13 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         
         playerLayout = new FrameLayout(context) {
             @Override
+            protected void onDraw(Canvas canvas) {
+                super.onDraw(canvas);
+                // AlkuGram (iOS player plugins): a plugin's backdrop over the panel's own background.
+                alkuDrawStyleBackdrop(this, canvas);
+            }
+
+            @Override
             public void draw(Canvas canvas) {
                 // AlkuGram: in the full-screen player the controls sit on its backdrop without their panel.
                 if (alkuFullScreenShown) {
@@ -593,12 +602,23 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 final Bitmap b = imageReceiver.getBitmap();
                 final int padding = (b != null && imageReceiver.hasImageLoaded() || imageReceiver.hasBitmapImage()) ? AndroidUtilities.dp(64) : 0;
                 setCustomPaddingRight(padding, true);
+                alkuLayoutGoToMessageButton(false);
                 if (blurredView.getTag() != null) {
                     bigAlbumConver.setImageBitmap(b);
                 }
             }
         };
         playerLayout.addView(coverContainer, LayoutHelper.createFrame(44, 44, Gravity.TOP | Gravity.RIGHT, 0, 20, 20, 0));
+
+        alkuGoToMessageButton = new ImageView(context);
+        alkuGoToMessageButton.setScaleType(ImageView.ScaleType.CENTER);
+        alkuGoToMessageButton.setImageResource(R.drawable.msg_message);
+        alkuGoToMessageButton.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_player_button), PorterDuff.Mode.MULTIPLY));
+        alkuGoToMessageButton.setBackground(Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, dp(18)));
+        alkuGoToMessageButton.setContentDescription(org.telegram.messenger.AlkuGramLang.alkuL("Перейти к сообщению", "Go to Message", "转到消息", "الانتقال إلى الرسالة"));
+        alkuGoToMessageButton.setVisibility(View.GONE);
+        alkuGoToMessageButton.setOnClickListener(v -> onSubItemClick(4));
+        playerLayout.addView(alkuGoToMessageButton, LayoutHelper.createFrame(40, 40, Gravity.TOP | Gravity.RIGHT, 0, 22, 20, 0));
 
         titleTextView = new ClippingTextViewSwitcher(context) {
             @Override
@@ -1515,6 +1535,12 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             public void onSleepPressed(View anchor) {
                 alkuShowSleepMenu(anchor);
             }
+
+            @Override
+            public void onServicesPressed() {
+                dismiss();
+                org.telegram.messenger.AlkuGramPluginMusic.getInstance().presentServices();
+            }
         });
         alkuFullScreen.setVisibility(View.GONE);
         final FrameLayout.LayoutParams fullScreenParams = LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT);
@@ -1525,7 +1551,141 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         updateTitle(false);
         updateRepeatButton();
         updateEmptyView();
+
+        playerLayout.setWillNotDraw(false);
+        org.telegram.messenger.AlkuGramPluginMusic.getInstance().addStyleListener(alkuStyleListener);
+        alkuApplyPluginStyle();
     }
+
+    // region AlkuGram: plugin player style (iOS OverlayAudioPlayerControlsNode.alkuGramApplyPluginStyle)
+
+    private final Runnable alkuStyleListener = this::alkuApplyPluginStyle;
+    private org.telegram.messenger.AlkuGramPluginMusic.PlayerStyle alkuStyle;
+    private final org.telegram.ui.AlkuGram.AlkuGramFlowDrawer alkuFlowDrawer = new org.telegram.ui.AlkuGram.AlkuGramFlowDrawer();
+    private final Paint alkuBackdropPaint = new Paint();
+    private float alkuFlowClock;
+    private long alkuFlowFrame;
+
+    private static int alkuAlpha(int color, float alpha) {
+        return ColorUtils.setAlphaComponent(color, (int) (Color.alpha(color) * alpha));
+    }
+
+    /** A filled circle (when {@code fill} isn't transparent) under the usual ripple. */
+    private Drawable alkuCircleBackground(int fill, int radius) {
+        final Drawable selector = Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, radius);
+        if (Color.alpha(fill) == 0) {
+            return selector;
+        }
+        final android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        circle.setColor(fill);
+        return new android.graphics.drawable.LayerDrawable(new Drawable[]{circle, selector});
+    }
+
+    /** Recolours the controls for the plugin style (accent, text colour, button style), or back to the theme. */
+    private void alkuApplyPluginStyle() {
+        if (playButton == null || seekBarView == null) {
+            return;
+        }
+        final org.telegram.messenger.AlkuGramPluginMusic.PlayerStyle style = org.telegram.messenger.AlkuGramPluginMusic.getInstance().getPlayerStyle();
+        final boolean wasStyled = alkuStyle != null;
+        alkuStyle = style;
+        if (style == null && !wasStyled) {
+            playerLayout.invalidate();
+            return;
+        }
+        final int themeIcon = getThemedColor(Theme.key_player_button);
+        final int primary = style != null && style.textColor != null ? style.textColor : themeIcon;
+        final Integer accent = style == null ? null : style.accent;
+        int circle = 0, sideCircle = 0;
+        switch (style == null ? "" : style.buttonStyle) {
+            case "default":
+                circle = accent != null ? alkuAlpha(accent, 0.35f) : 0;
+                sideCircle = circle;
+                break;
+            case "filled":
+                circle = accent != null ? accent : alkuAlpha(primary, 0.35f);
+                sideCircle = alkuAlpha(accent != null ? accent : primary, 0.2f);
+                break;
+            case "outline":
+                circle = alkuAlpha(accent != null ? accent : primary, 0.2f);
+                break;
+            default:
+                break;
+        }
+        playButton.setColorFilter(new PorterDuffColorFilter(primary, PorterDuff.Mode.MULTIPLY));
+        playButton.setBackground(alkuCircleBackground(circle, dp(24)));
+        for (RLottieImageView button : new RLottieImageView[]{prevButton, nextButton}) {
+            if (button == null) {
+                continue;
+            }
+            button.setLayerColor("Triangle 3", primary);
+            button.setLayerColor("Triangle 4", primary);
+            button.setLayerColor("Rectangle 4", primary);
+            button.setBackground(alkuCircleBackground(sideCircle, dp(22)));
+        }
+        final int progress = accent != null ? accent : getThemedColor(Theme.key_player_progress);
+        seekBarView.setOuterColor(progress);
+        if (progressView != null) {
+            progressView.setProgressColor(progress);
+        }
+        final int title = style != null && style.textColor != null ? style.textColor : getThemedColor(Theme.key_player_actionBarTitle);
+        final int secondary = style != null && style.textColor != null ? alkuAlpha(style.textColor, 0.6f) : getThemedColor(Theme.key_player_time);
+        for (ClippingTextViewSwitcher switcher : new ClippingTextViewSwitcher[]{titleTextView, authorTextView}) {
+            if (switcher == null) {
+                continue;
+            }
+            for (TextView textView : switcher.textViews) {
+                if (textView != null) {
+                    textView.setTextColor(switcher == titleTextView ? title : secondary);
+                }
+            }
+        }
+        if (timeTextView != null) {
+            timeTextView.setTextColor(secondary);
+        }
+        if (durationTextView != null) {
+            durationTextView.setTextColor(secondary);
+        }
+        if (optionsButton != null) {
+            optionsButton.setIconColor(primary);
+        }
+        if (alkuGoToMessageButton != null) {
+            alkuGoToMessageButton.setColorFilter(new PorterDuffColorFilter(primary, PorterDuff.Mode.MULTIPLY));
+        }
+        alkuFlowFrame = 0;
+        playerLayout.invalidate();
+    }
+
+    /** The plugin's backdrop on the controls panel (the full-screen player draws its own behind them). */
+    private void alkuDrawStyleBackdrop(View view, Canvas canvas) {
+        final org.telegram.messenger.AlkuGramPluginMusic.PlayerStyle style = alkuStyle;
+        if (style == null || alkuFullScreenShown || view.getWidth() <= 0) {
+            return;
+        }
+        if (style.background == org.telegram.messenger.AlkuGramPluginMusic.PlayerStyle.BACKGROUND_COLOR) {
+            final float alpha = style.backgroundAlpha != null ? style.backgroundAlpha : 0.85f;
+            alkuBackdropPaint.setColor(alkuAlpha(style.backgroundColor | 0xFF000000, alpha * Color.alpha(style.backgroundColor) / 255f));
+            canvas.drawRect(0, 0, view.getWidth(), view.getHeight(), alkuBackdropPaint);
+        } else if (style.background == org.telegram.messenger.AlkuGramPluginMusic.PlayerStyle.BACKGROUND_FLOW) {
+            final long now = System.nanoTime();
+            alkuFlowClock += alkuFlowFrame == 0 ? 0f : Math.min(0.05f, (now - alkuFlowFrame) / 1e9f);
+            alkuFlowFrame = now;
+            int[] colors = style.gradient;
+            if (colors.length == 0 && style.accent != null) {
+                colors = new int[]{style.accent};
+            }
+            final float density = AndroidUtilities.density;
+            canvas.save();
+            canvas.clipRect(0, 0, view.getWidth(), view.getHeight());
+            canvas.scale(density, density);
+            alkuFlowDrawer.draw(canvas, view.getWidth() / density, view.getHeight() / density, alkuFlowClock, colors, style.flowSpeed, style.backgroundAlpha != null ? style.backgroundAlpha : 0.9f);
+            canvas.restore();
+            view.postInvalidateOnAnimation();
+        }
+    }
+
+    // endregion
 
     @Override
     public int getContainerViewHeight() {
@@ -2120,6 +2280,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     @Override
     public void dismiss() {
         super.dismiss();
+        org.telegram.messenger.AlkuGramPluginMusic.getInstance().removeStyleListener(alkuStyleListener);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingDidReset);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingPlayStateChanged);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.messagePlayingDidStart);
@@ -2315,6 +2476,12 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
                 optionsButton.setVisibility(View.INVISIBLE);
             } else {
                 optionsButton.setVisibility(View.VISIBLE);
+            }
+            // AlkuGram: the button shows where "Show in Chat" in the menu does.
+            final boolean alkuGoTo = messageObject.eventId == 0 && messageObject.getId() > 0;
+            if (alkuGoToMessageButton != null && (alkuGoToMessageButton.getVisibility() == View.VISIBLE) != alkuGoTo) {
+                alkuGoToMessageButton.setVisibility(alkuGoTo ? View.VISIBLE : View.GONE);
+                alkuLayoutGoToMessageButton(true);
             }
             final long dialogId = messageObject.getDialogId();
             final long docId = messageObject.getDocument() != null ? messageObject.getDocument().id : 0L;
@@ -2896,19 +3063,46 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         }
 
         final ItemOptions o = ItemOptions.makeOptions(container, resourcesProvider, v, true);
+        // AlkuGram (iOS player plugins): a plugin's music-service track is sent by downloading it; plugins' buttons
+        // and their music services sit at the top of the menu.
+        final org.telegram.messenger.AlkuGramPluginMusic alkuMusic = org.telegram.messenger.AlkuGramPluginMusic.getInstance();
+        final boolean alkuPluginTrack = org.telegram.messenger.AlkuGramPluginMusic.isPluginMessage(messageObject);
+        if (alkuPluginTrack) {
+            o.add(R.drawable.msg_send, org.telegram.messenger.AlkuGramLang.alkuL("Отправить в чат", "Send to a Chat", "发送到聊天", "الإرسال إلى محادثة"), () -> {
+                o.dismiss();
+                dismiss();
+                alkuMusic.sendCurrentTrack();
+            });
+        }
+        for (org.telegram.messenger.AlkuGramPluginMusic.Button button : alkuMusic.getButtons()) {
+            o.add(button.icon != null && button.icon.contains("heart") ? R.drawable.msg_fave : R.drawable.msg_bot, button.title, () -> {
+                o.dismiss();
+                alkuMusic.buttonPressed(button);
+            });
+        }
+        if (!alkuMusic.getProviders().isEmpty()) {
+            o.add(R.drawable.msg_search, org.telegram.messenger.AlkuGramLang.alkuL("Музыкальные сервисы", "Music Services", "音乐服务", "خدمات الموسيقى"), () -> {
+                o.dismiss();
+                dismiss();
+                alkuMusic.presentServices();
+            });
+        }
+        if (alkuPluginTrack || !alkuMusic.getButtons().isEmpty() || !alkuMusic.getProviders().isEmpty()) {
+            o.addGap();
+        }
         ItemOptions o2 = buildSaveOptions(o, messageObject);
-        if (!isMyList()) {
+        if (!isMyList() && !alkuPluginTrack) {
             o.addIf(!noforwards, R.drawable.msg_stories_save, getString(R.string.AudioSaveTo), () -> o.openSwipeback(o2));
             if (!noforwards && o.getLast() != null)
                 o.getLast().setRightIcon(R.drawable.msg_arrowright);
             o.addGap();
         }
 
-        o.addIf(!noforwards, R.drawable.msg_forward, getString(R.string.Forward), () -> {
+        o.addIf(!noforwards && !alkuPluginTrack, R.drawable.msg_forward, getString(R.string.Forward), () -> {
             o.dismiss();
             onSubItemClick(1);
         });
-        o.addIf(!noforwards, R.drawable.msg_shareout, getString(R.string.ShareFile), () -> {
+        o.addIf(!noforwards && !alkuPluginTrack, R.drawable.msg_shareout, getString(R.string.ShareFile), () -> {
             o.dismiss();
             onSubItemClick(2);
         });
@@ -3015,7 +3209,29 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
             setCustomPaddingRight(show ? 0 : dp(64), false);
         }
         playerShadow.setAlpha(show ? 0f : 1f);
+        alkuLayoutGoToMessageButton(true);
         playerLayout.invalidate();
+    }
+
+    /** AlkuGram: the go-to-message button sits left of the small cover (in its place in the full-screen player). */
+    private void alkuLayoutGoToMessageButton(boolean updatePadding) {
+        if (alkuGoToMessageButton == null || titleTextView == null) {
+            return;
+        }
+        final boolean coverShown = !alkuFullScreenShown && coverContainer.getImageReceiver().hasBitmapImage();
+        final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) alkuGoToMessageButton.getLayoutParams();
+        final int right = dp(coverShown ? 20 + 44 + 4 : 16);
+        if (lp.rightMargin != right) {
+            lp.rightMargin = right;
+            alkuGoToMessageButton.setLayoutParams(lp);
+        }
+        if (updatePadding) {
+            setCustomPaddingRight(coverShown ? dp(64) : 0, false);
+        }
+    }
+
+    private int alkuGoToMessagePadding() {
+        return alkuGoToMessageButton != null && alkuGoToMessageButton.getVisibility() == View.VISIBLE ? dp(40) : 0;
     }
 
     /** AlkuGram (iOS full-screen player): the sleep timer button under the cover. */
@@ -3761,6 +3977,8 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
     private ValueAnimator rightPaddingAnimator;
 
     private void setCustomPaddingRight(int padding, boolean animated) {
+        final boolean toNoCover = padding == 0;
+        padding += alkuGoToMessagePadding(); // AlkuGram: room for the go-to-message button
         if (rightPaddingAnimator != null) {
             rightPaddingAnimator.cancel();
             rightPaddingAnimator = null;
@@ -3776,7 +3994,7 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         }
 
         rightPaddingAnimator = ValueAnimator.ofInt(titleTextView.getCustomPaddingRight(), padding);
-        if (padding == 0) {
+        if (toNoCover) {
             rightPaddingAnimator.setStartDelay(200L);
             rightPaddingAnimator.setDuration(100L);
         } else {
@@ -3855,6 +4073,11 @@ public class AudioPlayerAlert extends BottomSheet implements NotificationCenter.
         if (castItem != null) {
             castItem.setEnabledByColor(castItemButton != null && castItemButton.isConnected(), getThemedColor(Theme.key_actionBarDefaultSubmenuItem), getThemedColor(Theme.key_actionBarDefaultSubmenuItemIcon), getThemedColor(Theme.key_featuredStickers_addButton));
             castItem.setSelectorColor(castItemButton != null && castItemButton.isConnected() ? Theme.multAlpha(getThemedColor(Theme.key_featuredStickers_addButton), .10f) : getThemedColor(Theme.key_listSelector));
+        }
+        // AlkuGram: a plugin's player style stays over the theme's colours.
+        if (alkuStyle != null) {
+            alkuStyle = null;
+            alkuApplyPluginStyle();
         }
     }
 

@@ -3521,6 +3521,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         ) {
             filterTabsView = new FilterTabsView(context, resourceProvider) {
                 @Override
+                public void setIsEditing(boolean value) {
+                    final boolean changed = value != isEditing();
+                    super.setIsEditing(value);
+                    // AlkuGram: a hidden "All Chats" tab is back while folders are reordered (tab positions are the
+                    // folders' indices then), and hides again after.
+                    if (changed && AlkuGramConfig.hideAllChatsFolder) {
+                        AndroidUtilities.runOnUIThread(() -> updateFilterTabs(true, true));
+                    }
+                }
+
+                @Override
                 public boolean onInterceptTouchEvent(MotionEvent ev) {
                     getParent().requestDisallowInterceptTouchEvent(true);
                     maybeStartTracking = false;
@@ -3731,6 +3742,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     final boolean finalMuteAll = muteAll;
 
                     final MessagesController.DialogFilter finalFilter = filter;
+                    final boolean alkuLeftmost = !defaultTab && alkuHidesAllChatsTab() && tabView.getId() == filterTabsView.getFirstTabId();
                     // the local "Show Unread" mode: every tab but the folders that exclude read chats anyway
                     final MessagesController.DialogFilter unreadOnlyFilter;
                     if (defaultTab) {
@@ -3827,6 +3839,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             })
                             .addIf(!defaultTab, R.drawable.msg_delete, LocaleController.getString(R.string.FilterDeleteItem), true, () -> {
                                 showDeleteAlert(dialogFilter);
+                            })
+                            // AlkuGram: with "All Chats" hidden, its menu (Edit Folders, and the way back) is the leftmost folder's.
+                            .addIf(alkuLeftmost, R.drawable.msg_folders, LocaleController.getString(R.string.FilterEditAll), () -> {
+                                presentFragment(new FiltersSetupActivity());
+                            })
+                            .addIf(alkuLeftmost, R.drawable.msg_discussion, org.telegram.messenger.AlkuGramLang.alkuL("Показать «Все чаты»", "Show “All Chats”", "显示「所有聊天」", "إظهار «كل الدردشات»"), () -> {
+                                alkuShowAllChatsTab();
                             })
                             .setDimAlpha(0x60)
                             .setGravity(Gravity.LEFT)
@@ -6805,7 +6824,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 return;
             }
         }
-        int index = filterTabsView.getTabsCount() - 1;
+        int index = -1;
         ArrayList<MessagesController.DialogFilter> filters = getMessagesController().getDialogFilters();
         for (int i = 0; i < filters.size(); ++i) {
             if (filters.get(i).id == fid) {
@@ -6813,13 +6832,18 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 break;
             }
         }
+        // AlkuGram: "All Chats" asked for while its tab is hidden brings the tab back.
+        if (index >= 0 && filters.get(index).isDefault() && alkuHidesAllChatsTab()) {
+            alkuShowAllChatsTab();
+            return;
+        }
 
-        FilterTabsView.Tab tab = filterTabsView.getTab(index);
-        if (tab != null) {
-            if (viewPages != null && viewPages.length > 0 && viewPages[0].selectedType == tab.id) {
+        // Tab ids are the folders' indices (positions differ while "All Chats" is hidden).
+        if (index >= 0 && filterTabsView.hasTab(index)) {
+            if (viewPages != null && viewPages.length > 0 && viewPages[0].selectedType == index) {
                 return;
             }
-            filterTabsView.scrollToTab(tab, index);
+            filterTabsView.selectTabById(index);
         } else {
             filterTabsView.selectLastTab();
         }
@@ -6928,6 +6952,38 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    /**
+     * AlkuGram (iOS 311 "Hide All Chats Folder"): the folder bar of the main chat list has no "All Chats" tab while the
+     * user has folders of their own; not while folders are reordered.
+     */
+    private boolean alkuHidesAllChatsTab() {
+        if (!AlkuGramConfig.hideAllChatsFolder || onlySelect || initialDialogsType != DIALOGS_TYPE_DEFAULT || folderId != 0 || communityId != 0) {
+            return false;
+        }
+        if (filterTabsView == null || filterTabsView.isEditing()) {
+            return false;
+        }
+        final ArrayList<MessagesController.DialogFilter> filters = getMessagesController().getDialogFilters();
+        for (int a = 0; a < filters.size(); a++) {
+            if (!filters.get(a).isDefault()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** AlkuGram: "Show All Chats" — the tab comes back and is selected. */
+    private void alkuShowAllChatsTab() {
+        AlkuGramConfig.setBoolean(AlkuGramConfig.KEY_HIDE_ALL_CHATS_FOLDER, false);
+        // The settings notification rebuilds the tabs on the UI thread first; select "All Chats" after that.
+        AndroidUtilities.runOnUIThread(() -> {
+            updateFilterTabs(true, true);
+            if (filterTabsView != null && filterTabsView.getDefaultTabId() >= 0) {
+                filterTabsView.selectTabById(filterTabsView.getDefaultTabId());
+            }
+        }, 100);
+    }
+
     private void updateFilterTabs(boolean force, boolean animated) {
         if (filterTabsView == null || inPreviewMode || searchIsShowed || (rightSlidingDialogContainer != null && rightSlidingDialogContainer.hasFragment())) {
             return;
@@ -6954,8 +7010,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     selectWithStableId = true;
                 }
                 filterTabsView.removeTabs();
+                final boolean alkuHideAll = alkuHidesAllChatsTab();
                 for (int a = 0, N = filters.size(); a < N; a++) {
                     if (filters.get(a).isDefault()) {
+                        if (alkuHideAll) continue; // AlkuGram: "Hide All Chats Folder"
                         filterTabsView.addTab(a, 0, LocaleController.getString(R.string.FilterAllChats), null, false, true, filters.get(a).locked);
                     } else {
                         final MessagesController.DialogFilter filter = filters.get(a);
@@ -6973,7 +7031,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             }
                         }
                     }
-                    if (filterTabsView.getStableId(viewPages[0].selectedType) != stableId) {
+                    if (filterTabsView.getStableIdForTabId(viewPages[0].selectedType) != stableId) {
                         updateCurrentTab = true;
                         viewPages[0].selectedType = id;
                     }
@@ -6985,6 +7043,15 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     viewPages[a].listView.setScrollingTouchSlop(RecyclerView.TOUCH_SLOP_PAGING);
                 }
                 filterTabsView.finishAddingTabs(animatedUpdateItems);
+                // AlkuGram: with "All Chats" hidden, the leftmost folder stands in for it.
+                if (alkuHideAll && !filterTabsView.isEmpty() && (!filterTabsView.hasTab(viewPages[0].selectedType) || !filterTabsView.hasTab(filterTabsView.getCurrentTabId()))) {
+                    final int first = filterTabsView.hasTab(viewPages[0].selectedType) ? viewPages[0].selectedType : filterTabsView.getFirstTabId();
+                    filterTabsView.selectTabWithId(first, 1f);
+                    if (viewPages[0].selectedType != first) {
+                        viewPages[0].selectedType = first;
+                        updateCurrentTab = true;
+                    }
+                }
                 if (updateCurrentTab) {
                     switchToCurrentSelectedMode(false);
                 }
@@ -7003,8 +7070,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     viewPages[0].setTranslationX(0);
                     viewPages[1].setTranslationX(viewPages[0].getMeasuredWidth());
                 }
-                if (viewPages[0].selectedType != filterTabsView.getDefaultTabId()) {
-                    viewPages[0].selectedType = filterTabsView.getDefaultTabId();
+                // AlkuGram: a hidden "All Chats" tab has no id; its folder (the default one) is the list's first.
+                final int alkuDefaultId = filterTabsView.getDefaultTabId() >= 0 ? filterTabsView.getDefaultTabId() : 0;
+                if (viewPages[0].selectedType != alkuDefaultId) {
+                    viewPages[0].selectedType = alkuDefaultId;
                     viewPages[0].dialogsAdapter.setDialogsType(0);
                     viewPages[0].dialogsType = initialDialogsType;
                     viewPages[0].dialogsAdapter.notifyDataSetChanged();
@@ -10851,6 +10920,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (id == NotificationCenter.alkuGramSettingsChanged) {
             String key = args != null && args.length > 0 && args[0] instanceof String ? (String) args[0] : null;
             alkuUpdateFolderCovers();
+            if (key == null || AlkuGramConfig.KEY_HIDE_ALL_CHATS_FOLDER.equals(key)) {
+                updateFilterTabs(true, true);
+            }
             if (key == null || AlkuGramConfig.KEY_HIDE_STORIES.equals(key)) {
                 updateStoriesVisibility(true);
             }

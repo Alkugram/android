@@ -225,8 +225,31 @@ public final class AlkuGramPluginApi {
         if (dialogId == selfId) {
             return wrap(kind, null, true);
         }
-        final TLObject peer = dialogId > 0 ? MessagesController.getInstance(account).getUser(dialogId) : MessagesController.getInstance(account).getChat(-dialogId);
+        TLObject peer = dialogId > 0 ? MessagesController.getInstance(account).getUser(dialogId) : MessagesController.getInstance(account).getChat(-dialogId);
+        if (peer == null) {
+            peer = iosDecodedChat(account, number);
+        }
         return peer == null ? null : wrap(kind, peer, false);
+    }
+
+    /**
+     * Plugins written for iOS turn the chat ids they get into dialog ids by decoding the iOS internal id (namespace
+     * in bits 32–34). Fed an Android dialog id -n of a group or channel, that arithmetic yields -2^32 - (n mod 2^32);
+     * the chat is found again among the few n it can stand for. Only tried when the number names no known peer.
+     */
+    private static TLObject iosDecodedChat(int account, long number) {
+        final long twoTo32 = 1L << 32;
+        if (number > -twoTo32 || number <= -2 * twoTo32) {
+            return null;
+        }
+        final long low = -number - twoTo32;
+        for (int k = 0; k < 8; k++) {
+            final TLRPC.Chat chat = MessagesController.getInstance(account).getChat(low + k * twoTo32);
+            if (chat != null) {
+                return chat;
+            }
+        }
+        return null;
     }
 
     private static JSONObject json(Object... keyValues) {

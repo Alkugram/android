@@ -257,6 +257,12 @@ public class AlkuGramPluginsActivity extends BaseFragment implements Notificatio
                 AlkuGramPlugins.remove(info.id);
                 fragment.finishFragment();
             }));
+            // A settings page written in Loom (AlkuGram.settingsLoom) takes the place of the rows page.
+            final org.telegram.ui.ActionBar.BaseFragment loom = info.isPython ? null : AlkuGramPlugins.loomSettingsScreen(info.id, info.name, footer);
+            if (loom != null) {
+                presentFragment(loom);
+                return true;
+            }
             presentFragment(new AlkuGramPythonPluginSettingsActivity(info.name, info.isPython
                 ? AlkuGramPythonPluginSettingsActivity.pythonSource(info.id, footer)
                 : AlkuGramPlugins.screenSource(info.id, "settings", footer)));

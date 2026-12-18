@@ -150,6 +150,7 @@ import org.telegram.messenger.AlkuGramDiscussionCopy;
 import org.telegram.messenger.AlkuGramForwardCopy;
 import org.telegram.messenger.AlkuGramMessageStore;
 import org.telegram.messenger.AlkuGramPlugins;
+import org.telegram.messenger.AlkuGramSendAsAccount;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.AppGlobalConfig;
 import org.telegram.messenger.ApplicationLoader;
@@ -1249,6 +1250,16 @@ public class ChatActivity extends BaseFragment implements
     private ChatActivityMemberRequestsDelegate pendingRequestsDelegate;
     private final ChatMessagesMetadataController chatMessagesMetadataController = new ChatMessagesMetadataController(this);
     private TLRPC.TL_channels_sendAsPeers sendAsPeersObj;
+    // AlkuGram: writing as another signed-in account (AlkuGramSendAsAccount): the accounts in this group, the
+    // server's own "send as" list they are merged into, and whether this screen asked for them.
+    private ArrayList<AlkuGramSendAsAccount.Candidate> alkuSendAsCandidates = new ArrayList<>();
+    private TLRPC.TL_channels_sendAsPeers alkuServerSendAsPeers;
+    private boolean alkuSendAsRequested, alkuSendAsOpened;
+    private final Runnable alkuSendAsListener = () -> {
+        if (chatActivityEnterView != null) {
+            chatActivityEnterView.updateSendAsButton(true);
+        }
+    };
 
     private TL_account.resolvedBusinessChatLinks resolvedChatLink;
 
@@ -2416,6 +2427,30 @@ public class ChatActivity extends BaseFragment implements
         @Override
         public TLRPC.TL_channels_sendAsPeers getSendAsPeers() {
             return sendAsPeersObj;
+        }
+
+        @Override
+        public TLRPC.Peer alkuSendAsAccountPeer() {
+            return alkuSendAsOpened ? AlkuGramSendAsAccount.activePeer(currentAccount, dialog_id) : null;
+        }
+
+        @Override
+        public boolean alkuSelectSendAsAccount(long dialogId, TLRPC.Peer peer) {
+            if (!alkuSendAsOpened) {
+                return false;
+            }
+            final long userId = peer != null ? peer.user_id : 0;
+            for (AlkuGramSendAsAccount.Candidate candidate : alkuSendAsCandidates) {
+                if (userId != 0 && candidate.user.id == userId) {
+                    AlkuGramSendAsAccount.setSelectedUserId(currentAccount, dialog_id, userId);
+                    return true;
+                }
+            }
+            // Back to this account or one of its channels: the server's choice applies again.
+            if (AlkuGramSendAsAccount.selectedUserId(currentAccount, dialog_id) != 0) {
+                AlkuGramSendAsAccount.setSelectedUserId(currentAccount, dialog_id, 0);
+            }
+            return false;
         }
 
         @Override
@@ -3772,6 +3807,11 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void onFragmentDestroy() {
+        if (alkuSendAsOpened) {
+            alkuSendAsOpened = false;
+            AlkuGramSendAsAccount.chatClosed(currentAccount, dialog_id);
+            AlkuGramSendAsAccount.removeListener(alkuSendAsListener);
+        }
         if (alkuHeaderAvatar != null) {
             alkuHeaderAvatar.destroy();
             alkuHeaderAvatar = null;
@@ -13547,6 +13587,8 @@ public class ChatActivity extends BaseFragment implements
         if (mentionContainer == null) {
             return;
         }
+        // AlkuGram: sending a result stops the audio previewed in the list.
+        org.telegram.ui.Cells.ContextLinkCell.alkuStopInlinePreview();
         long uid = mentionContainer.getAdapter().getContextBotId();
         HashMap<String, String> params = new HashMap<>();
         params.put("id", result.id);
@@ -26802,13 +26844,41 @@ public class ChatActivity extends BaseFragment implements
     }
 
     private void loadSendAsPeers(boolean animatedUpdate) {
-        if (sendAsPeersObj != null || currentChat == null || !ChatObject.canSendAsPeers(currentChat) || chatActivityEnterView == null || ChatObject.isMonoForum(currentChat)) {
+        if (currentChat == null || chatActivityEnterView == null || ChatObject.isMonoForum(currentChat)) {
             return;
         }
-        sendAsPeersObj = getMessagesController().getSendAsPeers(dialog_id);
-        if (sendAsPeersObj != null) {
-            chatActivityEnterView.updateSendAsButton(animatedUpdate);
+        alkuRequestSendAsAccounts();
+        if (alkuServerSendAsPeers == null && ChatObject.canSendAsPeers(currentChat)) {
+            alkuServerSendAsPeers = getMessagesController().getSendAsPeers(dialog_id);
         }
+        // AlkuGram: the other signed-in accounts in this group go into the list (AlkuGramSendAsAccount.merge).
+        final TLRPC.TL_channels_sendAsPeers merged = AlkuGramSendAsAccount.merge(currentAccount, alkuServerSendAsPeers, alkuSendAsCandidates);
+        if (merged == sendAsPeersObj) {
+            return;
+        }
+        sendAsPeersObj = merged;
+        chatActivityEnterView.updateSendAsButton(animatedUpdate);
+    }
+
+    /** AlkuGram: once per screen, finds the other signed-in accounts that are members of this group. */
+    private void alkuRequestSendAsAccounts() {
+        if (alkuSendAsRequested || chatMode != MODE_DEFAULT && chatMode != MODE_SCHEDULED || !AlkuGramSendAsAccount.isSupportedChat(currentChat)) {
+            return;
+        }
+        alkuSendAsRequested = true;
+        alkuSendAsOpened = true;
+        AlkuGramSendAsAccount.chatOpened(currentAccount, dialog_id);
+        AlkuGramSendAsAccount.addListener(alkuSendAsListener);
+        AlkuGramSendAsAccount.ensureLoaded();
+        AlkuGramSendAsAccount.loadCandidates(currentAccount, dialog_id, candidates -> {
+            if (!alkuSendAsOpened) {
+                return;
+            }
+            alkuSendAsCandidates = candidates;
+            if (!candidates.isEmpty()) {
+                loadSendAsPeers(fragmentBeginToShow);
+            }
+        });
     }
 
     private int sponsoredMessagesPostsBetween;
@@ -38196,7 +38266,8 @@ public class ChatActivity extends BaseFragment implements
             }
         }
 
-        if (videoEditedInfo != null && videoEditedInfo.roundVideo) {
+        // AlkuGram: later parts of a long round video go out after the camera is closed; they must not close it again.
+        if (videoEditedInfo != null && videoEditedInfo.roundVideo && !org.telegram.ui.Components.AlkuGramRoundVideoPartsSender.isQuietPart(photoEntry.path)) {
             AndroidUtilities.runOnUIThread(closeInstantCameraAnimation = () -> {
                 closeInstantCameraAnimation = null;
                 runCloseInstantCameraAnimation();
@@ -40430,7 +40501,8 @@ public class ChatActivity extends BaseFragment implements
                     int index;
                     if ((index = animatingMessageObjects.indexOf(message)) != -1) {
                         boolean applyAnimation = false;
-                        if (message.type == MessageObject.TYPE_ROUND_VIDEO && instantCameraView != null && instantCameraView.getTextureView() != null) {
+                        if (message.type == MessageObject.TYPE_ROUND_VIDEO && instantCameraView != null && instantCameraView.getTextureView() != null
+                                && !org.telegram.ui.Components.AlkuGramRoundVideoPartsSender.isQuietPart(message.messageOwner.attachPath)) {
                             applyAnimation = true;
                             if (closeInstantCameraAnimation != null) {
                                 AndroidUtilities.cancelRunOnUIThread(closeInstantCameraAnimation);

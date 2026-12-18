@@ -3177,6 +3177,11 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         }
 
         MessageObject nextAudio = currentPlayList.get(nextIndex);
+        if (AlkuGramPluginMusic.isPluginMessage(nextAudio)) {
+            // AlkuGram: the next plugin track gets its link now, so it starts without a pause.
+            AlkuGramPluginMusic.prefetch(nextAudio);
+            return;
+        }
         File file = null;
         if (!TextUtils.isEmpty(nextAudio.messageOwner.attachPath)) {
             file = new File(nextAudio.messageOwner.attachPath);
@@ -3755,6 +3760,37 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
         lastSaveTime = 0;
         playMusicAgain = false;
         seekToProgressPending = 0;
+        if (AlkuGramPluginMusic.isPluginMessage(messageObject) && !AlkuGramPluginMusic.isReady(messageObject)) {
+            // AlkuGram: a plugin's music-service track whose stream link the plugin gives first (or again, once an
+            // old one may have expired); played when it has.
+            downloadingCurrentMessage = true;
+            isPaused = false;
+            lastProgress = 0;
+            audioInfo = null;
+            playingMessageObject = messageObject;
+            if (canStartMusicPlayerService()) {
+                try {
+                    ApplicationLoader.applicationContext.startService(new Intent(ApplicationLoader.applicationContext, MusicPlayerService.class));
+                } catch (Throwable e) {
+                    FileLog.e(e);
+                }
+            }
+            NotificationCenter.getInstance(messageObject.currentAccount).postNotificationName(NotificationCenter.messagePlayingPlayStateChanged, messageObject.getId());
+            AlkuGramPluginMusic.prepare(messageObject, ok -> {
+                if (playingMessageObject != messageObject || !downloadingCurrentMessage) {
+                    return;
+                }
+                if (ok) {
+                    playMusicAgain = true;
+                    playMessage(messageObject);
+                } else if (AlkuGramPluginMusic.shouldSkipFailed(messageObject) && playlist.size() > 1) {
+                    playNextMessage();
+                } else {
+                    cleanupPlayer(true, true);
+                }
+            });
+            return true;
+        }
         File file = null;
         boolean exists = false;
         if (messageObject.messageOwner.attachPath != null && messageObject.messageOwner.attachPath.length() > 0) {
@@ -3980,7 +4016,13 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                         return Theme.getCurrentAudiVisualizerDrawable().getParentView() != null || AlkuGramMusicPulse.isListening(); // AlkuGram
                     }
                 });
-                if (exists) {
+                final String alkuStreamUrl = AlkuGramPluginMusic.streamUrl(messageObject);
+                if (alkuStreamUrl != null) {
+                    // AlkuGram: a plugin track streams over http with the plugin's headers.
+                    audioPlayer.alkuSetHttpHeaders(AlkuGramPluginMusic.streamHeaders(messageObject));
+                    audioPlayer.preparePlayer(Uri.parse(alkuStreamUrl), "other");
+                    isStreamingCurrentAudio = true;
+                } else if (exists) {
                     if (!messageObject.mediaExists && cacheFile != file) {
                         AndroidUtilities.runOnUIThread(() -> NotificationCenter.getInstance(messageObject.currentAccount).postNotificationName(NotificationCenter.fileLoaded, FileLoader.getAttachFileName(messageObject.getDocument()), cacheFile));
                     }
@@ -4042,7 +4084,7 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     messageObject.audioProgress = seekToProgressPending = messageObject.forceSeekTo;
                     messageObject.forceSeekTo = -1;
                 }
-                if (messageObject != null && messageObject.isMusic() && messageObject.getDocument() != null && !DialogObject.isEncryptedDialog(messageObject.getDialogId())) {
+                if (messageObject != null && messageObject.isMusic() && messageObject.getDocument() != null && !DialogObject.isEncryptedDialog(messageObject.getDialogId()) && !AlkuGramPluginMusic.isPluginMessage(messageObject)) {
                     if (reporter == null || reporter.currentAccount != messageObject.currentAccount) {
                         if (reporter != null) {
                             reporter.destroy();

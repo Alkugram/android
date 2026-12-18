@@ -471,6 +471,8 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         frameLayout.setClipToPadding(false);
         frameLayout.setClipChildren(false);
         setContentView(frameLayout);
+        // AlkuGram: plugins' flow, screen filter and particles (alkugram_ui), below the snow.
+        org.telegram.ui.AlkuGram.AlkuGramEffectsView.attach(this);
         org.telegram.ui.AlkuGram.AlkuGramSnowView.attach(this);
         rootAnimatedInsetsListener = new WindowAnimatedInsetsProvider(frameLayout);
         PipCoordinator.getInstance().onActivityCreate(this, createActivityVisibilityController(false));
@@ -7055,6 +7057,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         isResumed = false;
         WidgetMedia.onAppPaused(true);
         org.telegram.ui.AlkuGram.AlkuGramSnowView.setAppActive(false);
+        org.telegram.ui.AlkuGram.AlkuGramEffectsView.setAppActive(false);
         PipCoordinator.getInstance().onActivityPause(this);
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.stopAllHeavyOperations, 4096);
         ApplicationLoader.mainInterfacePaused = true;
@@ -7376,6 +7379,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         WidgetMedia.onAppPaused(false);
         isResumed = true;
         org.telegram.ui.AlkuGram.AlkuGramSnowView.setAppActive(true);
+        org.telegram.ui.AlkuGram.AlkuGramEffectsView.setAppActive(true);
         // AlkuGram: anonymous usage ping (at most every 3 h) and overdue unread-message deletions.
         org.telegram.messenger.AlkuGramStats.onForeground();
         org.telegram.messenger.AlkuGramRegistration.refreshAnchorsIfNeeded();
@@ -7384,6 +7388,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         AndroidUtilities.runOnUIThread(() -> org.telegram.messenger.AlkuGramUpdateChecker.check(false), 3000);
         // AlkuGram: the "Alk" badge registry (who else uses AlkuGram) and this device's own accounts in it.
         AndroidUtilities.runOnUIThread(org.telegram.messenger.AlkuGramPresence::onAppResumed, 2000);
+        AndroidUtilities.runOnUIThread(org.telegram.ui.Wallet.AlkuGramCardAppearance::start, 3000); // AlkuGram: publish the own wallet card look
         PipCoordinator.getInstance().onActivityResume(this);
         if (onResumeStaticCallback != null) {
             onResumeStaticCallback.run();

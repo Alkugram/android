@@ -108,6 +108,12 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
     private static final int EMPTY_VIEW_SERVER_CANT_RETURN = 10;
     private static final int SUBSCRIBE_TO_PREMIUM_TEXT_HINT = 11;
     private static final int SERVER_CANT_RETURN_TEXT_HINT = 12;
+    private static final int ALKU_REPLY_ITEM = 13;
+
+    // AlkuGram: the "Replies" tab of my story's viewers sheet (iOS AlkuStoryRepliesView).
+    private boolean alkuShowReplies;
+    private int alkuRepliesStoryId;
+    private final ArrayList<org.telegram.messenger.MessageObject> alkuReplies = new ArrayList<>();
 
     private CustomPopupMenu popupMenu;
 
@@ -242,6 +248,14 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
                 return;
             }
             Item item = listAdapter.items.get(position);
+            if (item.reply != null) {
+                // AlkuGram: a reply row jumps to the message in the viewer's chat.
+                Bundle args = new Bundle();
+                args.putLong("user_id", item.reply.getDialogId());
+                args.putInt("message_id", item.reply.getId());
+                storyViewer.presentFragment(new ChatActivity(args));
+                return;
+            }
             if (item.view instanceof TL_stories.TL_storyView) {
                 storyViewer.presentFragment(ProfileActivity.of(item.view.user_id));
             } else if (item.view instanceof TL_stories.TL_storyViewPublicRepost) {
@@ -564,6 +578,7 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
     public void setStoryItem(long dialogId, SelfStoryViewsView.StoryItemInternal storyItem) {
         this.dialogId = dialogId;
         this.storyItem = storyItem;
+        alkuLoadReplies();
         updateViewsVisibility();
         updateViewState(false);
         if (storyItem != null && storyItem.storyItem != null) {
@@ -665,9 +680,70 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
         } else {
             titleView.setVisibility(View.GONE);
         }
+        alkuApplyRepliesTab();
 
         ((MarginLayoutParams) shadowView.getLayoutParams()).topMargin = AndroidUtilities.dp(TOP_PADDING - 8);
         ((MarginLayoutParams) shadowView2.getLayoutParams()).topMargin = AndroidUtilities.dp(TOP_PADDING - 17);
+    }
+
+    /** AlkuGram: loads private replies to my own (user) story from the local message store. */
+    private void alkuLoadReplies() {
+        TL_stories.StoryItem serverItem = storyItem == null ? null : storyItem.storyItem;
+        if (serverItem == null || dialogId != UserConfig.getInstance(currentAccount).getClientUserId()) {
+            alkuRepliesStoryId = 0;
+            alkuReplies.clear();
+            alkuShowReplies = false;
+            return;
+        }
+        if (alkuRepliesStoryId == serverItem.id) {
+            return;
+        }
+        final int storyId = alkuRepliesStoryId = serverItem.id;
+        alkuReplies.clear();
+        alkuShowReplies = false;
+        org.telegram.messenger.AlkuGramStoryReplies.load(currentAccount, storyId, replies -> {
+            if (alkuRepliesStoryId != storyId) {
+                return;
+            }
+            alkuReplies.clear();
+            alkuReplies.addAll(replies);
+            if (storyItem != null) {
+                updateViewsVisibility();
+                updateViewState(false);
+                listAdapter.updateRows();
+            }
+        });
+    }
+
+    /** AlkuGram: shows the "Replies" tab next to All / Contacts once my story has replies. */
+    private void alkuApplyRepliesTab() {
+        boolean hasReplies = !alkuReplies.isEmpty();
+        if (!hasReplies) {
+            alkuShowReplies = false;
+        }
+        headerView.repliesView.setVisibility(hasReplies ? View.VISIBLE : View.GONE);
+        if (!hasReplies) {
+            return;
+        }
+        headerView.setVisibility(View.VISIBLE);
+        headerView.allViewersView.setVisibility(View.VISIBLE);
+        titleView.setVisibility(View.GONE);
+        if (alkuShowReplies) {
+            headerView.buttonContainer.setVisibility(View.GONE);
+            searchField.setVisibility(View.GONE);
+            TOP_PADDING = 46;
+        }
+    }
+
+    private void alkuSetShowReplies(boolean show) {
+        if (alkuShowReplies == show) {
+            return;
+        }
+        alkuShowReplies = show;
+        updateViewsVisibility();
+        updateViewState(true);
+        listAdapter.updateRows();
+        layoutManager.scrollToPositionWithOffset(0, (int) (getTopOffset() - recyclerListView.getPaddingTop()));
     }
 
     public static void preload(int currentAccount, long dialogId, TL_stories.StoryItem storyItem) {
@@ -881,6 +957,9 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
                 case BUTTON_PADDING:
                     view = new FixedHeightEmptyCell(getContext(), 70);
                     break;
+                case ALKU_REPLY_ITEM:
+                    view = new AlkuReplyCell(getContext());
+                    break;
                 case USER_ITEM:
                     view = new ReactedUserHolderView(ReactedUserHolderView.STYLE_STORY, currentAccount, getContext(), resourcesProvider, false, true) {
                         @Override
@@ -1003,6 +1082,12 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
 
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {
+            if (holder.getItemViewType() == ALKU_REPLY_ITEM) {
+                if (position < 0 || position >= items.size()) return;
+                int nextItemType = position < items.size() - 1 ? items.get(position + 1).viewType : -1;
+                ((AlkuReplyCell) holder.itemView).set(items.get(position).reply, nextItemType == ALKU_REPLY_ITEM);
+                return;
+            }
             if (holder.getItemViewType() == USER_ITEM) {
                 if (position < 0 || position >= items.size()) return;
                 final Item item = items.get(position);
@@ -1086,12 +1171,21 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
 
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
-            return holder.getItemViewType() == USER_ITEM;
+            return holder.getItemViewType() == USER_ITEM || holder.getItemViewType() == ALKU_REPLY_ITEM;
         }
 
         public void updateRows() {
             items.clear();
             ViewsModel model = currentModel;
+            if (alkuShowReplies && !alkuReplies.isEmpty()) {
+                items.add(new Item(FIRST_PADDING_ITEM));
+                for (int i = 0; i < alkuReplies.size(); i++) {
+                    items.add(new Item(alkuReplies.get(i)));
+                }
+                items.add(new Item(LAST_PADDING_VIEW));
+                notifyDataSetChanged();
+                return;
+            }
             if (isSearchDebounce) {
                 items.add(new Item(FIRST_PADDING_ITEM));
                 items.add(new Item(FLICKER_LOADING_ITEM_FULL));
@@ -1144,6 +1238,76 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
         }
     }
 
+    /** AlkuGram: one reply to my story - avatar, name, text and time. */
+    private class AlkuReplyCell extends FrameLayout {
+        private final org.telegram.ui.Components.BackupImageView avatarView;
+        private final org.telegram.ui.Components.AvatarDrawable avatarDrawable = new org.telegram.ui.Components.AvatarDrawable();
+        private final TextView nameView;
+        private final TextView textView;
+        private final TextView timeView;
+        private boolean drawDivider;
+
+        AlkuReplyCell(Context context) {
+            super(context);
+            setWillNotDraw(false);
+            avatarView = new org.telegram.ui.Components.BackupImageView(context);
+            avatarView.setRoundRadius(AndroidUtilities.dp(22));
+            addView(avatarView, LayoutHelper.createFrame(44, 44, Gravity.LEFT | Gravity.CENTER_VERTICAL, 13, 0, 0, 0));
+
+            timeView = new TextView(context);
+            timeView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            ThemeBind.textColor(timeView, Theme.key_dialogTextGray3, resourcesProvider);
+            timeView.setSingleLine(true);
+            addView(timeView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.RIGHT | Gravity.TOP, 0, 12, 16, 0));
+
+            nameView = new TextView(context);
+            nameView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+            nameView.setTypeface(AndroidUtilities.bold());
+            ThemeBind.textColor(nameView, Theme.key_dialogTextBlack, resourcesProvider);
+            nameView.setSingleLine(true);
+            nameView.setEllipsize(TextUtils.TruncateAt.END);
+            addView(nameView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP, 69, 10, 90, 0));
+
+            textView = new TextView(context);
+            textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+            ThemeBind.textColor(textView, Theme.key_dialogTextGray3, resourcesProvider);
+            textView.setSingleLine(true);
+            textView.setEllipsize(TextUtils.TruncateAt.END);
+            addView(textView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP, 69, 34, 16, 0));
+            setBackground(Theme.getSelectorDrawable(Theme.getColor(Theme.key_listSelector, resourcesProvider), false));
+        }
+
+        void set(org.telegram.messenger.MessageObject reply, boolean divider) {
+            drawDivider = divider;
+            TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(reply.getDialogId());
+            avatarDrawable.setInfo(currentAccount, user);
+            avatarView.setForUserOrChat(user, avatarDrawable);
+            nameView.setText(user == null ? "" : UserObject.getUserName(user));
+            CharSequence text = reply.messageOwner != null ? reply.messageOwner.message : null;
+            if (TextUtils.isEmpty(text)) {
+                text = org.telegram.messenger.AlkuGramLang.alkuL("Медиа", "Media", "媒体", "الوسائط");
+            } else {
+                text = text.toString().replace('\n', ' ');
+            }
+            textView.setText(text);
+            timeView.setText(LocaleController.formatDateAudio(reply.messageOwner.date, true));
+            invalidate();
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(64), MeasureSpec.EXACTLY));
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (drawDivider) {
+                canvas.drawRect(AndroidUtilities.dp(69), getMeasuredHeight() - 1, getMeasuredWidth(), getMeasuredHeight(), Theme.getThemePaint(Theme.key_paint_divider, resourcesProvider));
+            }
+        }
+    }
+
     private void showPremiumAlert() {
         PremiumFeatureBottomSheet sheet = new PremiumFeatureBottomSheet(storyViewer.fragment, PremiumPreviewFragment.PREMIUM_FEATURE_STORIES, false);
         sheet.show();
@@ -1153,6 +1317,14 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
         final int viewType;
         final TL_stories.StoryView view;
         final TL_stories.StoryReaction reaction;
+        org.telegram.messenger.MessageObject reply;
+
+        private Item(org.telegram.messenger.MessageObject reply) {
+            this.viewType = ALKU_REPLY_ITEM;
+            this.view = null;
+            this.reaction = null;
+            this.reply = reply;
+        }
 
         private Item(int viewType) {
             this.viewType = viewType;
@@ -1512,6 +1684,7 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
         Paint selectedPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         TextView allViewersView;
         TextView contactsViewersView;
+        TextView repliesView;
 
         RectF animateFromRect = new RectF();
         float animateFromAlpha1;
@@ -1544,8 +1717,18 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
             contactsViewersView.setTypeface(AndroidUtilities.bold());
             contactsViewersView.setPadding(AndroidUtilities.dp(12), AndroidUtilities.dp(4), AndroidUtilities.dp(12), AndroidUtilities.dp(4));
 
+            repliesView = new TextView(context);
+            repliesView.setText(org.telegram.messenger.AlkuGramLang.alkuL("Ответы", "Replies", "回复", "الردود"));
+            ThemeBind.textColor(repliesView, Theme.key_dialogTextBlack, resourcesProvider);
+            repliesView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+            repliesView.setTypeface(AndroidUtilities.bold());
+            repliesView.setPadding(AndroidUtilities.dp(12), AndroidUtilities.dp(4), AndroidUtilities.dp(12), AndroidUtilities.dp(4));
+            repliesView.setVisibility(View.GONE);
+
             linearLayout.setPadding(0, AndroidUtilities.dp(6), 0, AndroidUtilities.dp(6));
-            linearLayout.addView(allViewersView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 13, 0, 0, 0));
+            // AlkuGram: "Replies" comes first, as on iOS.
+            linearLayout.addView(repliesView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 13, 0, 0, 0));
+            linearLayout.addView(allViewersView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 0, 0));
             linearLayout.addView(contactsViewersView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, 0, 0, 0, 0, 0));
 
             buttonContainer = new LinearLayout(getContext());
@@ -1569,7 +1752,20 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
             addView(linearLayout, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT));
             addView(buttonContainer, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.RIGHT, 13, 6, 13, 6));
 
+            repliesView.setOnClickListener(v -> alkuSetShowReplies(true));
             allViewersView.setOnClickListener(v -> {
+                if (alkuShowReplies) {
+                    if (state.contactsOnly) {
+                        state.contactsOnly = false;
+                        alkuShowReplies = false;
+                        updateViewsVisibility();
+                        updateViewState(true);
+                        reload();
+                    } else {
+                        alkuSetShowReplies(false);
+                    }
+                    return;
+                }
                 if (!state.contactsOnly) {
                     return;
                 }
@@ -1578,6 +1774,16 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
                 reload();
             });
             contactsViewersView.setOnClickListener(v -> {
+                if (alkuShowReplies) {
+                    alkuShowReplies = false;
+                    if (state.contactsOnly) {
+                        updateViewsVisibility();
+                        updateViewState(true);
+                        listAdapter.updateRows();
+                        return;
+                    }
+                    updateViewsVisibility();
+                }
                 if (state.contactsOnly) {
                     return;
                 }
@@ -1647,9 +1853,13 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
-            if (showContactsFilter) {
+            if (showContactsFilter || repliesView.getVisibility() == View.VISIBLE) {
                 float allViewersAlpha, contactsAlpha;
-                if (selected == 0) {
+                if (selected == 2) {
+                    repliesView.getHitRect(AndroidUtilities.rectTmp2);
+                    allViewersAlpha = 0.5f;
+                    contactsAlpha = 0.5f;
+                } else if (selected == 0) {
                     allViewersView.getHitRect(AndroidUtilities.rectTmp2);
                     allViewersAlpha = 1f;
                     contactsAlpha = 0.5f;
@@ -1666,6 +1876,7 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
                 }
                 allViewersView.setAlpha(allViewersAlpha);
                 contactsViewersView.setAlpha(contactsAlpha);
+                repliesView.setAlpha(selected == 2 ? 1f : 0.5f);
                 float r = rectF.height() / 2f;
                 canvas.drawRoundRect(rectF, r, r, selectedPaint);
             }
@@ -1675,7 +1886,7 @@ public class SelfStoryViewsPage extends FrameLayout implements Theme.Colorable, 
         ValueAnimator animator;
 
         public void setState(boolean contactsOnly, boolean animate) {
-            int localSelected = contactsOnly ? 1 : 0;
+            int localSelected = alkuShowReplies ? 2 : (contactsOnly ? 1 : 0);
             if (localSelected == selected && animate) {
                 return;
             }

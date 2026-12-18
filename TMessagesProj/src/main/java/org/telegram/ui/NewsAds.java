@@ -175,6 +175,8 @@ public class NewsAds {
     // MARK: settings
 
     public static int getDesign() {
+        // AlkuGram (iOS 311 "No Ads in News"): no sponsored posts are asked for or shown.
+        if (org.telegram.messenger.AlkuGramConfig.hideNewsAds) return DESIGN_OFF;
         // The feed's ads wear Post only; Card and Banner stay in the code, out of the menu.
         return DESIGN_POST;
     }

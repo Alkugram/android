@@ -49,6 +49,8 @@ public class AlkuGramStatsActivity extends BaseFragment {
     private static final int BUTTON_RESET = 3;
     private static final int BUTTON_FRAGMENT_USDT = 4;
     private static final int BUTTON_PUBLISH = 5;
+    private static final int BUTTON_SENDAS_SWITCH = 6;
+    private static final int BUTTON_SENDAS_SAVE = 7;
     private static final int BUTTON_CRASH = 1000;
 
     private UniversalRecyclerView listView;
@@ -61,6 +63,12 @@ public class AlkuGramStatsActivity extends BaseFragment {
     /** null — not loaded (older server); true — USDT, false — TON. */
     private Boolean fragmentUsdt;
     private JSONObject release;
+    /** The "write as other accounts" subscription (iOS AdminState.sendAs*): null — the service has none. */
+    private Boolean sendAsEnabled;
+    private long sendAsSavedPrice;
+    private boolean sendAsLinkReady;
+    private boolean sendAsSaving;
+    private EditTextCell sendAsPriceEdit;
     private JSONArray crashes;
     private int crashesTotalWeek;
     private boolean publishing;
@@ -118,6 +126,15 @@ public class AlkuGramStatsActivity extends BaseFragment {
         };
         releaseUrlEdit.editText.setSingleLine(true);
         releaseUrlEdit.setText(AlkuGramConfig.getPreferences().getString("alkugram.admin.releaseUrlAndroid", ""));
+        sendAsPriceEdit = new EditTextCell(context, "100", false, false, 5, resourceProvider) {
+            @Override
+            protected void onTextChanged(CharSequence newText) {
+                super.onTextChanged(newText);
+                update();
+            }
+        };
+        sendAsPriceEdit.editText.setInputType(InputType.TYPE_CLASS_NUMBER);
+        sendAsPriceEdit.editText.setSingleLine(true);
         releaseNotesEdit = new EditTextCell(context, alkuL("Что нового — коротко", "What's new — short", "更新内容 — 简短", "ما الجديد — مختصر"), true, false, -1, resourceProvider);
 
         FrameLayout contentView = new FrameLayout(context);
@@ -172,6 +189,7 @@ public class AlkuGramStatsActivity extends BaseFragment {
         AlkuGramShopApi.get("/v1/admin/settings", adminHeaders(), (result, err, code) -> {
             if (result != null) {
                 fragmentUsdt = !"ton".equals(result.optString("fragment_currency"));
+                applySendAsSettings(result);
                 update();
             }
         });
@@ -423,6 +441,75 @@ public class AlkuGramStatsActivity extends BaseFragment {
         items.add(UItem.asShadow(null));
     }
 
+    /** The send-as-account subscription's part of /v1/admin/settings (absent on a service without it: the section stays hidden). */
+    private void applySendAsSettings(JSONObject settings) {
+        if (settings == null || !settings.has("sendas_enabled")) {
+            return;
+        }
+        sendAsEnabled = settings.optBoolean("sendas_enabled");
+        sendAsSavedPrice = settings.optLong("sendas_price", 0);
+        final String link = settings.optString("sendas_link", "");
+        sendAsLinkReady = !TextUtils.isEmpty(link) && !"null".equals(link);
+        if (sendAsPriceEdit != null) {
+            sendAsPriceEdit.setText(sendAsSavedPrice > 0 ? String.valueOf(sendAsSavedPrice) : "");
+        }
+    }
+
+    private long sendAsPriceInput() {
+        if (sendAsPriceEdit == null) {
+            return 0;
+        }
+        try {
+            return Long.parseLong(sendAsPriceEdit.editText.getText().toString().replaceAll("[^0-9]", ""));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private void postSendAsSettings(JSONObject body) {
+        if (TextUtils.isEmpty(adminKey())) {
+            return;
+        }
+        sendAsSaving = true;
+        update();
+        AlkuGramShopApi.request("POST", "/v1/admin/settings", body, adminHeaders(), (result, err, code) -> {
+            sendAsSaving = false;
+            if (result != null) {
+                error = null;
+                applySendAsSettings(result);
+                update();
+            } else {
+                error = errorText(err, code);
+                update();
+                load();
+            }
+        });
+    }
+
+    private void setSendAsEnabled(boolean enabled) {
+        sendAsEnabled = enabled;
+        update();
+        try {
+            final JSONObject body = new JSONObject();
+            body.put("sendas_enabled", enabled);
+            postSendAsSettings(body);
+        } catch (Exception ignore) {
+        }
+    }
+
+    private void saveSendAsPrice() {
+        final long price = sendAsPriceInput();
+        if (price < 1 || price > 10000) {
+            return;
+        }
+        try {
+            final JSONObject body = new JSONObject();
+            body.put("sendas_price", price);
+            postSendAsSettings(body);
+        } catch (Exception ignore) {
+        }
+    }
+
     private void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         if (TextUtils.isEmpty(adminKey())) {
             items.add(UItem.asHeader(alkuL("КЛЮЧ АДМИНИСТРАТОРА", "ADMIN KEY", "管理员密钥", "مفتاح المشرف")));
@@ -437,6 +524,25 @@ public class AlkuGramStatsActivity extends BaseFragment {
             usdt.subtext = alkuL("Выключено — звёзды уходят за TON", "Off — stars are paid in TON", "关闭 — 使用 TON 支付星星", "إيقاف — تُدفع النجوم بـ TON");
             items.add(usdt);
             items.add(UItem.asShadow(alkuL("Чем магазин платит Fragment при выдаче звёзд. USDT — это jetton на TON: на кошельке должен быть USDT и немного TON на комиссию сети.", "How the shop pays Fragment when delivering stars. USDT is a jetton on TON: the wallet needs USDT plus a little TON for the network fee.", "商店发放星星时如何向 Fragment 付款。USDT 是 TON 上的 jetton：钱包需有 USDT 及少量 TON 作为网络手续费。", "كيف يدفع المتجر لـ Fragment عند تسليم النجوم. USDT jetton على TON: يحتاج المحفظة USDT وقليل TON لرسوم الشبكة.")));
+        }
+
+        if (sendAsEnabled != null) {
+            items.add(UItem.asHeader(alkuL("ПОДПИСКА: ПИСАТЬ ОТ АККАУНТОВ", "SUBSCRIPTION: WRITE AS ACCOUNTS", "订阅：以其他账号发言", "الاشتراك: الكتابة بالحسابات")));
+            items.add(UItem.asCheck(BUTTON_SENDAS_SWITCH, alkuL("Продавать подписку", "Sell the subscription", "出售订阅", "بيع الاشتراك")).setChecked(sendAsEnabled));
+            items.add(UItem.asCustom(sendAsPriceEdit));
+            final long price = sendAsPriceInput();
+            final UItem save = UItem.asButton(BUTTON_SENDAS_SAVE, alkuL("Сохранить цену", "Save the price", "保存价格", "حفظ السعر")).accent();
+            save.enabled = !sendAsSaving && price >= 1 && price <= 10000 && price != sendAsSavedPrice;
+            items.add(save);
+            final String status;
+            if (!sendAsEnabled) {
+                status = alkuL("Выключено: в меню «Написать от имени…» другие аккаунты с замком, подписку не купить.", "Off: other accounts show locked in “Send message as…”, and the subscription cannot be bought.", "关闭：其他账号在「以…身份发送」中显示为锁定，无法购买订阅。", "إيقاف: تظهر الحسابات الأخرى مقفلة ولا يمكن شراء الاشتراك.");
+            } else if (sendAsLinkReady) {
+                status = alkuL("Продаётся: " + sendAsSavedPrice + " ⭐ за 30 дней.", "On sale: " + sendAsSavedPrice + " ⭐ per 30 days.", "在售：每 30 天 " + sendAsSavedPrice + " ⭐。", "معروض: " + sendAsSavedPrice + " ⭐ لكل 30 يوماً.");
+            } else {
+                status = alkuL("Ссылка на оплату не создана: проверьте токен бота у сервиса.", "No payment link: check the bot token of the service.", "未生成付款链接：请检查服务的机器人令牌。", "لا يوجد رابط دفع: تحقق من رمز البوت.");
+            }
+            items.add(UItem.asShadow(status + "\n\n" + alkuL("Подписка за звёзды через @AlkuHelperbot, продлевается сама каждые 30 дней (другой период Telegram не разрешает), от 1 до 10 000 ⭐. Новая цена действует для новых подписок, старые продлеваются по своей.", "A Stars subscription through @AlkuHelperbot, renewed every 30 days (Telegram allows no other period), 1 to 10,000 ⭐. A new price applies to new subscriptions; existing ones renew at theirs.", "通过 @AlkuHelperbot 的星星订阅，每 30 天自动续订（Telegram 不允许其他周期），1 至 10000 ⭐。新价格仅适用于新订阅。", "اشتراك بالنجوم عبر @AlkuHelperbot يتجدد كل 30 يوماً (لا يسمح Telegram بمدة أخرى)، من 1 إلى 10000 ⭐. السعر الجديد للاشتراكات الجديدة فقط.")));
         }
 
         items.add(UItem.asHeader(alkuL("ОБНОВЛЕНИЕ ANDROID", "ANDROID UPDATE", "Android 更新", "تحديث Android")));
@@ -561,6 +667,16 @@ public class AlkuGramStatsActivity extends BaseFragment {
             case BUTTON_PUBLISH:
                 publishRelease();
                 break;
+            case BUTTON_SENDAS_SWITCH:
+                if (sendAsEnabled != null && !sendAsSaving) {
+                    setSendAsEnabled(!sendAsEnabled);
+                }
+                break;
+            case BUTTON_SENDAS_SAVE:
+                if (!sendAsSaving) {
+                    saveSendAsPrice();
+                }
+                break;
             case BUTTON_REFRESH:
                 if (!loading) {
                     load();
@@ -573,6 +689,7 @@ public class AlkuGramStatsActivity extends BaseFragment {
                 platformChart = null;
                 error = null;
                 fragmentUsdt = null;
+                sendAsEnabled = null;
                 release = null;
                 crashes = null;
                 update();

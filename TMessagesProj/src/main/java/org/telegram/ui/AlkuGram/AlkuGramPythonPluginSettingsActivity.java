@@ -125,11 +125,19 @@ public class AlkuGramPythonPluginSettingsActivity extends BaseFragment {
 
     /** A setting's on_change may change what create_settings() returns. */
     private void reload() {
-        AndroidUtilities.runOnUIThread(() -> {
-            rows = source.rows();
-            if (listView != null) {
-                listView.adapter.update(true);
-            }
+        // Off the main thread: a row whose on_click does network work keeps the plugin busy for seconds, and the
+        // main thread's short wait would read that as "no settings" and empty the page.
+        Utilities.globalQueue.postRunnable(() -> {
+            final JSONArray updated = source.rows();
+            AndroidUtilities.runOnUIThread(() -> {
+                if (updated.length() == 0 && rows != null && rows.length() > 0) {
+                    return;
+                }
+                rows = updated;
+                if (listView != null) {
+                    listView.adapter.update(true);
+                }
+            });
         }, 150);
     }
 

@@ -151,6 +151,18 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
         FrameLayout recyclerFrameLayout = new FrameLayout(context);
 
         List<TLRPC.TL_sendAsPeer> peers = sendAsPeers.peers;
+        // AlkuGram: rows for other signed-in accounts (AlkuGramSendAsAccount); opening the menu re-checks the subscription.
+        boolean alkuHasAccountRows = false;
+        for (TLRPC.TL_sendAsPeer p : peers) {
+            if (p.peer != null && p.peer.user_id != 0 && org.telegram.messenger.AlkuGramSendAsAccount.otherAccountOfUser(currentAccount, p.peer.user_id) >= 0) {
+                alkuHasAccountRows = true;
+                break;
+            }
+        }
+        if (alkuHasAccountRows) {
+            org.telegram.messenger.AlkuGramSendAsAccount.refresh();
+            org.telegram.messenger.AlkuGramSendAsAccount.refreshConfig();
+        }
 
         recyclerView = new RecyclerListView(context);
         layoutManager = new LinearLayoutManager(context);
@@ -203,11 +215,27 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
                     }
                     senderView.avatar.setSelected(defPeer != null ? defPeer.channel_id == peer.channel_id : position == 0, false);
                 } else {
-                    TLRPC.User user = messagesController.getUser(peerId);
+                    TLRPC.User user = org.telegram.messenger.AlkuGramSendAsAccount.userFor(currentAccount, peerId);
                     if (user != null) {
+                        senderView.title.setEllipsize(TextUtils.TruncateAt.END);
                         senderView.title.setText(UserObject.getUserName(user));
                         senderView.subtitle.setText(LocaleController.getString(R.string.VoipGroupPersonalAccount));
                         senderView.avatar.setAvatar(user);
+                        // AlkuGram: another signed-in account's row; locked (with a lock) without the subscription.
+                        if (org.telegram.messenger.AlkuGramSendAsAccount.otherAccountOfUser(currentAccount, peerId) >= 0) {
+                            final boolean locked = !org.telegram.messenger.AlkuGramSendAsAccount.isUnlocked();
+                            senderView.subtitle.setText(org.telegram.messenger.AlkuGramSendAsAccount.subtitle(locked));
+                            if (locked) {
+                                SpannableString str = new SpannableString(TextUtils.ellipsize(UserObject.getUserName(user), senderView.title.getPaint(), maxWidth - AndroidUtilities.dp(100), TextUtils.TruncateAt.END) + " d");
+                                ColoredImageSpan span = new ColoredImageSpan(R.drawable.msg_mini_lock3);
+                                span.setTopOffset(1);
+                                span.setSize(AndroidUtilities.dp(14));
+                                span.setColorKey(Theme.key_windowBackgroundWhiteGrayText5);
+                                str.setSpan(span, str.length() - 1, str.length(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                                senderView.title.setEllipsize(null);
+                                senderView.title.setText(str);
+                            }
+                        }
                     }
                     senderView.avatar.setSelected(defPeer != null ? defPeer.user_id == peer.user_id : position == 0, false);
                 }
@@ -232,6 +260,14 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
         recyclerView.setOnItemClickListener((view, position) -> {
             TLRPC.TL_sendAsPeer peerObj = peers.get(position);
             if (clicked) {
+                return;
+            }
+            // AlkuGram: a locked other account offers the subscription instead of being chosen.
+            if (peerObj.peer != null && peerObj.peer.user_id != 0 && org.telegram.messenger.AlkuGramSendAsAccount.otherAccountOfUser(currentAccount, peerObj.peer.user_id) >= 0
+                    && !org.telegram.messenger.AlkuGramSendAsAccount.isUnlocked()) {
+                clicked = true;
+                startDismissAnimation();
+                org.telegram.messenger.AlkuGramSendAsAccount.presentOffer(parentFragment);
                 return;
             }
             if (peerObj.premium_required && !UserConfig.getInstance(UserConfig.selectedAccount).isPremium()) {

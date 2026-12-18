@@ -2023,6 +2023,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
 
             public void setColor(int topColor, int bottomColor) {
+                // AlkuGram (iOS 311): Settings icons go gray in the black-and-white theme.
+                topColor = org.telegram.messenger.AlkuGramMonochrome.iconColor(topColor);
+                bottomColor = org.telegram.messenger.AlkuGramMonochrome.iconColor(bottomColor);
                 gradient = new LinearGradient(0, 0, 0, dp(28), new int[] { topColor, bottomColor }, new float[] { 0, 1 }, Shader.TileMode.CLAMP);
                 paint.setShader(gradient);
             }

@@ -85,6 +85,18 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         recyclerView.setPadding(AndroidUtilities.dp(12), 0, AndroidUtilities.dp(12), 0);
         recyclerView.setOnItemClickListener((view, position) -> {
             ChatThemeBottomSheet.ChatThemeItem chatTheme = adapter.items.get(position);
+            // AlkuGram (iOS 311): the Monochrome card only sets its flag over the theme chosen before, so leaving it
+            // brings that theme back. Any other card clears the flag.
+            if (alkuMonochromeTheme != null && chatTheme.chatTheme == alkuMonochromeTheme) {
+                if (!org.telegram.messenger.AlkuGramMonochrome.isEnabled()) {
+                    org.telegram.messenger.AlkuGramMonochrome.setEnabled(true, view);
+                }
+                markSelected(position, view);
+                return;
+            }
+            if (org.telegram.messenger.AlkuGramMonochrome.isEnabled()) {
+                org.telegram.messenger.AlkuGramConfig.setBoolean(org.telegram.messenger.AlkuGramConfig.KEY_MONOCHROME_THEME, false);
+            }
             Theme.ThemeInfo info = chatTheme.chatTheme.getThemeInfo(themeIndex);
             int accentId = -1;
             if (chatTheme.chatTheme.getEmoticonOrSlug().equals("\uD83C\uDFE0") || chatTheme.chatTheme.getEmoticonOrSlug().equals("\uD83C\uDFA8")) {
@@ -109,19 +121,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
 
             Theme.switchThemeWithReveal(info, false, accentId, view);
 
-            selectedPosition = position;
-            for (int i = 0; i < adapter.items.size(); i++) {
-                adapter.items.get(i).isSelected = i == selectedPosition;
-            }
-            adapter.setSelectedItem(selectedPosition);
-
-            for (int i = 0; i < recyclerView.getChildCount(); i++) {
-                ThemeSmallPreviewView child = (ThemeSmallPreviewView) recyclerView.getChildAt(i);
-                if (child != view) {
-                    child.cancelAnimation();
-                }
-            }
-            ((ThemeSmallPreviewView) view).playEmojiAnimation();
+            markSelected(position, view);
 
             if (info != null) {
                 SharedPreferences.Editor editor = ApplicationLoader.applicationContext.getSharedPreferences("themeconfig", Activity.MODE_PRIVATE).edit();
@@ -253,6 +253,14 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
                 ChatThemeBottomSheet.ChatThemeItem item = new ChatThemeBottomSheet.ChatThemeItem(chatTheme);
                 item.themeIndex = !Theme.isCurrentThemeDay() ? 2 : 0;
                 themes.add(item);
+
+                // AlkuGram (iOS 311): the black-and-white theme of Telegram for macOS, after the first card.
+                alkuMonochromeTheme = createMonochromePreview(parentFragment.getCurrentAccount());
+                if (alkuMonochromeTheme != null) {
+                    ChatThemeBottomSheet.ChatThemeItem monochromeItem = new ChatThemeBottomSheet.ChatThemeItem(alkuMonochromeTheme);
+                    monochromeItem.themeIndex = !Theme.isCurrentThemeDay() ? 2 : 0;
+                    themes.add(Math.min(1, themes.size()), monochromeItem);
+                }
             }
 
             adapter.setItems(themes);
@@ -336,12 +344,72 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         updateSelectedPosition();
     }
 
+    private void markSelected(int position, View view) {
+        selectedPosition = position;
+        for (int i = 0; i < adapter.items.size(); i++) {
+            adapter.items.get(i).isSelected = i == selectedPosition;
+        }
+        adapter.setSelectedItem(selectedPosition);
+
+        for (int i = 0; i < recyclerView.getChildCount(); i++) {
+            ThemeSmallPreviewView child = (ThemeSmallPreviewView) recyclerView.getChildAt(i);
+            if (child != view) {
+                child.cancelAnimation();
+            }
+        }
+        ((ThemeSmallPreviewView) view).playEmojiAnimation();
+    }
+
+    /** AlkuGram: the Monochrome card (iOS 311), or null. */
+    private EmojiThemes alkuMonochromeTheme;
+
+    /** The Monochrome card: light for indices 0–1, dark for 2–3, drawn with the macOS black-and-white palette. */
+    private static EmojiThemes createMonochromePreview(int currentAccount) {
+        Theme.ThemeInfo day = Theme.getTheme("Blue");
+        Theme.ThemeInfo night = Theme.getTheme("Night");
+        if (night == null) {
+            night = Theme.getTheme("Dark Blue");
+        }
+        if (day == null || night == null) {
+            return null;
+        }
+        EmojiThemes theme = new EmojiThemes(currentAccount);
+        theme.emoji = "\uD83D\uDDA4";
+        theme.key = org.telegram.ui.ActionBar.theme.ThemeKey.ofEmoticon(theme.emoji);
+        theme.chatTheme = TLRPC.ChatTheme.ofEmoticon(theme.emoji);
+        for (int i = 0; i < 4; i++) {
+            final boolean dark = i >= 2;
+            EmojiThemes.ThemeItem item = new EmojiThemes.ThemeItem();
+            item.themeInfo = dark ? night : day;
+            // No accent of the theme: a plain background without its pattern.
+            item.accentId = Integer.MIN_VALUE;
+            final int[] colors = org.telegram.messenger.AlkuGramMonochrome.previewColors(dark);
+            item.inBubbleColor = colors[0];
+            item.outBubbleColor = colors[1];
+            item.outLineColor = colors[2];
+            item.patternBgColor = colors[3];
+            theme.items.add(item);
+        }
+        return theme;
+    }
+
     private void updateSelectedPosition() {
         if (adapter.items == null) {
             return;
         }
         selectedPosition = -1;
-        for (int i = 0; i < adapter.items.size(); i++) {
+        if (alkuMonochromeTheme != null && org.telegram.messenger.AlkuGramMonochrome.isEnabled()) {
+            for (int i = 0; i < adapter.items.size(); i++) {
+                if (adapter.items.get(i).chatTheme == alkuMonochromeTheme) {
+                    selectedPosition = i;
+                    break;
+                }
+            }
+        }
+        for (int i = 0; i < adapter.items.size() && selectedPosition == -1; i++) {
+            if (adapter.items.get(i).chatTheme == alkuMonochromeTheme) {
+                continue;
+            }
             TLRPC.TL_theme theme = adapter.items.get(i).chatTheme.getTlTheme(themeIndex);
             Theme.ThemeInfo themeInfo = adapter.items.get(i).chatTheme.getThemeInfo(themeIndex);
             if (theme != null) {

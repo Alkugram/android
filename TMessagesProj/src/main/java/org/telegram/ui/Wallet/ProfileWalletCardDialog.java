@@ -212,6 +212,31 @@ public class ProfileWalletCardDialog extends Dialog {
         card = new WalletCardComponent(getContext());
         card.setDiamondOnCard(true);
         card.setProfileCard(fragment.getCurrentAccount(), user, profileCard);
+        if (!isSelf && user != null) {
+            // AlkuGram: another user's card shows their published look (iOS AlkuGramCardAppearance), standard until it loads.
+            card.setAlkuSkinOverride(AlkuGramCardSkin.STANDARD, null);
+            final long userId = user.id;
+            AlkuGramCardAppearance.load(userId, appearance -> {
+                if (appearance == null || appearance.isStandard() || card == null) return;
+                if (appearance.skin.kind != AlkuGramCardSkin.Kind.MTW_CARD) {
+                    card.setAlkuSkinOverride(appearance.skin, null);
+                    return;
+                }
+                final android.content.Context context = getContext().getApplicationContext();
+                org.telegram.messenger.AlkuGramQueues.io.postRunnable(() -> {
+                    android.graphics.Bitmap art = null;
+                    try {
+                        art = AlkuGramMtwCardArtwork.image(context, appearance.traits, AlkuGramCardSkinStore.cardType(appearance.traits));
+                    } catch (Throwable e) {
+                        org.telegram.messenger.FileLog.e(e);
+                    }
+                    final android.graphics.Bitmap painted = art;
+                    org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
+                        if (painted != null && card != null) card.setAlkuSkinOverride(appearance.skin, painted);
+                    });
+                });
+            });
+        }
         card.setCardOnClickListener(v -> {
             if (dismissing) return;
             if (isSelf) {

@@ -64,7 +64,11 @@ class BasePlugin:
         _host.set_setting(self.id, key, value)
 
     def export_settings(self):
-        return dict(_host._settings(self.id))
+        settings = _host._settings(self.id)
+        copied = {}
+        for key in settings:
+            copied[key] = settings[key]
+        return copied
 
     def import_settings(self, settings, reload_settings=True):
         for key in settings:

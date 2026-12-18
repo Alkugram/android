@@ -16366,6 +16366,43 @@ static Error* _eat_string(Lexer* self, c11_sbuf* buff, char quote, enum StringTy
                 // Special case for the often used \0 while we don't have full support for octal
                 // literals.
                 case '0': c11_sbuf__write_char(buff, '\0'); break;
+                // AlkuGram: JSON's "\/" and "\uXXXX" (json.loads goes through this lexer). A surrogate pair
+                // "😀" becomes one code point; the result is written as UTF-8.
+                case '/': c11_sbuf__write_char(buff, '/'); break;
+                case 'u': {
+                    const char* p_end = self->src->source->data + self->src->source->size;
+                    if(type == NORMAL_BYTES || p_end - self->curr_char < 4) {
+                        return LexerError(self, "invalid unicode escape");
+                    }
+                    char hex[5] = {eatchar(self), eatchar(self), eatchar(self), eatchar(self), '\0'};
+                    unsigned int code;
+                    if(sscanf(hex, "%4x", &code) != 1) { return LexerError(self, "invalid unicode escape"); }
+                    if(code >= 0xD800 && code <= 0xDBFF && p_end - self->curr_char >= 6 &&
+                       self->curr_char[0] == '\\' && self->curr_char[1] == 'u') {
+                        char low_hex[5] = {self->curr_char[2], self->curr_char[3], self->curr_char[4], self->curr_char[5], '\0'};
+                        unsigned int low;
+                        if(sscanf(low_hex, "%4x", &low) == 1 && low >= 0xDC00 && low <= 0xDFFF) {
+                            for(int i = 0; i < 6; i++) eatchar(self);
+                            code = 0x10000 + ((code - 0xD800) << 10) + (low - 0xDC00);
+                        }
+                    }
+                    if(code >= 0xD800 && code <= 0xDFFF) code = 0xFFFD;
+                    if(code <= 0x7F) {
+                        c11_sbuf__write_char(buff, (char)code);
+                    } else if(code <= 0x7FF) {
+                        c11_sbuf__write_char(buff, (char)(0xC0 | (code >> 6)));
+                        c11_sbuf__write_char(buff, (char)(0x80 | (code & 0x3F)));
+                    } else if(code <= 0xFFFF) {
+                        c11_sbuf__write_char(buff, (char)(0xE0 | (code >> 12)));
+                        c11_sbuf__write_char(buff, (char)(0x80 | ((code >> 6) & 0x3F)));
+                        c11_sbuf__write_char(buff, (char)(0x80 | (code & 0x3F)));
+                    } else {
+                        c11_sbuf__write_char(buff, (char)(0xF0 | (code >> 18)));
+                        c11_sbuf__write_char(buff, (char)(0x80 | ((code >> 12) & 0x3F)));
+                        c11_sbuf__write_char(buff, (char)(0x80 | ((code >> 6) & 0x3F)));
+                        c11_sbuf__write_char(buff, (char)(0x80 | (code & 0x3F)));
+                    }
+                } break;
                 case 'x': {
                     // check there are at least 2 chars can read
                     const char* p_end = self->src->source->data + self->src->source->size;

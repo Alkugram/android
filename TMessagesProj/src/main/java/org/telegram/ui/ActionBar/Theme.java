@@ -8812,6 +8812,15 @@ public class Theme {
                 return animatingColors.valueAt(index);
             }
         }
+        // AlkuGram (iOS 311): the black-and-white theme over the current one.
+        if (org.telegram.messenger.AlkuGramMonochrome.isEnabled()) {
+            return org.telegram.messenger.AlkuGramMonochrome.color(key, isDefault);
+        }
+        return alkuBaseColor(key, isDefault);
+    }
+
+    /** The theme's own color for {@code key} (with the "Дизайн iOS" colors), before the AlkuGram black-and-white theme. */
+    public static int alkuBaseColor(int key, boolean[] isDefault) {
         // AlkuGram "Дизайн iOS": the iOS colors for the interface keys.
         final int alkuIosColor = org.telegram.messenger.AlkuGramIosDesign.color(key);
         if (alkuIosColor != 0) {
@@ -9230,6 +9239,13 @@ public class Theme {
         isPatternWallpaper = settings.isPatternWallpaper != null ? settings.isPatternWallpaper : isPatternWallpaper;
         isCustomTheme = settings.isCustomTheme != null ? settings.isCustomTheme : isCustomTheme;
         patternIntensity = intensity;
+        // AlkuGram (iOS 311): the black-and-white theme replaces the chat background with its plain gray.
+        if (org.telegram.messenger.AlkuGramMonochrome.isEnabled()) {
+            settings.wallpaper = new ColorDrawable(org.telegram.messenger.AlkuGramMonochrome.chatBackground());
+            themedWallpaper = null;
+            isWallpaperMotion = false;
+            isPatternWallpaper = false;
+        }
         wallpaper = settings.wallpaper != null ? settings.wallpaper : wallpaper;
         Drawable drawable = settings.wallpaper;
         calcBackgroundColor(drawable, 1);

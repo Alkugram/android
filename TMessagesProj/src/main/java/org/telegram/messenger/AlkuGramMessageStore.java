@@ -146,8 +146,21 @@ public class AlkuGramMessageStore {
 
     /** Smart edit history: highlights a fragment that the latest edit added. */
     public static class SmartInsertedSpan extends ForegroundColorSpan {
-        public SmartInsertedSpan(int color) {
+        /** The link color key, read again when drawn so a theme switch recolors messages laid out before it. */
+        private final int colorKey;
+
+        public SmartInsertedSpan(int color, int colorKey) {
             super(color);
+            this.colorKey = colorKey;
+        }
+
+        @Override
+        public void updateDrawState(android.text.TextPaint textPaint) {
+            textPaint.setColor(Theme.getColor(colorKey));
+            // iOS 328: in the black-and-white theme the accent is gray like the text, so added words are underlined too.
+            if (AlkuGramMonochrome.isEnabled()) {
+                textPaint.setUnderlineText(true);
+            }
         }
     }
 
@@ -170,10 +183,11 @@ public class AlkuGramMessageStore {
             AlkuGramWordDiff diff = AlkuGramWordDiff.compute(history.get(history.size() - 1), messageObject.messageOwner.message);
             if (diff != null) {
                 SpannableStringBuilder smart = new SpannableStringBuilder(base);
-                int accent = Theme.getColor(messageObject.isOutOwner() ? Theme.key_chat_messageLinkOut : Theme.key_chat_messageLinkIn);
+                int accentKey = messageObject.isOutOwner() ? Theme.key_chat_messageLinkOut : Theme.key_chat_messageLinkIn;
+                int accent = Theme.getColor(accentKey);
                 for (int[] range : diff.inserted) {
                     if (range[0] >= 0 && range[0] + range[1] <= smart.length()) {
-                        smart.setSpan(new SmartInsertedSpan(accent), range[0], range[0] + range[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        smart.setSpan(new SmartInsertedSpan(accent, accentKey), range[0], range[0] + range[1], Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
                 }
                 // Insert from the end so earlier offsets stay valid.

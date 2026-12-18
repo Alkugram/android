@@ -760,12 +760,65 @@ public final class AlkuGramPython {
                 return null;
             }
             case "festive":
-                // alkugram_ui.set_festive / clear_festive: the NewYear Interface drawing is native (AlkuGramFestive).
-                AlkuGramFestive.apply(request.optBoolean("enabled", false), request.optJSONObject("values"));
+            case "ui_particles":
+            case "ui_filter":
+            case "ui_flow":
+                // alkugram_ui.set_festive / set_particles / set_screen_filter / set_flow: drawn natively, owned by the
+                // plugin that turned them on (AlkuGramUIEffects).
+                AlkuGramUIEffects.handle(command, request.optBoolean("enabled", false), request.optJSONObject("values"), request.isNull("owner") ? null : request.optString("owner", null));
                 return null;
+            case "ui_options":
+                // alkugram_ui.set_options (iOS: interface options a plugin overrides while loaded). Android has no
+                // matching overridable settings yet: accepted and ignored, so such plugins still load.
+                FileLog.d("AlkuGramPython: ui_options is not supported on Android yet");
+                return null;
+            case "plugin_unloaded": {
+                // The look a plugin turned on goes away with it, even if its on_plugin_unload doesn't undo it (iOS).
+                final String id = request.optString("id", "");
+                if (!TextUtils.isEmpty(id)) {
+                    AlkuGramUIEffects.removeOwner(id);
+                    AlkuGramBackground.setPluginRequest(id, null, 0);
+                    AlkuGramPluginMusic.removeAll(id);
+                }
+                return null;
+            }
+            case "hash": {
+                // hashlib: the digest of the bytes, as lowercase hex.
+                final JSONArray list = request.optJSONArray("bytes");
+                final byte[] bytes = new byte[list == null ? 0 : list.length()];
+                for (int i = 0; i < bytes.length; i++) {
+                    bytes[i] = (byte) list.optInt(i);
+                }
+                final String algorithm;
+                switch (request.optString("algorithm", "").toLowerCase(java.util.Locale.ROOT)) {
+                    case "md5": algorithm = "MD5"; break;
+                    case "sha1": algorithm = "SHA-1"; break;
+                    case "sha256": algorithm = "SHA-256"; break;
+                    case "sha512": algorithm = "SHA-512"; break;
+                    default: return "";
+                }
+                try {
+                    final byte[] digest = java.security.MessageDigest.getInstance(algorithm).digest(bytes);
+                    final StringBuilder hex = new StringBuilder(digest.length * 2);
+                    for (byte b : digest) {
+                        hex.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xFF));
+                    }
+                    return hex.toString();
+                } catch (Exception e) {
+                    return "";
+                }
+            }
             case "copy": {
                 final String text = request.optString("text");
                 AndroidUtilities.runOnUIThread(() -> AndroidUtilities.addToClipboard(text));
+                return null;
+            }
+            case "keep_alive": {
+                // alkugram_ui.keep_alive (iOS): keeps the app running in the background while the plugin asks.
+                final String owner = request.optString("owner", "");
+                if (!TextUtils.isEmpty(owner) && !"null".equals(owner)) {
+                    AlkuGramBackground.setPluginRequest(owner, request.optBoolean("enabled", false) ? request.optBoolean("always", false) : null, request.optInt("limit_minutes", 0));
+                }
                 return null;
             }
             case "keep_reply": {
@@ -846,10 +899,47 @@ public final class AlkuGramPython {
                 return null;
             }
             default:
+                if (command.startsWith("player.")) {
+                    // alkugram_player: the music player API, shared with JavaScript plugins.
+                    return AlkuGramPluginMusic.handle(request.isNull("owner") ? "" : request.optString("owner", ""), command, request);
+                }
                 FileLog.d("AlkuGramPython: unknown command " + command);
                 return null;
         }
     }
+
+    /**
+     * Runs {@code player_invoke} in the host module, which calls the plugin's own function (a button's on_click, its
+     * event listener, a service's search / resolve, a result callback) as that plugin.
+     */
+    static final AlkuGramPluginMusic.Runtime PLAYER_RUNTIME = (owner, payload, done) -> {
+        try {
+            payload.put("owner", owner);
+        } catch (Exception ignore) {
+        }
+        final String text = payload.toString();
+        queue.postRunnable(() -> {
+            Object value = null;
+            final Object[] result = call("player_invoke", text, 30000);
+            if ((Boolean) result[0]) {
+                final String error = String.valueOf(result[1]);
+                FileLog.d("AlkuGramPython " + owner + " player: " + error);
+                final String[] lines = error.trim().split("\n");
+                final JSONObject object = new JSONObject();
+                try {
+                    object.put("error", lines[lines.length - 1]);
+                } catch (Exception ignore) {
+                }
+                value = object;
+            } else {
+                value = AlkuGramPlugins.parsePlayerResult((String) result[1]);
+            }
+            if (done != null) {
+                final Object finalValue = value;
+                AndroidUtilities.runOnUIThread(() -> done.run(finalValue));
+            }
+        });
+    };
 
     private static void send(long dialogId, String text, int replyToId) {
         final int account = UserConfig.selectedAccount;

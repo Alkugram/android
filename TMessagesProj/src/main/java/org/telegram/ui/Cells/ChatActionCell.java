@@ -1697,6 +1697,35 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
             }
         }
 
+        // AlkuGram (iOS 316): a membership notice opens the user's profile wherever it is tapped, not only on the
+        // name, which can be empty or a single letter.
+        if (!result && delegate != null) {
+            if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                if (alkuMemberNoticeUserId(messageObject) != 0 && textLayout != null
+                        && lastTouchX >= textX - dp(12) && lastTouchX <= textX + textWidth + dp(12)
+                        && lastTouchY >= textY - dp(8) && lastTouchY <= textY + textHeight + dp(8)) {
+                    alkuMemberPressed = true;
+                    alkuMemberPressTime = android.os.SystemClock.elapsedRealtime();
+                    result = true;
+                }
+            } else if (alkuMemberPressed) {
+                if (event.getAction() == MotionEvent.ACTION_UP) {
+                    alkuMemberPressed = false;
+                    final long uid = alkuMemberNoticeUserId(messageObject);
+                    // A long press opened the message menu instead.
+                    if (uid != 0 && android.os.SystemClock.elapsedRealtime() - alkuMemberPressTime < android.view.ViewConfiguration.getLongPressTimeout()) {
+                        playSoundEffect(SoundEffectConstants.CLICK);
+                        delegate.needOpenUserProfile(uid);
+                    }
+                    result = true;
+                } else if (event.getAction() == MotionEvent.ACTION_CANCEL) {
+                    alkuMemberPressed = false;
+                } else {
+                    result = true;
+                }
+            }
+        }
+
         if (!result) {
             result = checkBotButtonMotionEvent(event);
         }
@@ -1706,6 +1735,31 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
         }
 
         return result;
+    }
+
+    private boolean alkuMemberPressed;
+    private long alkuMemberPressTime;
+
+    /** AlkuGram: the user a membership notice is about (who joined, or the one user added or removed); 0 otherwise. */
+    private static long alkuMemberNoticeUserId(MessageObject messageObject) {
+        if (messageObject == null || messageObject.messageOwner == null) {
+            return 0;
+        }
+        final TLRPC.MessageAction action = messageObject.messageOwner.action;
+        if (action instanceof TLRPC.TL_messageActionChatJoinedByLink || action instanceof TLRPC.TL_messageActionChatJoinedByRequest) {
+            final TLRPC.Peer from = messageObject.messageOwner.from_id;
+            return from instanceof TLRPC.TL_peerUser ? from.user_id : 0;
+        }
+        if (action instanceof TLRPC.TL_messageActionChatAddUser) {
+            if (action.user_id != 0) {
+                return action.user_id;
+            }
+            return action.users != null && action.users.size() == 1 ? action.users.get(0) : 0;
+        }
+        if (action instanceof TLRPC.TL_messageActionChatDeleteUser) {
+            return action.user_id;
+        }
+        return 0;
     }
 
     private void openPremiumGiftChannel() {

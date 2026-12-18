@@ -11,6 +11,23 @@ _schedule_counter = [0]
 _settings_cache = {}
 _loading = [None]
 _current_dialog = [None]
+# The plugin whose code is running now. Timers and API callbacks it starts are tagged with it, so they stop
+# when the plugin is turned off or deleted, and native state it set (alkugram_ui) is undone.
+_owner = [None]
+_scheduled_owner = {}
+_api_owner = {}
+
+def _run_as(pid, fn, *args):
+    # No try/finally: pocketpy doesn't support it.
+    previous = _owner[0]
+    _owner[0] = pid
+    try:
+        result = fn(*args)
+    except Exception as e:
+        _owner[0] = previous
+        raise e
+    _owner[0] = previous
+    return result
 
 def native(command, value):
     return _alku.native(command, json.dumps(value))
@@ -80,6 +97,8 @@ def schedule(fn, delay_ms):
     _schedule_counter[0] += 1
     token = _schedule_counter[0]
     _scheduled[token] = fn
+    if _owner[0] is not None:
+        _scheduled_owner[token] = _owner[0]
     native("schedule", {"token": token, "delay": delay_ms})
 
 def run_scheduled(payload):
@@ -87,29 +106,36 @@ def run_scheduled(payload):
     if token in _scheduled:
         fn = _scheduled[token]
         del _scheduled[token]
+        pid = _scheduled_owner.pop(token, None)
+        if pid is not None and pid not in _plugins:
+            return ""
         try:
-            fn()
+            _run_as(pid, fn)
         except Exception as e:
-            log("", "error", "scheduled task: " + str(e))
+            log(pid or "", "error", "scheduled task: " + str(e))
     return ""
 
 _api_callbacks = {}
 
 def register_api_callback(token, fn):
     _api_callbacks[token] = fn
+    if _owner[0] is not None:
+        _api_owner[token] = _owner[0]
 
 def clear_api_callback(token):
     if token in _api_callbacks:
         del _api_callbacks[token]
+    _api_owner.pop(token, None)
 
 def api_result(payload):
     data = json.loads(payload)
     token = data.get("token")
     fn = _api_callbacks.pop(token, None)
-    if fn is None:
+    pid = _api_owner.pop(token, None)
+    if fn is None or (pid is not None and pid not in _plugins):
         return ""
     try:
-        fn(data.get("result"), data.get("error"))
+        _run_as(pid, fn, data.get("result"), data.get("error"))
     except Exception as e:
         log("", "error", "send_request: " + str(e))
     return ""
@@ -140,7 +166,7 @@ def load_plugin(payload):
     plugin.id = pid
     plugin.logger = Logger(pid)
     _plugins[pid] = plugin
-    plugin.on_plugin_load()
+    _run_as(pid, plugin.on_plugin_load)
     return "ok"
 
 def unload_plugin(pid):
@@ -148,9 +174,21 @@ def unload_plugin(pid):
         plugin = _plugins[pid]
         del _plugins[pid]
         try:
-            plugin.on_plugin_unload()
+            _run_as(pid, plugin.on_plugin_unload)
         except Exception as e:
             log(pid, "error", "on_plugin_unload: " + str(e))
+    for token in list(_scheduled_owner.keys()):
+        if _scheduled_owner[token] == pid:
+            del _scheduled_owner[token]
+            if token in _scheduled:
+                del _scheduled[token]
+    for token in list(_api_owner.keys()):
+        if _api_owner[token] == pid:
+            del _api_owner[token]
+            if token in _api_callbacks:
+                del _api_callbacks[token]
+    # Whatever native look the plugin turned on goes away with it, even if its on_plugin_unload forgot.
+    native("plugin_unloaded", {"id": pid})
     i = len(_send_hooks) - 1
     while i >= 0:
         if _send_hooks[i][1] == pid:
@@ -161,6 +199,8 @@ def unload_plugin(pid):
             del _menu_items[item_id]
     if pid in _settings_cache:
         del _settings_cache[pid]
+    if pid in _player_handlers:
+        del _player_handlers[pid]
     return ""
 
 def has_send_hooks(payload):
@@ -215,7 +255,7 @@ def on_send(payload):
         if pid not in _plugins:
             continue
         try:
-            result = _plugins[pid].on_send_message_hook(data["account"], params)
+            result = _run_as(pid, _plugins[pid].on_send_message_hook, data["account"], params)
         except Exception as e:
             log(pid, "error", "on_send_message_hook: " + str(e))
             continue
@@ -309,8 +349,10 @@ def menu_click(payload):
         context["dialog_id"] = data["message"]["dialog_id"]
         _current_dialog[0] = data["message"]["dialog_id"]
         context["dialogId"] = data["message"]["dialog_id"]
+    if entry[0] not in _plugins:
+        return ""
     try:
-        entry[1].on_click(context)
+        _run_as(entry[0], entry[1].on_click, context)
     except Exception as e:
         log(entry[0], "error", "menu item: " + str(e))
     return ""
@@ -347,15 +389,82 @@ def settings_set(payload):
     pid = data["id"]
     key = data["key"]
     value = data["value"]
+    # A deleted or disabled plugin keeps no settings: a page left open must not write them back.
+    if pid not in _plugins:
+        return ""
     set_setting(pid, key, value)
     for row in _setting_rows(pid):
         if getattr(row, "key", None) == key:
             callback = getattr(row, "on_change", None)
             if callback is not None:
                 try:
-                    callback(value)
+                    _run_as(pid, callback, value)
                 except Exception as e:
                     log(pid, "error", "on_change: " + str(e))
+    return ""
+
+# alkugram_player: the functions each plugin gave the music player (button taps, its event listener, its music
+# services, result callbacks), by plugin. The app calls player_invoke to run one; unloading the plugin drops them.
+_player_handlers = {}
+_player_counter = [0]
+
+def player_slot(pid):
+    slot = _player_handlers.get(pid)
+    if slot is None:
+        slot = {"buttons": {}, "providers": {}, "listener": None, "callbacks": {}}
+        _player_handlers[pid] = slot
+    return slot
+
+def player_callback(pid, fn):
+    _player_counter[0] += 1
+    token = _player_counter[0]
+    if fn is not None:
+        player_slot(pid)["callbacks"][str(token)] = fn
+    return token
+
+def player_invoke(payload):
+    data = json.loads(payload)
+    pid = data.get("owner")
+    if pid not in _plugins or pid not in _player_handlers:
+        return ""
+    slot = _player_handlers[pid]
+    kind = data.get("kind")
+    if kind == "search" or kind == "resolve":
+        provider = slot["providers"].get(data.get("provider"))
+        if provider is None:
+            return json.dumps({"error": "no such service"})
+        try:
+            if kind == "search":
+                result = _run_as(pid, provider["search"], data.get("query", ""), data.get("page", 0))
+                if result is None:
+                    result = []
+                return json.dumps(list(result))
+            fn = provider.get("resolve")
+            if fn is None:
+                return ""
+            result = _run_as(pid, fn, data.get("track"))
+            if result is None:
+                return ""
+            return json.dumps(result)
+        except Exception as e:
+            log(pid, "error", "player " + str(kind) + ": " + str(e))
+            return json.dumps({"error": str(e)})
+    fn = None
+    args = []
+    if kind == "button":
+        fn = slot["buttons"].get(data.get("id"))
+        args = [data.get("track")]
+    elif kind == "event":
+        fn = slot["listener"]
+        args = [data.get("event"), data.get("data")]
+    elif kind == "callback":
+        fn = slot["callbacks"].pop(str(data.get("token")), None)
+        args = [data.get("result")]
+    if fn is not None:
+        try:
+            _run_as(pid, fn, *args)
+        except Exception as e:
+            log(pid, "error", "player " + str(kind) + ": " + str(e))
     return ""
 
 def settings_click(payload):
@@ -366,7 +475,7 @@ def settings_click(payload):
         callback = getattr(rows[index], "on_click", None)
         if callback is not None:
             try:
-                callback(None)
+                _run_as(data["id"], callback, None)
             except Exception as e:
                 log(data["id"], "error", "on_click: " + str(e))
     return ""

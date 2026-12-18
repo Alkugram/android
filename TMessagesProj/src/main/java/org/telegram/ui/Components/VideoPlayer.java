@@ -213,6 +213,30 @@ public class VideoPlayer implements Player.Listener, VideoListener, AnalyticsLis
         this(true, false);
     }
 
+    /** AlkuGram: a plugin's music-service stream needs its own http headers (auth tokens, referer, user agent). */
+    public void alkuSetHttpHeaders(java.util.Map<String, String> headers) {
+        if (headers == null || headers.isEmpty()) {
+            return;
+        }
+        final java.util.HashMap<String, String> properties = new java.util.HashMap<>();
+        String userAgent = "Mozilla/5.0 (X11; Linux x86_64; rv:10.0) Gecko/20150101 Firefox/47.0 (Chrome)";
+        for (java.util.Map.Entry<String, String> entry : headers.entrySet()) {
+            if ("user-agent".equalsIgnoreCase(entry.getKey())) {
+                userAgent = entry.getValue();
+            } else {
+                properties.put(entry.getKey(), entry.getValue());
+            }
+        }
+        mediaDataSourceFactory = new ExtendedDefaultDataSourceFactory(ApplicationLoader.applicationContext, null,
+            new androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                .setUserAgent(userAgent)
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(properties));
+        dashMediaSourceFactory = null;
+        hlsMediaSourceFactory = null;
+        progressiveMediaSourceFactory = null;
+    }
+
     static int playerCounter = 0;
     public VideoPlayer(boolean pauseOther, boolean audioDisabled) {
         this.audioDisabled = audioDisabled;

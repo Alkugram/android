@@ -411,6 +411,16 @@ public class ChatActivityEnterView extends FrameLayout implements
             return false;
         }
 
+        /** AlkuGram: another signed-in account chosen in "Send as" (AlkuGramSendAsAccount), shown on the button. */
+        default TLRPC.Peer alkuSendAsAccountPeer() {
+            return null;
+        }
+
+        /** AlkuGram: true when {@code peer} is another signed-in account's row, chosen locally (not on the server). */
+        default boolean alkuSelectSendAsAccount(long dialogId, TLRPC.Peer peer) {
+            return false;
+        }
+
         default TL_stories.StoryItem getReplyToStory() {
             return null;
         }
@@ -1909,7 +1919,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             float progressToSeekbarStep1 = 0f;
             float progressToSeekbarStep2 = 0;
             float exitProgress2 = 0f;
-            float hidePause = hidePauseT.set(isInVideoMode && millisecondsRecorded >= org.telegram.messenger.AlkuGramConfig.roundVideoMaxMs() - 1_000);
+            float hidePause = hidePauseT.set(isInVideoMode && millisecondsRecorded >= org.telegram.messenger.AlkuGramConfig.roundVideoRecordLimitMs() - 1_000);
 
             if (transformToSeekbar != 0 && audioTimelineView != null) {
                 float step1Time = 0.38f;
@@ -6772,6 +6782,10 @@ public class ChatActivityEnterView extends FrameLayout implements
                 if (defPeer == null && delegate.getSendAsPeers() != null && !delegate.getSendAsPeers().peers.isEmpty()) {
                     defPeer = delegate.getSendAsPeers().peers.get(0).peer;
                 }
+                final TLRPC.Peer alkuAccountPeer = isLiveComment ? null : delegate.alkuSendAsAccountPeer();
+                if (alkuAccountPeer != null) {
+                    defPeer = alkuAccountPeer;
+                }
                 final boolean isChannel = ChatObject.isChannelAndNotMegaGroup(controller.getChat(-dialog_id));
 
                 ViewGroup fl;
@@ -6783,12 +6797,14 @@ public class ChatActivityEnterView extends FrameLayout implements
 
                 senderSelectPopupWindow = new SenderSelectPopup(getContext(), parentFragment, controller, isChannel, defPeer, delegate.getSendAsPeers(), (recyclerView, senderView, peer) -> {
                     if (senderSelectPopupWindow == null) return;
-                    if (chatFull != null) {
+                    // AlkuGram: another signed-in account is chosen locally; the server's "send as" stays as it was.
+                    final boolean alkuAccountRow = !isLiveComment && delegate != null && delegate.alkuSelectSendAsAccount(dialog_id, peer);
+                    if (chatFull != null && !alkuAccountRow) {
                         chatFull.default_send_as = peer;
                     }
                     updateSendAsButton();
 
-                    if (delegate == null || !delegate.setDefaultSendAs(dialog_id, DialogObject.getPeerDialogId(peer))) {
+                    if (!alkuAccountRow && (delegate == null || !delegate.setDefaultSendAs(dialog_id, DialogObject.getPeerDialogId(peer)))) {
                         controller.setDefaultSendAs(dialog_id, DialogObject.getPeerDialogId(peer));
                     }
 
@@ -12043,6 +12059,11 @@ public class ChatActivityEnterView extends FrameLayout implements
                     }, 200);
                 }
                 lastTypingTimeSend = 0;
+            } else if (alkuOutgoingCancelled) {
+                alkuOutgoingCancelled = false;
+                if (messageEditText != null) {
+                    messageEditText.setText("");
+                }
             } else if (forceShowSendButton) {
                 if (delegate != null) {
                     delegate.onMessageSend(null, notify, scheduleDate, scheduleRepeatPeriod, payStars);
@@ -12443,7 +12464,10 @@ public class ChatActivityEnterView extends FrameLayout implements
         }
     }
 
+    private boolean alkuOutgoingCancelled;
+
     public boolean processSendingText(CharSequence text, boolean notify, int scheduleDate, int scheduleRepeatPeriod, long payStars) {
+        alkuOutgoingCancelled = false;
         if (replyingQuote != null && parentFragment != null && replyingQuote.outdated) {
             parentFragment.showQuoteMessageUpdate();
             return false;
@@ -12469,6 +12493,8 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
             CharSequence processed = org.telegram.messenger.AlkuGramPlugins.processOutgoingStyled(text, fieldEntities, dialog_id, chatTitle, replyingMessageObject);
             if (processed == null) {
+                // A plugin cancelled the send: like iOS, the command leaves the composer (see sendMessageInternal).
+                alkuOutgoingCancelled = true;
                 return false;
             }
             if (processed == org.telegram.messenger.AlkuGramPlugins.PENDING) {
@@ -16173,6 +16199,10 @@ public class ChatActivityEnterView extends FrameLayout implements
         if (defPeer == null && delegate.getSendAsPeers() != null && !delegate.getSendAsPeers().peers.isEmpty()) {
             defPeer = delegate.getSendAsPeers().peers.get(0).peer;
         }
+        final TLRPC.Peer alkuAccountPeer = isLiveComment ? null : delegate.alkuSendAsAccountPeer();
+        if (alkuAccountPeer != null) {
+            defPeer = alkuAccountPeer;
+        }
         final boolean isVisible = !forceHide && defPeer != null
             && (delegate.getSendAsPeers() == null || delegate.getSendAsPeers().peers.size() > 1)
             && !isEditingMessage() && !isRecordingAudioVideo()
@@ -16191,7 +16221,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                     senderSelectView.setContentDescription(LocaleController.formatString(R.string.AccDescrSendAs, ch.title));
                 }
             } else {
-                TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(defPeer.user_id);
+                // AlkuGram: another signed-in account may be unknown to this one: its own copy then.
+                TLRPC.User user = org.telegram.messenger.AlkuGramSendAsAccount.userFor(currentAccount, defPeer.user_id);
                 if (user != null && senderSelectView != null) {
                     senderSelectView.setAvatar(user);
                     senderSelectView.setContentDescription(LocaleController.formatString(R.string.AccDescrSendAs, ContactsController.formatName(user.first_name, user.last_name)));
@@ -19443,7 +19474,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             int ms = (int) (t % 1000L) / 10;
 
             if (isInVideoMode()) {
-                if (t >= org.telegram.messenger.AlkuGramConfig.roundVideoMaxMs() - 500 && !stoppedInternal) {
+                if (t >= org.telegram.messenger.AlkuGramConfig.roundVideoRecordLimitMs() - 500 && !stoppedInternal) {
                     startedDraggingX = -1;
                     delegate.needStartRecordVideo(3, true, 0, 0, voiceOnce ? 0x7FFFFFFF : 0, effectId, 0);
                     sendButton.setEffect(effectId = 0);

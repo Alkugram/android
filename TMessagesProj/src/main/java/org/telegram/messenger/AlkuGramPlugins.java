@@ -95,6 +95,8 @@ public class AlkuGramPlugins {
         "  react: function (chatId, messageId, emoji) { __host(\"react\", [Number(chatId), Number(messageId), emoji == null ? \"\" : String(emoji)]); },\n" +
         "  notify: function (title, text) { __host(\"notify\", [String(title), String(text)]); },\n" +
         "  toast: function (text) { __host(\"toast\", [String(text)]); },\n" +
+        "  log: function () { __host(\"log\", [Array.prototype.map.call(arguments, String).join(\" \")]); },\n" +
+        "  keepAlive: function (enabled, options) { var o = options && typeof options === \"object\" ? options : {}; __host(\"keepAlive\", [!!enabled, o.always === true, typeof o.limitMinutes === \"number\" ? o.limitMinutes : 0]); },\n" +
         "  copy: function (text) { __host(\"copy\", [String(text)]); },\n" +
         "  sendRequest: function (request, params, fn) {\n" +
         "    var body = request; var cb = params;\n" +
@@ -194,7 +196,166 @@ public class AlkuGramPlugins {
         "}\n" +
         "function __alkuScreenChange(id, key, value) { (__lastRows[id] || []).forEach(function (r) { if (r && r.key === key && typeof r.onChange === \"function\") r.onChange(value); }); }\n" +
         "function __alkuScreenClick(id, index) { var r = (__lastRows[id] || [])[index]; if (r && typeof r.onClick === \"function\") r.onClick(); }\n" +
-        "function __alkuHasSettings() { return __screens.settings !== undefined; }\n";
+        "function __alkuHasSettings() { return __screens.settings !== undefined; }\n" +
+        "// AlkuGram.player: the music player API (as on iOS), shared with Python's alkugram_player.\n" +
+        "function __nativePlayer(command, json) { var r = __alkuHost(\"player\", JSON.stringify([command, json])); return r === undefined || r === null ? \"\" : r; }\n" +
+        "var __playerHandlers = { buttons: {}, providers: {}, listener: null, callbacks: {}, next: 0 };\n" +
+        "function __playerCall(command, payload) {\n" +
+        "  var raw = __nativePlayer(\"player.\" + command, JSON.stringify(payload || {}));\n" +
+        "  return raw ? JSON.parse(raw) : null;\n" +
+        "}\n" +
+        "function __playerAwait(command, payload) {\n" +
+        "  return new Promise(function (resolve) {\n" +
+        "    __playerHandlers.next += 1;\n" +
+        "    payload.token = __playerHandlers.next;\n" +
+        "    __playerHandlers.callbacks[payload.token] = resolve;\n" +
+        "    __playerCall(command, payload);\n" +
+        "  });\n" +
+        "}\n" +
+        "function __playerControl(action, value) { __playerCall(\"control\", { action: action, value: value }); }\n" +
+        "AlkuGram.player = {\n" +
+        "  setStyle: function (style) {\n" +
+        "    var values = {};\n" +
+        "    Object.keys(style || {}).forEach(function (key) {\n" +
+        "      var snake = key.replace(/[A-Z]/g, function (c) { return \"_\" + c.toLowerCase(); });\n" +
+        "      values[snake] = style[key];\n" +
+        "    });\n" +
+        "    if (Object.keys(values).length === 0) { values.background = \"cover\"; }\n" +
+        "    __playerCall(\"style\", { values: values });\n" +
+        "  },\n" +
+        "  clearStyle: function () { __playerCall(\"style\", { values: {} }); },\n" +
+        "  addButton: function (id, title, onClick, options) {\n" +
+        "    __playerHandlers.buttons[String(id)] = onClick;\n" +
+        "    __playerCall(\"add_button\", { id: String(id), title: String(title), icon: options && options.icon });\n" +
+        "  },\n" +
+        "  removeButton: function (id) {\n" +
+        "    delete __playerHandlers.buttons[String(id)];\n" +
+        "    __playerCall(\"remove_button\", { id: String(id) });\n" +
+        "  },\n" +
+        "  on: function (fn, options) {\n" +
+        "    __playerHandlers.listener = fn;\n" +
+        "    __playerCall(\"listen\", { enabled: true, position: !!(options && options.position) });\n" +
+        "  },\n" +
+        "  off: function () { __playerHandlers.listener = null; __playerCall(\"listen\", { enabled: false }); },\n" +
+        "  current: function () { var data = __playerCall(\"current\"); return data && data.track ? data : null; },\n" +
+        "  info: function () { return __playerCall(\"info\"); },\n" +
+        "  play: function () { __playerControl(\"play\"); },\n" +
+        "  pause: function () { __playerControl(\"pause\"); },\n" +
+        "  toggle: function () { __playerControl(\"toggle\"); },\n" +
+        "  next: function () { __playerControl(\"next\"); },\n" +
+        "  previous: function () { __playerControl(\"previous\"); },\n" +
+        "  seek: function (seconds) { __playerControl(\"seek\", Number(seconds)); },\n" +
+        "  stop: function () { __playerControl(\"stop\"); },\n" +
+        "  registerProvider: function (provider) {\n" +
+        "    var id = String(provider.id);\n" +
+        "    __playerHandlers.providers[id] = provider;\n" +
+        "    __playerCall(\"register_provider\", { id: id, name: String(provider.name || id), icon: provider.icon, resolve: typeof provider.resolve === \"function\" });\n" +
+        "  },\n" +
+        "  unregisterProvider: function (id) {\n" +
+        "    delete __playerHandlers.providers[String(id)];\n" +
+        "    __playerCall(\"unregister_provider\", { id: String(id) });\n" +
+        "  },\n" +
+        "  openSearch: function (providerId, query) { __playerCall(\"open_search\", { provider: providerId, query: query }); },\n" +
+        "  addTab: function (providerId) { __playerCall(\"add_tab\", { provider: providerId }); },\n" +
+        "  removeTab: function (providerId) { __playerCall(\"remove_tab\", { provider: providerId }); },\n" +
+        "  playTracks: function (tracks, options) {\n" +
+        "    options = options || {};\n" +
+        "    __playerCall(\"play\", { tracks: tracks, start: options.start || 0, provider: options.provider, open: options.open !== false });\n" +
+        "  },\n" +
+        "  sendTrack: function (track, options) {\n" +
+        "    options = options || {};\n" +
+        "    return __playerAwait(\"send\", { track: track, peer: options.peer, provider: options.provider });\n" +
+        "  },\n" +
+        "  openAuth: function (url, callbackScheme, options) {\n" +
+        "    return __playerAwait(\"auth\", { url: String(url), scheme: callbackScheme, ephemeral: !!(options && options.ephemeral) }).then(function (result) {\n" +
+        "      if (result && result.url) { return result.url; }\n" +
+        "      throw new Error((result && result.error) || \"failed\");\n" +
+        "    });\n" +
+        "  },\n" +
+        "  openUrl: function (url) { __playerCall(\"open_url\", { url: String(url) }); }\n" +
+        "};\n" +
+        "// Called by the app: runs the plugin's own function for the player and reports what it returned.\n" +
+        "globalThis.__alkuPlayerInvoke = function (json, done) {\n" +
+        "  var data = JSON.parse(json);\n" +
+        "  function finish(value) { done(value === undefined || value === null ? \"\" : JSON.stringify(value)); }\n" +
+        "  function fail(error) { done(JSON.stringify({ error: String((error && error.message) || error) })); }\n" +
+        "  try {\n" +
+        "    if (data.kind === \"search\" || data.kind === \"resolve\") {\n" +
+        "      var provider = __playerHandlers.providers[data.provider];\n" +
+        "      if (!provider) { fail(\"no such service\"); return; }\n" +
+        "      var result = data.kind === \"search\" ? provider.search(data.query, data.page) : (provider.resolve ? provider.resolve(data.track) : null);\n" +
+        "      Promise.resolve(result).then(function (value) { finish(data.kind === \"search\" ? (value || []) : value); }, fail);\n" +
+        "      return;\n" +
+        "    }\n" +
+        "    if (data.kind === \"button\") {\n" +
+        "      var onClick = __playerHandlers.buttons[data.id];\n" +
+        "      if (onClick) { onClick(data.track); }\n" +
+        "    } else if (data.kind === \"event\") {\n" +
+        "      if (__playerHandlers.listener) { __playerHandlers.listener(data.event, data.data); }\n" +
+        "    } else if (data.kind === \"callback\") {\n" +
+        "      var callback = __playerHandlers.callbacks[data.token];\n" +
+        "      delete __playerHandlers.callbacks[data.token];\n" +
+        "      if (callback) { callback(data.result); }\n" +
+        "    }\n" +
+        "  } catch (e) {\n" +
+        "    console.log(\"player \" + data.kind + \": \" + e);\n" +
+        "  }\n" +
+        "  finish(null);\n" +
+        "};\n" +
+        "function __alkuPlayerRun(json, token) { __alkuPlayerInvoke(json, function (r) { __host(\"playerDone\", [token, r]); }); }\n" +
+        "// Loom screens (as on iOS): Loom source drawn natively. The document talks back with emit(name, ...): the event goes to\n" +
+        "// options.onEvent(name, args, screen); emit(\"setting\", key, value) also saves the plugin setting.\n" +
+        "var __loomScreens = {}; var __loomSettingsOptions = null;\n" +
+        "function __loomCall(command, payload) {\n" +
+        "  var reply = __host(\"loom\", [command, payload]) || {};\n" +
+        "  if (reply.error) { throw new Error(\"Loom: \" + reply.error); }\n" +
+        "  return reply;\n" +
+        "}\n" +
+        "function __loomHandle(id) {\n" +
+        "  return {\n" +
+        "    id: id,\n" +
+        "    set: function (name, value) { __loomCall(\"set\", { id: id, name: String(name), value: value === undefined ? null : value }); },\n" +
+        "    close: function () { __loomCall(\"close\", { id: id }); }\n" +
+        "  };\n" +
+        "}\n" +
+        "globalThis.__alkuLoomEvent = function (id, name, args) {\n" +
+        "  var options = __loomScreens[id] || (/#settings$/.test(id) ? __loomSettingsOptions : null);\n" +
+        "  if (!options) { return; }\n" +
+        "  if (name === \"setting\" && args.length >= 2) { AlkuGram.storage.set(String(args[0]), args[1]); }\n" +
+        "  if (name === \"close\") {\n" +
+        "    delete __loomScreens[id];\n" +
+        "    if (options.onClose) { options.onClose(); }\n" +
+        "    return;\n" +
+        "  }\n" +
+        "  if (options.onEvent) { options.onEvent(name, args, __loomHandle(id)); }\n" +
+        "};\n" +
+        "globalThis.__alkuLoomSettingsState = function () {\n" +
+        "  var state = __loomSettingsOptions && __loomSettingsOptions.state;\n" +
+        "  if (typeof state === \"function\") { state = state(); }\n" +
+        "  return JSON.stringify(state || {});\n" +
+        "};\n" +
+        "AlkuGram.ui.openLoom = function (source, options) {\n" +
+        "  options = options || {};\n" +
+        "  var state = typeof options.state === \"function\" ? options.state() : (options.state || {});\n" +
+        "  var reply = __loomCall(\"open\", { source: String(source), title: options.title, state: state });\n" +
+        "  __loomScreens[reply.id] = options;\n" +
+        "  return __loomHandle(reply.id);\n" +
+        "};\n" +
+        "// AlkuGram.ui.setFestive / setParticles / setFilter / setFlow (as on iOS): the native effects Python's alkugram_ui\n" +
+        "// drives, owned by this plugin and turned off when it unloads. Values use the same keys as Python.\n" +
+        "function __nativeUI(command, enabled, values) { __host(\"nativeUI\", [command, !!enabled, values || {}]); }\n" +
+        "AlkuGram.ui.setFestive = function (values) { __nativeUI(\"festive\", true, values); };\n" +
+        "AlkuGram.ui.clearFestive = function () { __nativeUI(\"festive\", false); };\n" +
+        "AlkuGram.ui.setParticles = function (values) { __nativeUI(\"ui_particles\", true, values); };\n" +
+        "AlkuGram.ui.clearParticles = function () { __nativeUI(\"ui_particles\", false); };\n" +
+        "AlkuGram.ui.setFilter = function (values) { __nativeUI(\"ui_filter\", true, values); };\n" +
+        "AlkuGram.ui.clearFilter = function () { __nativeUI(\"ui_filter\", false); };\n" +
+        "AlkuGram.ui.setFlow = function (values) { __nativeUI(\"ui_flow\", true, values); };\n" +
+        "AlkuGram.ui.clearFlow = function () { __nativeUI(\"ui_flow\", false); };\n" +
+        "AlkuGram.settingsLoom = function (source, options) {\n" +
+        "  __loomCall(\"settings\", { source: String(source) });\n" +
+        "  __loomSettingsOptions = options || {};\n" +
+        "};\n";
 
     private static final class Loaded {
         final Info info;
@@ -397,7 +558,8 @@ public class AlkuGramPlugins {
         if (dialogId > 0) return "private";
         final TLRPC.Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-dialogId);
         if (chat == null) return "other";
-        return ChatObject.isChannelAndNotMegaGroup(chat) ? "channel" : "group";
+        // As on iOS (the peer's namespace): supergroups are "channel" too, their messages need channels.* methods.
+        return ChatObject.isChannel(chat) ? "channel" : "group";
     }
 
     // endregion
@@ -467,6 +629,15 @@ public class AlkuGramPlugins {
     }
 
     private static void reload(String id) {
+        // Its Loom screens close (iOS closeAll(owner)); a reloaded plugin registers its settings page again.
+        loomSettings.remove(id);
+        AndroidUtilities.runOnUIThread(() -> org.telegram.ui.AlkuGram.AlkuGramLoom.closeAll(id));
+        // What the plugin set up in the music player goes away; a reloaded plugin sets it up again on load.
+        AlkuGramPluginMusic.removeAll(id);
+        // So does its background keep-alive request (iOS plugin_unloaded); a reloaded plugin asks again on load.
+        AlkuGramBackground.setPluginRequest(id, null, 0);
+        // And the interface effects it turned on (festive, particles, filter, flow).
+        AlkuGramUIEffects.removeOwner(id);
         final boolean enabled = enabledIds().contains(id);
         final String source = enabled ? source(id) : null;
         if (id.startsWith("py-")) {
@@ -1023,6 +1194,62 @@ public class AlkuGramPlugins {
         }
     }
 
+    // region Music player (AlkuGramPluginMusic)
+
+    private static final Map<Integer, Utilities.Callback<Object>> playerInvokes = Collections.synchronizedMap(new java.util.HashMap<>());
+    private static int playerInvokeCounter;
+
+    static Object parsePlayerResult(String text) {
+        if (text == null || text.isEmpty()) {
+            return null;
+        }
+        try {
+            return new org.json.JSONTokener(text).nextValue();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Runs {@code __alkuPlayerInvoke} (the prelude) in the plugin's context, which calls the plugin's own function for
+     * the player and settles its Promise. A function that never settles is given up on after 30 seconds.
+     */
+    static final AlkuGramPluginMusic.Runtime PLAYER_RUNTIME = (owner, payload, done) -> jsQueue.postRunnable(() -> {
+        final Loaded plugin = loaded.get(owner);
+        if (plugin == null) {
+            if (done != null) {
+                AndroidUtilities.runOnUIThread(() -> done.run(null));
+            }
+            return;
+        }
+        final int token = ++playerInvokeCounter;
+        if (done != null) {
+            playerInvokes.put(token, done);
+            jsQueue.postRunnable(() -> {
+                final Utilities.Callback<Object> pending = playerInvokes.remove(token);
+                if (pending != null) {
+                    final JSONObject timeout = new JSONObject();
+                    try {
+                        timeout.put("error", "timeout");
+                    } catch (Exception ignore) {
+                    }
+                    AndroidUtilities.runOnUIThread(() -> pending.run(timeout));
+                }
+            }, 30_000);
+        }
+        try {
+            plugin.js.evaluate("__alkuPlayerRun(" + JSONObject.quote(payload.toString()) + ", " + token + ")", owner + ".js", 10_000);
+        } catch (Throwable e) {
+            recordError(owner, e);
+            final Utilities.Callback<Object> pending = playerInvokes.remove(token);
+            if (pending != null) {
+                AndroidUtilities.runOnUIThread(() -> pending.run(null));
+            }
+        }
+    });
+
+    // endregion
+
     /** Answers {@code __alkuHost(name, json)} calls of plugin {@code id}. Runs on the plugins' thread. */
     private static AlkuGramJs.Host createHost(String id) {
         return (name, json) -> {
@@ -1078,6 +1305,17 @@ public class AlkuGramPlugins {
                     AndroidUtilities.runOnUIThread(() -> AndroidUtilities.addToClipboard(text));
                     return null;
                 }
+                case "nativeUI": {
+                    final String command = a.optString(0);
+                    final Object values = a.opt(2);
+                    AlkuGramUIEffects.handle(command, a.optBoolean(1), values instanceof JSONObject ? (JSONObject) values : null, id);
+                    return null;
+                }
+                case "keepAlive":
+                    // AlkuGram.keepAlive(enabled, { always, limitMinutes }) (iOS): keeps the app running in the
+                    // background through the AlkuGram background service while the plugin asks.
+                    AlkuGramBackground.setPluginRequest(id, a.optBoolean(0) ? a.optBoolean(1) : null, (int) a.optDouble(2, 0));
+                    return null;
                 case "storageGet":
                     return storageGetJson(id, a.optString(0));
                 case "storageSet":
@@ -1146,13 +1384,19 @@ public class AlkuGramPlugins {
                     AndroidUtilities.runOnUIThread(() -> presentDialog(kind, title, text, initial, result -> evaluateLater(id, "__alkuCall(" + callback + ", [" + jsonValue(result) + "])")));
                     return null;
                 }
+                case "loom":
+                    // AlkuGram.ui.openLoom / AlkuGram.settingsLoom (the prelude): screens written in Loom.
+                    return handleLoom(id, a.optString(0), a.optJSONObject(1));
                 case "openScreen": {
                     final String screen = a.optString(0);
                     final String title = a.isNull(1) ? null : a.optString(1);
                     AndroidUtilities.runOnUIThread(() -> {
                         final Loaded plugin = loaded.get(id);
                         final org.telegram.ui.ActionBar.BaseFragment fragment = LaunchActivity.getSafeLastFragment();
-                        if (fragment != null) {
+                        final org.telegram.ui.ActionBar.BaseFragment loom = "settings".equals(screen) ? loomSettingsScreen(id, title != null ? title : plugin != null ? plugin.info.name : "", null) : null;
+                        if (fragment != null && loom != null) {
+                            fragment.presentFragment(loom);
+                        } else if (fragment != null) {
                             fragment.presentFragment(new org.telegram.ui.AlkuGram.AlkuGramPythonPluginSettingsActivity(title != null ? title : plugin != null ? plugin.info.name : "", screenSource(id, screen, null)));
                         }
                     });
@@ -1166,6 +1410,28 @@ public class AlkuGramPlugins {
                 }
                 case "outgoingTimeout":
                     return null;
+                case "player": {
+                    // AlkuGram.player (the prelude): the music player API, shared with Python's alkugram_player.
+                    final String command = a.optString(0);
+                    if (!command.startsWith("player.")) {
+                        return null;
+                    }
+                    JSONObject request;
+                    try {
+                        request = new JSONObject(a.optString(1, "{}"));
+                    } catch (Exception e) {
+                        request = new JSONObject();
+                    }
+                    return AlkuGramPluginMusic.handle(id, command, request);
+                }
+                case "playerDone": {
+                    final Utilities.Callback<Object> done = playerInvokes.remove(a.optInt(0));
+                    if (done != null) {
+                        final Object value = parsePlayerResult(a.optString(1, ""));
+                        AndroidUtilities.runOnUIThread(() -> done.run(value));
+                    }
+                    return null;
+                }
                 default:
                     FileLog.d("AlkuGramPlugins " + id + ": unknown call " + name);
                     return null;
@@ -1271,7 +1537,13 @@ public class AlkuGramPlugins {
     }
 
     private static Composer activeComposer() {
-        return composer != null && composer.owner.get() != null ? composer : null;
+        if (composer != null && composer.owner.get() != null) {
+            return composer;
+        }
+        if (loomCoveredComposer != null && loomCoveredComposer.owner.get() != null && loomCoveredScreen != null && org.telegram.ui.AlkuGram.AlkuGramLoom.isOpen(loomCoveredScreen)) {
+            return loomCoveredComposer;
+        }
+        return null;
     }
 
     /** Main thread. With a chat id only that chat's composer changes; when it can't, the text goes to the clipboard. */
@@ -1293,8 +1565,141 @@ public class AlkuGramPlugins {
     /** Whether a JavaScript plugin registered a settings page. */
     public static boolean hasSettings(String id) {
         final Loaded plugin = loaded.get(id);
-        return plugin != null && plugin.hasSettings;
+        return plugin != null && (plugin.hasSettings || loomSettings.containsKey(id));
     }
+
+    // region Loom screens
+
+    /** Settings pages written in Loom ({@code AlkuGram.settingsLoom}), compiled when they were registered. */
+    private static final Map<String, org.telegram.ui.AlkuGram.AlkuGramLoomScript.Program> loomSettings = Collections.synchronizedMap(new java.util.HashMap<>());
+    private static final java.util.concurrent.atomic.AtomicInteger loomScreenCounter = new java.util.concurrent.atomic.AtomicInteger();
+    /** The chat composer a Loom screen was opened over: the chat is paused, but setInputText still reaches it (iOS). */
+    private static Composer loomCoveredComposer;
+    private static String loomCoveredScreen;
+
+    private static String loomReply(String key, Object value) {
+        final JSONObject o = new JSONObject();
+        try {
+            o.put(key, value);
+        } catch (Exception ignore) {
+        }
+        return o.toString();
+    }
+
+    /**
+     * Plugins' thread. {@code open {source, title, state}} → {@code {id}} or {@code {error}}; {@code settings {source}};
+     * {@code set {id, name, value}}; {@code close {id}}.
+     */
+    private static String handleLoom(String id, String command, JSONObject request) {
+        final JSONObject req = request == null ? new JSONObject() : request;
+        switch (command) {
+            case "open":
+            case "settings": {
+                final org.telegram.ui.AlkuGram.AlkuGramLoomScript.Program program;
+                try {
+                    program = org.telegram.ui.AlkuGram.AlkuGramLoom.compile(req.optString("source"));
+                } catch (Throwable e) {
+                    return loomReply("error", String.valueOf(e.getMessage()));
+                }
+                if (command.equals("settings")) {
+                    loomSettings.put(id, program);
+                    notifyUpdated();
+                    return "{}";
+                }
+                final String screenId = id + "#" + loomScreenCounter.incrementAndGet();
+                final String title = req.isNull("title") ? null : req.optString("title", null);
+                final Object state = org.telegram.ui.AlkuGram.AlkuGramLoomScript.fromJson(req.optJSONObject("state"));
+                AndroidUtilities.runOnUIThread(() -> {
+                    final org.telegram.ui.ActionBar.BaseFragment fragment = LaunchActivity.getSafeLastFragment();
+                    if (fragment == null) {
+                        return;
+                    }
+                    final Loaded plugin = loaded.get(id);
+                    final String name = !TextUtils.isEmpty(title) ? title : plugin != null ? plugin.info.name : "";
+                    final org.telegram.ui.AlkuGram.AlkuGramLoom.Screen screen = makeLoomScreen(id, screenId, name, program, state);
+                    final Composer covered = activeComposer();
+                    if (covered != null) {
+                        loomCoveredComposer = covered;
+                        loomCoveredScreen = screenId;
+                    }
+                    fragment.presentFragment(screen);
+                });
+                return loomReply("id", screenId);
+            }
+            case "set": {
+                final String screenId = req.optString("id");
+                final String name = req.optString("name");
+                if (!screenId.startsWith(id + "#") || TextUtils.isEmpty(name)) {
+                    return "{}";
+                }
+                final Object value = org.telegram.ui.AlkuGram.AlkuGramLoomScript.fromJson(req.opt("value"));
+                AndroidUtilities.runOnUIThread(() -> org.telegram.ui.AlkuGram.AlkuGramLoom.set(screenId, name, value));
+                return "{}";
+            }
+            case "close": {
+                final String screenId = req.optString("id");
+                if (screenId.startsWith(id + "#")) {
+                    AndroidUtilities.runOnUIThread(() -> org.telegram.ui.AlkuGram.AlkuGramLoom.close(screenId));
+                }
+                return "{}";
+            }
+            default:
+                return loomReply("error", "Unknown Loom command " + command);
+        }
+    }
+
+    /**
+     * Main thread. Events go to the plugin's {@code __alkuLoomEvent(screen, name, args)} (the prelude), if it is still
+     * the same plugin instance that opened the screen.
+     */
+    @SuppressWarnings("unchecked")
+    private static org.telegram.ui.AlkuGram.AlkuGramLoom.Screen makeLoomScreen(String id, String screenId, String title, org.telegram.ui.AlkuGram.AlkuGramLoomScript.Program program, Object state) {
+        final Loaded instance = loaded.get(id);
+        final Utilities.Callback2<String, java.util.List<Object>> deliver = (name, args) -> {
+            final String json = org.telegram.ui.AlkuGram.AlkuGramLoomScript.toJson(args).toString();
+            jsQueue.postRunnable(() -> {
+                final Loaded plugin = loaded.get(id);
+                if (plugin == null || plugin != instance) {
+                    return;
+                }
+                try {
+                    plugin.js.evaluate("__alkuLoomEvent(" + JSONObject.quote(screenId) + ", " + JSONObject.quote(name) + ", " + json + ")", id + ".js", 10_000);
+                } catch (Throwable e) {
+                    recordError(id, e);
+                }
+            });
+        };
+        return org.telegram.ui.AlkuGram.AlkuGramLoom.makeScreen(id, screenId, title, program, state instanceof Map ? (Map<String, Object>) state : null, deliver,
+            () -> deliver.run("close", new ArrayList<>()));
+    }
+
+    /**
+     * Main thread. The settings page a plugin wrote in Loom, or null when it has none. Its state comes from the plugin's
+     * {@code state} option (an object or a function) at opening time.
+     */
+    public static org.telegram.ui.ActionBar.BaseFragment loomSettingsScreen(String id, String title, ArrayList<org.telegram.ui.AlkuGram.AlkuGramPythonPluginSettingsActivity.FooterAction> footer) {
+        final org.telegram.ui.AlkuGram.AlkuGramLoomScript.Program program = loomSettings.get(id);
+        if (program == null || loaded.get(id) == null) {
+            return null;
+        }
+        final String raw = runSync(() -> {
+            final Loaded plugin = loaded.get(id);
+            return plugin == null ? null : plugin.js.evaluate("__alkuLoomSettingsState()", id + ".js", 5000);
+        }, null);
+        Object state = null;
+        try {
+            if (raw != null) {
+                state = org.telegram.ui.AlkuGram.AlkuGramLoomScript.fromJson(new JSONObject(raw));
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+        final org.telegram.ui.AlkuGram.AlkuGramLoom.Screen screen = makeLoomScreen(id, id + "#settings", title, program, state);
+        screen.setFooterActions(footer);
+        return screen;
+    }
+
+    // endregion
 
     /** A settings page or menu of a JavaScript plugin, for the settings activity. */
     public static org.telegram.ui.AlkuGram.AlkuGramPythonPluginSettingsActivity.Source screenSource(String id, String screen, ArrayList<org.telegram.ui.AlkuGram.AlkuGramPythonPluginSettingsActivity.FooterAction> footer) {

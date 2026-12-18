@@ -311,6 +311,9 @@ public class ApplicationLoader extends Application {
             return;
         }
 
+        // AlkuGram: launch log for "Report a Problem" (iOS AlkuGramDefaultsBackup).
+        AlkuGramDiagnostics.noteLaunch();
+
         // AndroidUtilities must be initialized before FileLog
         final String helloWorld = AndroidUtilities.getHelloWorld();
         // AlkuGram: the app font chosen in settings (after AndroidUtilities, which FileLog needs).

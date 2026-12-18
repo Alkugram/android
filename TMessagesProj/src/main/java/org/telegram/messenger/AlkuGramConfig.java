@@ -41,6 +41,8 @@ public class AlkuGramConfig {
     public static final String KEY_CHAT_AVATAR_STORIES_OPEN = "alkugram.chatAvatarStoriesOpen";
     /** iOS voiceAsText: incoming voice messages are transcribed as they come into view and shown as text. */
     public static final String KEY_VOICE_AS_TEXT = "alkugram.voiceAsText";
+    /** iOS longRoundVideos: a round video records past its limit and is sent as several of the camera settings' length. */
+    public static final String KEY_LONG_ROUND_VIDEOS = "alkugram.longRoundVideos";
     /** Before opening stories with ghost mode off, offer to turn it on so the view is not reported. */
     public static final String KEY_ASK_GHOST_STORIES = "alkugram.askGhostStories";
     public static final String KEY_TG_ASR = "alkugram.tgAsr";
@@ -146,6 +148,18 @@ public class AlkuGramConfig {
     public static final String KEY_IOS_DESIGN = "alkugram.iosDesign";
     /** With the iOS design: the iOS profile/settings header (true) or Telegram's own glass header (false). */
     public static final String KEY_IOS_HEADER = "alkugram.iosHeader";
+    /** iOS 311: minimized, the account goes offline as in ghost mode unless "Always Online" is on. On by default. */
+    public static final String KEY_OFFLINE_IN_BACKGROUND = "alkugram.offlineInBackground";
+    /** iOS 311: no sponsored posts in News (For You and Added). On by default. */
+    public static final String KEY_HIDE_NEWS_ADS = "alkugram.hideNewsAds";
+    /** iOS 311: no "All Chats" tab in the folder bar while the user has folders; its menu moves to the leftmost folder. */
+    public static final String KEY_HIDE_ALL_CHATS_FOLDER = "alkugram.hideAllChatsFolder";
+    /** iOS 324: the "ID · DC · registration" row in user profiles. On by default. */
+    public static final String KEY_SHOW_PROFILE_ID_ROW = "alkugram.showProfileIdRow";
+    /** iOS 311: the black-and-white theme (the Monochrome card in Appearance), over the chosen light/dark theme. Off by default. */
+    public static final String KEY_MONOCHROME_THEME = "alkugram.monochromeTheme";
+    /** iOS AlkuGramGramCoinsSettings: GRAM coins pour onto the own wallet card. On by default, as on iOS. */
+    public static final String KEY_WALLET_GRAM_COINS = "alkugram.wallet.gramCoins";
 
     /** Open chats without marking incoming messages as read. */
     public static volatile boolean spyMode;
@@ -164,6 +178,7 @@ public class AlkuGramConfig {
     public static volatile boolean chatAvatarStories;
     public static volatile boolean chatAvatarStoriesOpen;
     public static volatile boolean voiceAsText;
+    public static volatile boolean longRoundVideos;
     public static volatile boolean askGhostStories;
     /** Voice messages are transcribed by Telegram's on-device recognizer (experimental builds). */
     public static volatile boolean tgAsr;
@@ -234,6 +249,12 @@ public class AlkuGramConfig {
     /** The design in effect for this process: a new choice applies after a restart, so the look is never mixed. */
     public static volatile boolean iosDesign;
     public static volatile boolean iosHeaderChosen;
+    public static volatile boolean offlineInBackground;
+    public static volatile boolean hideNewsAds;
+    public static volatile boolean hideAllChatsFolder;
+    public static volatile boolean showProfileIdRow;
+    public static volatile boolean monochromeTheme;
+    public static volatile boolean walletGramCoins;
     private static volatile boolean iosDesignChosen;
     private static boolean iosDesignApplied;
 
@@ -291,6 +312,7 @@ public class AlkuGramConfig {
         chatAvatarStories = p.getBoolean(KEY_CHAT_AVATAR_STORIES, true);
         chatAvatarStoriesOpen = p.getBoolean(KEY_CHAT_AVATAR_STORIES_OPEN, true);
         voiceAsText = p.getBoolean(KEY_VOICE_AS_TEXT, false);
+        longRoundVideos = p.getBoolean(KEY_LONG_ROUND_VIDEOS, true);
         askGhostStories = p.getBoolean(KEY_ASK_GHOST_STORIES, true);
         tgAsr = p.getBoolean(KEY_TG_ASR, true);
         liveDictation = p.getBoolean(KEY_LIVE_DICTATION, true);
@@ -361,6 +383,12 @@ public class AlkuGramConfig {
         showNumberOwnerWallet = p.getBoolean(KEY_SHOW_NUMBER_OWNER_WALLET, false);
         iosDesignChosen = p.getBoolean(KEY_IOS_DESIGN, true);
         iosHeaderChosen = p.getBoolean(KEY_IOS_HEADER, true);
+        offlineInBackground = p.getBoolean(KEY_OFFLINE_IN_BACKGROUND, true);
+        hideNewsAds = p.getBoolean(KEY_HIDE_NEWS_ADS, true);
+        hideAllChatsFolder = p.getBoolean(KEY_HIDE_ALL_CHATS_FOLDER, false);
+        showProfileIdRow = p.getBoolean(KEY_SHOW_PROFILE_ID_ROW, true);
+        monochromeTheme = p.getBoolean(KEY_MONOCHROME_THEME, false);
+        walletGramCoins = p.getBoolean(KEY_WALLET_GRAM_COINS, true);
         if (!iosDesignApplied) {
             iosDesignApplied = true;
             iosDesign = iosDesignChosen;
@@ -398,6 +426,7 @@ public class AlkuGramConfig {
             case KEY_CHAT_AVATAR_STORIES: return chatAvatarStories;
             case KEY_CHAT_AVATAR_STORIES_OPEN: return chatAvatarStoriesOpen;
             case KEY_VOICE_AS_TEXT: return voiceAsText;
+            case KEY_LONG_ROUND_VIDEOS: return longRoundVideos;
             case KEY_ASK_GHOST_STORIES: return askGhostStories;
             case KEY_TG_ASR: return tgAsr;
             case KEY_LIVE_DICTATION: return liveDictation;
@@ -440,6 +469,12 @@ public class AlkuGramConfig {
             case KEY_SHOW_NUMBER_OWNER_WALLET: return showNumberOwnerWallet;
             case KEY_IOS_DESIGN: return iosDesignChosen;
             case KEY_IOS_HEADER: return iosHeaderChosen;
+            case KEY_OFFLINE_IN_BACKGROUND: return offlineInBackground;
+            case KEY_HIDE_NEWS_ADS: return hideNewsAds;
+            case KEY_HIDE_ALL_CHATS_FOLDER: return hideAllChatsFolder;
+            case KEY_SHOW_PROFILE_ID_ROW: return showProfileIdRow;
+            case KEY_MONOCHROME_THEME: return monochromeTheme;
+            case KEY_WALLET_GRAM_COINS: return walletGramCoins;
         }
         return getPreferences().getBoolean(key, false);
     }
@@ -540,6 +575,19 @@ public class AlkuGramConfig {
         }
     }
 
+    /** Longest a long round video records (iOS alkuGramLongRoundVideoLimit); it stays whole on the device until sent. */
+    public static final long LONG_ROUND_VIDEO_LIMIT_MS = 30 * 60 * 1000L;
+
+    /** Round video recording limit: 30 min with long round videos on, else the quality's own limit. */
+    public static long roundVideoRecordLimitMs() {
+        return longRoundVideos ? LONG_ROUND_VIDEO_LIMIT_MS : roundVideoMaxMs();
+    }
+
+    /** Length of each round video a long recording is cut into: the quality's limit less a second, at least 10 s. */
+    public static long roundVideoPartMs() {
+        return Math.max(10_000L, roundVideoMaxMs() / 1000L * 1000L - 1000L);
+    }
+
     /** Camera video size (long side x short side) for a resolution setting: 0 — 4K, 1 — 1080p, 2 — 720p. */
     public static int[] cameraVideoSize(boolean front) {
         switch (front ? cameraFrontResolution : cameraBackResolution) {
@@ -629,13 +677,25 @@ public class AlkuGramConfig {
         return alwaysOnline && !ghostMode && backgroundActivityEnabled && !AlkuGramBackground.isWaitLimitReached();
     }
 
+    /**
+     * Whether the account must not be shown online right now: ghost mode, or (iOS 311 "Offline When Minimized") the
+     * app is in the background and "Always Online" is off.
+     */
+    public static boolean isOfflineNow() {
+        load();
+        if (ghostMode) return true;
+        return offlineInBackground && ApplicationLoader.mainInterfacePaused && !isAlwaysOnlineEffective();
+    }
+
     /** Side effects that must follow a setting change right away, independently of open screens. */
     private static void onChanged(String key) {
         AndroidUtilities.runOnUIThread(AlkuGramBackground::update);
         if (KEY_SHOW_ALKUGRAM_PRESENCE.equals(key)) {
             AlkuGramPresence.updateRegistration();
+            // the published wallet card follows the same switch
+            org.telegram.ui.Wallet.AlkuGramCardAppearance.ownAppearanceChanged();
         }
-        if (KEY_GHOST_MODE.equals(key) || KEY_ALWAYS_ONLINE.equals(key) || KEY_BACKGROUND_ACTIVITY_ENABLED.equals(key)) {
+        if (KEY_GHOST_MODE.equals(key) || KEY_ALWAYS_ONLINE.equals(key) || KEY_BACKGROUND_ACTIVITY_ENABLED.equals(key) || KEY_OFFLINE_IN_BACKGROUND.equals(key)) {
             for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
                 if (UserConfig.getInstance(a).isClientActivated()) {
                     final int account = a;

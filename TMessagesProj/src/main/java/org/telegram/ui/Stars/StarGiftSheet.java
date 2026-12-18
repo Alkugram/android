@@ -4939,7 +4939,6 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         addAttributeRow(findAttribute(gift.attributes, TL_stars.starGiftAttributePattern.class));
         final TableRow alkuBackdropRow = addAttributeRow(findAttribute(gift.attributes, TL_stars.starGiftAttributeBackdrop.class));
         TableRow alkuValueRow = null;
-        String alkuFiat = null;
         if (!refunded) {
             if (messageObject != null) {
                 if (!messageObjectRepolled) {
@@ -4967,7 +4966,6 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 alkuValueRow = tableView.addRow(getString(R.string.GiftValue2), "~" + roundedValue, getString(R.string.GiftValue2LearnMore), () -> {
                     openValueStats(gift.gift_id, gift.title, getGiftName(), value, gift.getDocument(), gift.slug);
                 });
-                alkuFiat = "~" + roundedValue;
             }
         }
         final View alkuAfterRow = !refunded && tableView.getChildCount() > 0 ? tableView.getChildAt(tableView.getChildCount() - 1) : null;
@@ -5127,7 +5125,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 alkuOkButton = true;
             }
         }
-        alkuLoadMarket(gift, refunded, alkuModelRow, alkuBackdropRow, alkuAfterRow, alkuValueRow, alkuFiat);
+        alkuLoadMarket(gift, refunded, alkuModelRow, alkuBackdropRow, alkuAfterRow, alkuValueRow);
 
         actionBar.setTitle(getTitle());
 
@@ -5302,7 +5300,7 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
     private Runnable alkuMarketCancel;
     private boolean alkuOkButton;
 
-    private void alkuLoadMarket(TL_stars.TL_starGiftUnique gift, boolean refunded, TableRow modelRow, TableRow backdropRow, View afterRow, TableRow valueRow, String fiat) {
+    private void alkuLoadMarket(TL_stars.TL_starGiftUnique gift, boolean refunded, TableRow modelRow, TableRow backdropRow, View afterRow, TableRow valueRow) {
         if (alkuMarketCancel != null) {
             alkuMarketCancel.run();
             alkuMarketCancel = null;
@@ -5320,11 +5318,11 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 if (info == null || shown == null || shown.id != gift.id || !isShown()) {
                     return;
                 }
-                alkuApplyMarket(info, modelRow, backdropRow, afterRow, valueRow, fiat, okButton);
+                alkuApplyMarket(info, modelRow, backdropRow, afterRow, valueRow, okButton);
             });
     }
 
-    private void alkuApplyMarket(org.telegram.messenger.AlkuGramGiftMarket.Info info, TableRow modelRow, TableRow backdropRow, View afterRow, TableRow valueRow, String fiat, boolean okButton) {
+    private void alkuApplyMarket(org.telegram.messenger.AlkuGramGiftMarket.Info info, TableRow modelRow, TableRow backdropRow, View afterRow, TableRow valueRow, boolean okButton) {
         final int gray = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider);
         final String from = org.telegram.messenger.AlkuGramLang.alkuL("от ", "from ", "起 ", "من ");
         if (modelRow != null && modelRow.getParent() == tableView && info.modelFloor != null) {
@@ -5336,12 +5334,10 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
         int index = afterRow != null && afterRow.getParent() == tableView ? tableView.indexOfChild(afterRow) + 1 : tableView.getChildCount();
         final Double value = info.estimate() != null ? info.estimate() : info.collectionFloor;
         if (value != null) {
+            // iOS c5ac631e59: the market estimate with its dollar price at the coin's live rate (not Telegram's figure).
             final SpannableStringBuilder sb = new SpannableStringBuilder("≈" + org.telegram.messenger.AlkuGramGiftMarket.formatTon(value));
-            if (fiat != null) {
-                final int start = sb.length();
-                sb.append("  ").append(fiat);
-                sb.setSpan(new ForegroundColorSpan(gray), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                sb.setSpan(new RelativeSizeSpan(13f / 14f), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            if (info.usdRate != null) {
+                alkuAppendGray(sb, "  " + org.telegram.messenger.AlkuGramGiftMarket.formatUsd(value, info.usdRate), gray);
             }
             if (valueRow != null && valueRow.getParent() == tableView) {
                 final View content = ((TableView.TableRowContent) valueRow.getChildAt(1)).getChildAt(0);
@@ -5353,13 +5349,27 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 index = alkuInsertRow(tableView.addRow(getString(R.string.GiftValue2), sb), index);
             }
         }
+        // The range when the estimate is uncertain.
+        if (value != null && info.valuation != null && info.valuation.range != null) {
+            final SpannableStringBuilder range = new SpannableStringBuilder(org.telegram.messenger.AlkuGramGiftMarket.formatTonRange(info.valuation.range));
+            if (info.valuation.lowConfidence) {
+                alkuAppendGray(range, "  " + org.telegram.messenger.AlkuGramLang.alkuL("мало данных", "few sales", "数据少", "بيانات قليلة"), gray);
+            }
+            index = alkuInsertRow(tableView.addRow(org.telegram.messenger.AlkuGramLang.alkuL("Диапазон", "Range", "区间", "النطاق"), range), index);
+        }
         if (info.listedPrice != null) {
             index = alkuInsertRow(tableView.addRow(org.telegram.messenger.AlkuGramLang.alkuL("Выставлен", "Listed", "挂单", "معروض"),
-                "Portals · " + org.telegram.messenger.AlkuGramGiftMarket.formatTon(info.listedPrice)), index);
+                info.listedMarketTitle() + " · " + org.telegram.messenger.AlkuGramGiftMarket.formatTon(info.listedPrice)), index);
         }
-        if (info.averageSale != null) {
-            alkuInsertRow(tableView.addRow(org.telegram.messenger.AlkuGramLang.alkuL("Сделки, 7 дн.", "Sales, 7 days", "成交，7 天", "الصفقات، 7 أيام"),
-                org.telegram.messenger.AlkuGramLang.alkuL("в среднем ", "average ", "平均 ", "بمتوسط ") + org.telegram.messenger.AlkuGramGiftMarket.formatTon(info.averageSale)), index);
+        // The sales the estimate leans on: of this backdrop when it carries a premium, of this model otherwise.
+        if (info.salesMedian != null && info.salesCount > 0) {
+            final SpannableStringBuilder sales = new SpannableStringBuilder(org.telegram.messenger.AlkuGramLang.alkuL("медиана ", "median ", "中位数 ", "الوسيط ")
+                + org.telegram.messenger.AlkuGramGiftMarket.formatTon(info.salesMedian));
+            final String ofWhat = info.salesAreOfBackdrop
+                ? org.telegram.messenger.AlkuGramLang.alkuL("фон", "backdrop", "背景", "الخلفية")
+                : org.telegram.messenger.AlkuGramLang.alkuL("модель", "model", "模型", "النموذج");
+            alkuAppendGray(sales, "  " + ofWhat + " · " + (info.salesCount >= 20 ? "20+" : String.valueOf(info.salesCount)), gray);
+            alkuInsertRow(tableView.addRow(org.telegram.messenger.AlkuGramLang.alkuL("Сделки, 7 дн.", "Sales, 7 days", "成交，7 天", "الصفقات، 7 أيام"), sales), index);
         }
         if (okButton) {
             final String url = info.marketUrl();
@@ -5370,6 +5380,13 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 Browser.openUrl(getContext(), url);
             });
         }
+    }
+
+    private static void alkuAppendGray(SpannableStringBuilder sb, String text, int gray) {
+        final int start = sb.length();
+        sb.append(text);
+        sb.setSpan(new ForegroundColorSpan(gray), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new RelativeSizeSpan(13f / 14f), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     private int alkuInsertRow(TableRow row, int index) {

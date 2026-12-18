@@ -176,8 +176,8 @@ def send_text(peer_id, text, replyToMsg=None, parse_mode=None, **kwargs):
     _host.native("send", {"peer": peer_id, "text": text, "reply": reply})
 
 def set_keep_reply(peer_id, enabled=True):
-    """AlkuGram: the reply bar in that chat stays after every sent message until turned off."""
-    _host.native("keep_reply", {"peer": int(peer_id), "enabled": bool(enabled)})
+    # AlkuGram: while on, the reply bar in this chat stays after every sent message.
+    _host.native("keep_reply", {"peer": int(peer_id), "enabled": enabled == True})
 
 def send_message(params, parse_mode=None, **kwargs):
     if "message" in params and "peer" in params:

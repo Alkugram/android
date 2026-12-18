@@ -55,6 +55,11 @@ public class FragmentUsernameBottomSheet {
         TL_fragment.TL_collectibleInfo info,
         Theme.ResourcesProvider resourcesProvider
     ) {
+        // AlkuGram (iOS 324): usernames have a card of their own
+        if (type == TYPE_USERNAME && info != null) {
+            org.telegram.ui.AlkuGram.AlkuGramUsernameCardSheet.open(context, name, info, resourcesProvider);
+            return;
+        }
         BottomSheet sheet = new BottomSheet(context, false, resourcesProvider);
         sheet.fixNavigationBarKey(Theme.key_dialogBackground);
 
@@ -93,19 +98,38 @@ public class FragmentUsernameBottomSheet {
         final String crypto_money = BillingController.getInstance().formatCurrency(info.crypto_amount, info.crypto_currency);
 
         String title;
-        String message;
         String link;
         if (type == TYPE_USERNAME) {
             title = LocaleController.formatString(R.string.FragmentUsernameTitle, "@" + name);
-            message = LocaleController.formatString(R.string.FragmentUsernameMessage, LocaleController.formatShortDateTime(info.purchase_date), crypto_money, TextUtils.isEmpty(money) ? "" : "(" + money + ")");
             link = MessagesController.getInstance(UserConfig.selectedAccount).linkPrefix + "/" + name;
         } else if (type == TYPE_PHONE) {
             title = LocaleController.formatString(R.string.FragmentPhoneTitle, PhoneFormat.getInstance().format("+" + name));
-            message = LocaleController.formatString(R.string.FragmentPhoneMessage, LocaleController.formatShortDateTime(info.purchase_date), crypto_money, TextUtils.isEmpty(money) ? "" : "(" + money + ")");
             link = PhoneFormat.getInstance().format("+" + name);
         } else {
             return;
         }
+        // AlkuGram (iOS 311): dollars at the rate of the purchase hour, not Telegram's figure at today's rate, and a line naming that rate
+        final org.telegram.messenger.Utilities.CallbackReturn<Double, CharSequence> buildMessage = rate -> {
+            final String dollars = rate != null ? BillingController.getInstance().formatCurrency(org.telegram.messenger.AlkuGramPurchaseRate.cents(rate, info.crypto_amount), "USD") : money;
+            final String message = LocaleController.formatString(type == TYPE_USERNAME ? R.string.FragmentUsernameMessage : R.string.FragmentPhoneMessage, LocaleController.formatShortDateTime(info.purchase_date), crypto_money, TextUtils.isEmpty(dollars) ? "" : "(" + dollars + ")");
+            final SpannableString tonIcon = new SpannableString("TON");
+            ColoredImageSpan span = new ColoredImageSpan(R.drawable.mini_gram_16);
+            span.recolorDrawable = false;
+            span.setWidth(dp(13));
+            tonIcon.setSpan(span, 0, tonIcon.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            CharSequence result = AndroidUtilities.replaceCharSequence("TON", AndroidUtilities.replaceTags(message), tonIcon);
+            if (rate != null) {
+                final String coin = TextUtils.isEmpty(info.crypto_currency) ? "TON" : info.crypto_currency;
+                final String rateText = org.telegram.messenger.AlkuGramPurchaseRate.rateText(rate);
+                final android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(result).append('\n');
+                final int start = sb.length();
+                sb.append(org.telegram.messenger.AlkuGramLang.alkuL("Курс " + coin + " тогда: " + rateText, coin + " rate then: " + rateText, "当时 " + coin + " 汇率：" + rateText, "سعر " + coin + " حينها: " + rateText));
+                sb.setSpan(new android.text.style.ForegroundColorSpan(Theme.getColor(Theme.key_dialogTextGray2, resourcesProvider)), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                result = sb;
+            }
+            return result;
+        };
+        final boolean alkuRateSupported = org.telegram.messenger.AlkuGramPurchaseRate.supports(info.crypto_currency);
 
         Runnable copy = link != null ? () -> {
             AndroidUtilities.addToClipboard(link);
@@ -118,12 +142,7 @@ public class FragmentUsernameBottomSheet {
 
         CharSequence titleSpanned = AndroidUtilities.replaceSingleTag(title, copy);
 
-        final SpannableString tonIcon = new SpannableString("TON");
-        ColoredImageSpan span = new ColoredImageSpan(R.drawable.mini_gram_16);
-        span.recolorDrawable = false;
-        span.setWidth(dp(13));
-        tonIcon.setSpan(span, 0, tonIcon.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        CharSequence messageSpanned = AndroidUtilities.replaceCharSequence("TON", AndroidUtilities.replaceTags(message), tonIcon);
+        CharSequence messageSpanned = buildMessage.run(alkuRateSupported ? org.telegram.messenger.AlkuGramPurchaseRate.cached(info.purchase_date) : null);
 
         TextView headerView = new LinkSpanDrawable.LinksTextView(context);
         headerView.setTypeface(AndroidUtilities.bold());
@@ -158,6 +177,13 @@ public class FragmentUsernameBottomSheet {
         ThemeBind.textColor(descriptionView, Theme.key_dialogTextBlack, resourcesProvider);
         descriptionView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         descriptionView.setText(messageSpanned);
+        if (alkuRateSupported && org.telegram.messenger.AlkuGramPurchaseRate.cached(info.purchase_date) == null) {
+            org.telegram.messenger.AlkuGramPurchaseRate.load(info.purchase_date, rate -> {
+                if (rate != null) {
+                    descriptionView.setText(buildMessage.run(rate));
+                }
+            });
+        }
         layout.addView(descriptionView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL, 32, 0, 32, 19));
 
         // AlkuGram (iOS): who really holds it, as worked out in the profile (own wallet, rental, or unknown)

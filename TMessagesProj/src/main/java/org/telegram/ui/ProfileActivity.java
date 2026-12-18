@@ -8501,10 +8501,18 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             final String date = LocaleController.getInstance().getFormatterBoostExpired().format(new Date(info.purchase_date * 1000L));
                             final String cryptoAmount = BillingController.getInstance().formatCurrency(info.crypto_amount, info.crypto_currency);
                             final String amount = BillingController.getInstance().formatCurrency(info.amount, info.currency);
-                            final CharSequence alkuCardText = AndroidUtilities.withLearnMore(AndroidUtilities.replaceTags(formatString(R.string.FragmentChannelUsername, usernameStr, date, cryptoAmount, TextUtils.isEmpty(amount) ? "" : "(" + amount + ")")), () -> {
-                                Bulletin.hideVisible();
-                                Browser.openUrl(getContext(), info.url);
-                            });
+                            // AlkuGram (iOS 316): dollars at the rate of the purchase day, not Telegram's figure at today's rate
+                            final boolean alkuRateSupported = "USD".equalsIgnoreCase(info.currency) && org.telegram.messenger.AlkuGramPurchaseRate.supports(info.crypto_currency);
+                            final org.telegram.messenger.Utilities.CallbackReturn<Double, CharSequence> alkuCardTextFor = rate -> {
+                                final String dollars = rate != null ? BillingController.getInstance().formatCurrency(org.telegram.messenger.AlkuGramPurchaseRate.cents(rate, info.crypto_amount), info.currency) : amount;
+                                return AndroidUtilities.withLearnMore(AndroidUtilities.replaceTags(formatString(R.string.FragmentChannelUsername, usernameStr, date, cryptoAmount, TextUtils.isEmpty(dollars) ? "" : "(" + dollars + ")")), () -> {
+                                    Bulletin.hideVisible();
+                                    Browser.openUrl(getContext(), info.url);
+                                });
+                            };
+                            final CharSequence[] alkuCardTextRef = {alkuCardTextFor.run(alkuRateSupported ? org.telegram.messenger.AlkuGramPurchaseRate.cached(info.purchase_date) : null)};
+                            final String[] alkuNoteRef = new String[1];
+                            final CharSequence alkuCardText = alkuCardTextRef[0];
                             final Bulletin alkuCard = BulletinFactory.of(shareAlert.bulletinContainer2, resourcesProvider)
                                     .createImageBulletin(R.drawable.filled_username, alkuCardText)
                                     .setOnClickListener(v -> {
@@ -8514,8 +8522,20 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             // AlkuGram (iOS): who really holds the name, on its own line under "Learn more"
                             final String alkuNoteKey = "username:" + usernameObj.username;
                             final String alkuNote = org.telegram.messenger.AlkuGramTonOwnership.getNote(alkuNoteKey);
+                            alkuNoteRef[0] = alkuNote;
                             alkuSetUsernameCardNote(alkuCard, alkuCardText, alkuNote);
                             alkuCard.show(false);
+                            if (alkuRateSupported && org.telegram.messenger.AlkuGramPurchaseRate.cached(info.purchase_date) == null) {
+                                org.telegram.messenger.AlkuGramPurchaseRate.load(info.purchase_date, rate -> {
+                                    if (rate == null) {
+                                        return;
+                                    }
+                                    alkuCardTextRef[0] = alkuCardTextFor.run(rate);
+                                    if (alkuCard.isShowing()) {
+                                        alkuSetUsernameCardNote(alkuCard, alkuCardTextRef[0], alkuNoteRef[0]);
+                                    }
+                                });
+                            }
                             if (alkuNote == null) {
                                 final java.util.ArrayList<String> alkuOwnWallets = new java.util.ArrayList<>();
                                 if (alkuWalletAddress != null) alkuOwnWallets.add(alkuWalletAddress);
@@ -8526,8 +8546,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                     }
                                     final String note = org.telegram.messenger.AlkuGramTonOwnership.usernameNoteText(verdict);
                                     org.telegram.messenger.AlkuGramTonOwnership.setNote(alkuNoteKey, note);
+                                    alkuNoteRef[0] = note;
                                     if (alkuCard.isShowing()) {
-                                        alkuSetUsernameCardNote(alkuCard, alkuCardText, note);
+                                        alkuSetUsernameCardNote(alkuCard, alkuCardTextRef[0], note);
                                     }
                                 });
                             }
@@ -12266,7 +12287,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                 }
                 infoStartRow = rowCount;
-                if (user != null) {
+                // AlkuGram (iOS 324): the "ID · DC · registration" row can be turned off.
+                if (user != null && org.telegram.messenger.AlkuGramConfig.showProfileIdRow) {
                     alkuIdRow = rowCount++;
                 }
                 if (!isBot && (hasPhone || !hasInfo)) {

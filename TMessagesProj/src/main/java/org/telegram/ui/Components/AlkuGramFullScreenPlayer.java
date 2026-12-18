@@ -49,6 +49,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import org.telegram.messenger.AlkuGramEqualizer;
 import org.telegram.messenger.AlkuGramLang;
 import org.telegram.messenger.AlkuGramPlayerExtras;
+import org.telegram.messenger.AlkuGramPluginMusic;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.ImageLocation;
@@ -79,6 +80,10 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
         void onDragOffset(float offset);
 
         void onSleepPressed(View anchor);
+
+        /** The "Services" chip: the plugins' music services (iOS chip). */
+        default void onServicesPressed() {
+        }
     }
 
     private final Theme.ResourcesProvider resourcesProvider;
@@ -89,6 +94,8 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
     private final ImageView coverPlaceholder;
     private final BackupImageView coverView;
     private final LinearLayout chipsView;
+    /** Scrolls the chips sideways when plugin buttons don't fit (iOS chips row). */
+    private final HorizontalScrollView chipsScroll;
     private final ScrollView lyricsScroll;
     private final TextView lyricsText;
     private final FrameLayout queueView;
@@ -103,6 +110,13 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
     private ValueAnimator colorAnimator;
 
     private MessageObject currentMessage;
+
+    // AlkuGram (iOS AlkuGramPlayerStyle): a plugin's look for the player; null keeps the player's own.
+    private AlkuGramPluginMusic.PlayerStyle style;
+    private final org.telegram.ui.AlkuGram.AlkuGramFlowDrawer flowDrawer = new org.telegram.ui.AlkuGram.AlkuGramFlowDrawer();
+    private float flowClock, coverClock, coverPulse, coverFloat;
+    private long lastFrameTime;
+    private final Runnable styleListener = this::applyPluginStyle;
     private String lyrics;
     private int lyricsRequest;
     private boolean lyricsShown, queueShown, equalizerShown;
@@ -123,6 +137,7 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
         this.resourcesProvider = resourcesProvider;
         this.delegate = delegate;
         setClickable(true);
+        setWillNotDraw(false);
 
         collapseButton = new ImageView(context);
         collapseButton.setScaleType(ImageView.ScaleType.CENTER);
@@ -140,7 +155,8 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
             protected void dispatchDraw(Canvas canvas) {
                 clip.rewind();
                 rect.set(0, 0, getWidth(), getHeight());
-                clip.addRoundRect(rect, dp(14), dp(14), android.graphics.Path.Direction.CW);
+                final float radius = coverRadius(getWidth());
+                clip.addRoundRect(rect, radius, radius, android.graphics.Path.Direction.CW);
                 canvas.save();
                 canvas.clipPath(clip);
                 super.dispatchDraw(canvas);
@@ -169,7 +185,11 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
         chipsView = new LinearLayout(context);
         chipsView.setOrientation(LinearLayout.HORIZONTAL);
         chipsView.setGravity(Gravity.CENTER);
-        addView(chipsView, new LayoutParams(LayoutParams.MATCH_PARENT, dp(36)));
+        chipsScroll = new HorizontalScrollView(context);
+        chipsScroll.setHorizontalScrollBarEnabled(false);
+        chipsScroll.setOverScrollMode(OVER_SCROLL_NEVER);
+        chipsScroll.addView(chipsView, new HorizontalScrollView.LayoutParams(LayoutParams.WRAP_CONTENT, dp(36)));
+        addView(chipsScroll, new LayoutParams(LayoutParams.MATCH_PARENT, dp(36)));
 
         lyricsScroll = new ScrollView(context);
         lyricsScroll.setVerticalScrollBarEnabled(false);
@@ -362,7 +382,7 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
 
     private void setTint(Integer tint) {
         tintColor = tint;
-        final int target = tint == null ? baseColor : ColorUtils.blendARGB(baseColor, tint, 0.55f);
+        final int target = backdropColor();
         if (target == shownColor) {
             return;
         }
@@ -381,13 +401,13 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
 
     public void updateColors() {
         baseColor = Theme.getColor(Theme.key_dialogBackground, resourcesProvider);
-        shownColor = tintColor == null ? baseColor : ColorUtils.blendARGB(baseColor, tintColor, 0.55f);
+        shownColor = backdropColor();
         setBackgroundColor(shownColor);
         final int text = textColor();
         collapseButton.setColorFilter(new PorterDuffColorFilter(text, PorterDuff.Mode.SRC_IN));
         collapseButton.setBackground(Theme.createSelectorDrawable(ColorUtils.setAlphaComponent(text, 30), Theme.RIPPLE_MASK_CIRCLE_20DP));
         final GradientDrawable coverBackground = new GradientDrawable();
-        coverBackground.setCornerRadius(dp(14));
+        coverBackground.setCornerRadius(coverRadius(coverFrame.getWidth()));
         coverBackground.setColor(ColorUtils.setAlphaComponent(text, 26));
         coverFrame.setBackground(coverBackground);
         coverPlaceholder.setColorFilter(new PorterDuffColorFilter(ColorUtils.setAlphaComponent(text, 110), PorterDuff.Mode.SRC_IN));
@@ -399,6 +419,9 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
     }
 
     private int textColor() {
+        if (style != null && style.textColor != null) {
+            return style.textColor;
+        }
         return Theme.getColor(Theme.key_player_actionBarTitle, resourcesProvider);
     }
 
@@ -407,8 +430,139 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
     }
 
     private int accentColor() {
+        if (style != null && style.accent != null) {
+            return style.accent;
+        }
         return Theme.getColor(Theme.key_player_buttonActive, resourcesProvider);
     }
+
+    // region Plugin style (iOS OverlayAudioPlayerControllerNode.alkuGramApplyPluginStyle)
+
+    /** The backdrop colour: the cover's tint (the player's own look), the theme, or the plugin's colour. */
+    private int backdropColor() {
+        if (style == null) {
+            return tintColor == null ? baseColor : ColorUtils.blendARGB(baseColor, tintColor, 0.55f);
+        }
+        switch (style.background) {
+            case AlkuGramPluginMusic.PlayerStyle.BACKGROUND_THEME:
+            case AlkuGramPluginMusic.PlayerStyle.BACKGROUND_FLOW:
+                return baseColor;
+            case AlkuGramPluginMusic.PlayerStyle.BACKGROUND_COLOR: {
+                final int color = style.backgroundColor;
+                final float alpha = (style.backgroundAlpha != null ? style.backgroundAlpha : 0.85f) * Color.alpha(color) / 255f;
+                return ColorUtils.blendARGB(baseColor, color | 0xFF000000, alpha);
+            }
+            default:
+                return tintColor == null ? baseColor : ColorUtils.blendARGB(baseColor, tintColor, style.backgroundAlpha != null ? style.backgroundAlpha : 0.55f);
+        }
+    }
+
+    /** The large cover's corners: the plugin's radius (dp), or round while it spins like a record. */
+    private float coverRadius(int side) {
+        if (style != null && "spin".equals(style.coverAnimation) && side > 0) {
+            return side / 2f;
+        }
+        return style != null && style.coverRadius != null ? dp(style.coverRadius) : dp(14);
+    }
+
+    /** The plugin style changed (or the player opened): recolour, re-round the cover, start or stop the motion. */
+    public void applyPluginStyle() {
+        style = AlkuGramPluginMusic.getInstance().getPlayerStyle();
+        coverView.setRoundRadius((int) coverRadius(coverFrame.getWidth()));
+        coverFrame.invalidate();
+        updateColors();
+        if (style == null || "none".equals(style.coverAnimation)) {
+            coverFrame.setRotation(0);
+            coverFrame.setScaleX(1f);
+            coverFrame.setScaleY(1f);
+            coverFrame.setTranslationY(0);
+            coverClock = 0;
+        }
+        lastFrameTime = 0;
+        invalidate();
+    }
+
+    private boolean isFlowShown() {
+        return style != null && style.background == AlkuGramPluginMusic.PlayerStyle.BACKGROUND_FLOW;
+    }
+
+    private boolean hasCoverAnimation() {
+        return style != null && !"none".equals(style.coverAnimation);
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        final boolean flow = isFlowShown();
+        final boolean coverMotion = hasCoverAnimation();
+        if (!flow && !coverMotion) {
+            return;
+        }
+        final long now = System.nanoTime();
+        final float dt = lastFrameTime == 0 ? 0f : Math.min(0.05f, (now - lastFrameTime) / 1e9f);
+        lastFrameTime = now;
+        final boolean playing = !MediaController.getInstance().isMessagePaused() && MediaController.getInstance().getPlayingMessageObject() != null;
+        if (flow) {
+            flowClock += dt;
+            int[] colors = style.gradient;
+            if (colors.length == 0) {
+                final ArrayList<Integer> list = new ArrayList<>();
+                if (style.accent != null) list.add(style.accent);
+                if (tintColor != null) list.add(tintColor);
+                colors = new int[list.size() < 2 ? 0 : list.size()];
+                for (int i = 0; i < colors.length; i++) colors[i] = list.get(i);
+            }
+            final float density = AndroidUtilities.density;
+            canvas.save();
+            canvas.scale(density, density);
+            flowDrawer.draw(canvas, getWidth() / density, getHeight() / density, flowClock, colors, style.flowSpeed, style.backgroundAlpha != null ? style.backgroundAlpha : 0.9f);
+            canvas.restore();
+        }
+        if (coverMotion) {
+            updateCoverMotion(dt, playing);
+        }
+        postInvalidateOnAnimation();
+    }
+
+    /** Pulse and float run only while the music plays and ease back when it stops; a paused spin holds its angle. */
+    private void updateCoverMotion(float dt, boolean playing) {
+        final String kind = style.coverAnimation;
+        if (playing) {
+            coverClock += dt;
+        }
+        final float ease = Math.min(1f, dt * 6f);
+        switch (kind) {
+            case "pulse": {
+                // 1 → 1.045 over 0.45 s and back, eased.
+                final float target = playing ? 1f + 0.045f * (0.5f - 0.5f * (float) Math.cos(coverClock * Math.PI / 0.45f)) : 1f;
+                coverPulse = playing ? target : coverPulse + (target - coverPulse) * ease;
+                coverFrame.setScaleX(coverPulse);
+                coverFrame.setScaleY(coverPulse);
+                coverFrame.setTranslationY(0);
+                coverFrame.setRotation(0);
+                break;
+            }
+            case "float": {
+                // −6 → 6 points over 2.4 s and back.
+                final float target = playing ? -dp(6) * (float) Math.cos(coverClock * Math.PI / 2.4f) : 0f;
+                coverFloat = playing ? target : coverFloat + (target - coverFloat) * ease;
+                coverFrame.setTranslationY(coverFloat);
+                coverFrame.setScaleX(1f);
+                coverFrame.setScaleY(1f);
+                coverFrame.setRotation(0);
+                break;
+            }
+            case "spin":
+                // A turn every 12 s.
+                coverFrame.setRotation((coverClock / 12f % 1f) * 360f);
+                coverFrame.setScaleX(1f);
+                coverFrame.setScaleY(1f);
+                coverFrame.setTranslationY(0);
+                break;
+        }
+    }
+
+    // endregion
 
     // endregion
 
@@ -484,7 +638,9 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
 
     // region Buttons under the cover
 
-    private static final int CHIP_LYRICS = 0, CHIP_QUEUE = 1, CHIP_EQUALIZER = 2, CHIP_SLEEP = 3;
+    private static final int CHIP_LYRICS = 0, CHIP_QUEUE = 1, CHIP_EQUALIZER = 2, CHIP_SLEEP = 3, CHIP_SERVICES = 4;
+    /** Plugin buttons (iOS chips): CHIP_PLUGIN + their index. */
+    private static final int CHIP_PLUGIN = 10;
 
     private void updateChips() {
         final String sleepText = AlkuGramPlayerExtras.SleepTimer.remainingText();
@@ -495,10 +651,20 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
         chips.add(new Object[]{CHIP_QUEUE, R.drawable.msg_list, AlkuGramLang.alkuL("Очередь", "Queue", "队列", "قائمة الانتظار"), queueShown});
         chips.add(new Object[]{CHIP_EQUALIZER, R.drawable.msg_photo_settings, AlkuGramLang.alkuL("Эквалайзер", "Equalizer", "均衡器", "المعادل"), equalizerShown || AlkuGramEqualizer.isEnabled()});
         chips.add(new Object[]{CHIP_SLEEP, R.drawable.msg_mute_period, sleepText != null ? sleepText : AlkuGramLang.alkuL("Таймер", "Sleep", "睡眠", "نوم"), sleepText != null});
+        // AlkuGram (iOS player plugins): the plugins' music services and their buttons, after the player's own.
+        final AlkuGramPluginMusic music = AlkuGramPluginMusic.getInstance();
+        if (!music.getProviders().isEmpty()) {
+            chips.add(new Object[]{CHIP_SERVICES, R.drawable.msg_search, AlkuGramLang.alkuL("Сервисы", "Services", "服务", "الخدمات"), false});
+        }
+        final ArrayList<AlkuGramPluginMusic.Button> pluginButtons = music.getButtons();
+        for (int i = 0; i < Math.min(pluginButtons.size(), 100); i++) {
+            final AlkuGramPluginMusic.Button button = pluginButtons.get(i);
+            chips.add(new Object[]{CHIP_PLUGIN + i, button.icon != null && button.icon.contains("heart") ? R.drawable.msg_fave : R.drawable.msg_bot, button.title, false});
+        }
 
         boolean same = chipsView.getChildCount() == chips.size();
         for (int i = 0; same && i < chips.size(); i++) {
-            same = chipsView.getChildAt(i).getTag() == chips.get(i)[0];
+            same = chipsView.getChildAt(i).getTag().equals(chips.get(i)[0]);
         }
         if (!same) {
             chipsView.removeAllViews();
@@ -555,6 +721,17 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
             case CHIP_SLEEP:
                 delegate.onSleepPressed(view);
                 break;
+            case CHIP_SERVICES:
+                delegate.onServicesPressed();
+                break;
+            default: {
+                final ArrayList<AlkuGramPluginMusic.Button> buttons = AlkuGramPluginMusic.getInstance().getButtons();
+                final int index = chip - CHIP_PLUGIN;
+                if (index >= 0 && index < buttons.size()) {
+                    AlkuGramPluginMusic.getInstance().buttonPressed(buttons.get(index));
+                }
+                break;
+            }
         }
     }
 
@@ -566,12 +743,14 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        updateChips();
+        AlkuGramPluginMusic.getInstance().addStyleListener(styleListener);
+        applyPluginStyle();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        AlkuGramPluginMusic.getInstance().removeStyleListener(styleListener);
         AndroidUtilities.cancelRunOnUIThread(sleepRefresh);
     }
 
@@ -593,7 +772,8 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
 
         measureExactly(collapseButton, dp(44), dp(44));
         measureExactly(coverFrame, side, side);
-        measureExactly(chipsView, width - dp(32), dp(36));
+        chipsView.setMinimumWidth(width - dp(32));
+        measureExactly(chipsScroll, width - dp(32), dp(36));
         measureExactly(lyricsScroll, width - dp(40), band);
         measureExactly(queueView, width - dp(24), band + dp(8));
         measureExactly(equalizerView, width - dp(32), Math.max(dp(220), Math.min(dp(420), band)));
@@ -617,7 +797,12 @@ public class AlkuGramFullScreenPlayer extends FrameLayout {
 
         place(collapseButton, dp(12), topInset + dp(6));
         place(coverFrame, (width - side) / 2, artTop + Math.max(0, (artBottom - artTop - side) / 2));
-        place(chipsView, dp(16), chipsY);
+        place(chipsScroll, dp(16), chipsY);
+        coverView.setRoundRadius((int) coverRadius(side));
+        // The plate behind the cover was rounded before the first layout (width 0); match the real size.
+        if (coverFrame.getBackground() instanceof GradientDrawable) {
+            ((GradientDrawable) coverFrame.getBackground()).setCornerRadius(coverRadius(side));
+        }
         place(lyricsScroll, dp(20), artTop);
         place(queueView, dp(12), artTop - dp(8));
         place(equalizerView, dp(16), artTop);

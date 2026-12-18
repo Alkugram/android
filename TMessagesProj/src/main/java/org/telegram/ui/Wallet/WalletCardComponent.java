@@ -214,7 +214,81 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         usdBalanceView.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
         usdBalanceView.setIgnoreRTL(true);
         balanceLayout.addView(usdBalanceView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 16, 0, USD_BALANCE_TOP - BALANCE_TOP - 28, 0, 0));
+        applyAlkuSkin();
     }
+
+    // region AlkuGram: card skin and GRAM coins
+
+    private boolean alkuHasSkinOverride;
+    private AlkuGramCardSkin alkuSkinOverride;
+    private android.graphics.Bitmap alkuArtOverride;
+    private AlkuGramCardSkin alkuShownSkin = AlkuGramCardSkin.STANDARD;
+    private final AlkuGramCardSkinStore.Listener alkuSkinListener = skin -> {
+        if (!alkuHasSkinOverride) applyAlkuSkin();
+    };
+
+    /**
+     * Shows this look instead of the selected one (the appearance picker's preview, another user's card).
+     * {@code skin} null follows the selected look again. A MyTonWallet skin needs its painted face in {@code art}.
+     */
+    public void setAlkuSkinOverride(AlkuGramCardSkin skin, android.graphics.Bitmap art) {
+        alkuHasSkinOverride = skin != null;
+        alkuSkinOverride = skin;
+        alkuArtOverride = art;
+        applyAlkuSkin();
+    }
+
+    private void applyAlkuSkin() {
+        final AlkuGramCardSkinStore store = AlkuGramCardSkinStore.getInstance();
+        final AlkuGramCardSkin skin = alkuHasSkinOverride ? alkuSkinOverride : store.getCurrent();
+        final android.graphics.Bitmap art = alkuHasSkinOverride ? alkuArtOverride : store.getCachedNftArt();
+        alkuShownSkin = skin;
+        ((WalletCard2DView) cardView).setAlkuSkin(skin, art);
+        cardHolderView.setTextColor(alkuMainInk());
+        balanceView.setTextColor(alkuMainInk());
+        usdBalanceView.setTextColor(alkuSecondaryInk(WalletGiftPalette.tint(0xFF87EFFF, stickerStyle)));
+        cardNumberView.invalidate();
+        balanceView.invalidate();
+    }
+
+    /** Light MyTonWallet cards (silver, gold, "Text: Dark") take dark text, as on iOS. */
+    public boolean alkuDarkInk() {
+        return alkuShownSkin != null && alkuShownSkin.hasDarkInk();
+    }
+
+    /** The card's main text color: white, or the dark ink of a light MyTonWallet card. */
+    public int alkuMainInk() {
+        return alkuDarkInk() ? 0xFF1A1C20 : Color.WHITE;
+    }
+
+    /** The card's secondary text color: {@code color}, or the dark ink of a light MyTonWallet card. */
+    public int alkuSecondaryInk(int color) {
+        return alkuDarkInk() ? 0xFF4A4E57 : color;
+    }
+
+    /** The colors screens take from the shown skin (TELEGRAM for the standard card). */
+    public AlkuGramCardPalette alkuPalette(boolean isDark) {
+        if (alkuShownSkin == null || alkuShownSkin.isStandard()) return AlkuGramCardPalette.TELEGRAM;
+        final android.graphics.Bitmap art = alkuHasSkinOverride ? alkuArtOverride : AlkuGramCardSkinStore.getInstance().getCachedNftArt();
+        return alkuShownSkin.palette(art, isDark);
+    }
+
+    private long alkuCoinsBalance = -1;
+
+    /** The balance the card shows, in nanoGRAM: a pile for it pours in, a change pours or takes coins. */
+    public void setAlkuCoinsBalance(long nanotons) {
+        alkuCoinsBalance = nanotons;
+        ((WalletCard2DView) cardView).getAlkuCoinsView().updateBalance(nanotons);
+    }
+
+    /** iOS {@code alkuGramCoinsAllowed}: the own card on the wallet screen carries GRAM coins. */
+    public void setAlkuCoinsAllowed(boolean allowed) {
+        final AlkuGramGramCoinsView coins = ((WalletCard2DView) cardView).getAlkuCoinsView();
+        coins.setAllowed(allowed);
+        if (alkuCoinsBalance >= 0) coins.updateBalance(alkuCoinsBalance);
+    }
+
+    // endregion
 
     /** Opt in only for the main wallet screen; other cards retain the text icon. */
     public void setDiamondOnCard(boolean enabled) {
@@ -362,7 +436,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         cardNumberPaint.setTextSize(9.7f * scale * px);
         cardNumberPaint.setTextAlign(Paint.Align.CENTER);
         // Same ink as the 2D and 3D engraving.
-        cardNumberPaint.setColor(isUse2D() ? WalletGiftPalette.cardNumber2DColor(stickerStyle)
+        cardNumberPaint.setColor(alkuDarkInk() ? alkuMainInk() : isUse2D() ? WalletGiftPalette.cardNumber2DColor(stickerStyle)
                 : WalletGiftPalette.cardNumberColor(stickerStyle));
         final Paint.FontMetrics metrics = cardNumberPaint.getFontMetrics();
         final float baseline = -(metrics.ascent + metrics.descent) * .5f, gap = 5.6f * scale * px;
@@ -431,7 +505,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         // Refresh the number's recorded ink color even when sticker coverage is unchanged.
         cardNumberView.invalidate();
         ((WalletCard2DView) cardView).setStickerStyle(style);
-        usdBalanceView.setTextColor(WalletGiftPalette.tint(0xFF87EFFF, style));
+        usdBalanceView.setTextColor(alkuSecondaryInk(WalletGiftPalette.tint(0xFF87EFFF, style)));
         cardHolderView.invalidate();
     }
 
@@ -612,6 +686,13 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         if (wallet != null) {
             NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.walletUpdate);
         }
+        // AlkuGram: a new look chosen elsewhere, the coins switch.
+        AlkuGramCardSkinStore.getInstance().addListener(alkuSkinListener);
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.alkuGramSettingsChanged);
+        if (!alkuHasSkinOverride) applyAlkuSkin();
+        final AlkuGramGramCoinsView coins = ((WalletCard2DView) cardView).getAlkuCoinsView();
+        coins.updateEnabled();
+        if (alkuCoinsBalance >= 0) coins.updateBalance(alkuCoinsBalance);
     }
 
     @Override
@@ -624,6 +705,8 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         if (wallet != null) {
             NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.walletUpdate);
         }
+        AlkuGramCardSkinStore.getInstance().removeListener(alkuSkinListener);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.alkuGramSettingsChanged);
     }
 
     public void update(GramWallet currentWallet) {
@@ -653,6 +736,12 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         if (id == NotificationCenter.walletUpdate) {
             if (args[0] == wallet) {
                 update(wallet);
+            }
+        } else if (id == NotificationCenter.alkuGramSettingsChanged) {
+            if (args.length > 0 && org.telegram.messenger.AlkuGramConfig.KEY_WALLET_GRAM_COINS.equals(args[0])) {
+                final AlkuGramGramCoinsView coins = ((WalletCard2DView) cardView).getAlkuCoinsView();
+                coins.updateEnabled();
+                if (alkuCoinsBalance >= 0) coins.updateBalance(alkuCoinsBalance);
             }
         }
     }
@@ -723,6 +812,7 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
     }
 
     private void setCardBalance(int account, long nanotons) {
+        setAlkuCoinsBalance(nanotons);
         final SpannableStringBuilder text = new SpannableStringBuilder();
         final SpannableString icon = new SpannableString("GRAM");
         icon.setSpan(createBalanceDiamondSpan(), 0, icon.length(),

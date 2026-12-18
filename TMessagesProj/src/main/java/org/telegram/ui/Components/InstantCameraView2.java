@@ -398,6 +398,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                 .setVideoBitrate(SharedSettings.roundVideoVideoBitrate.get())
                 .setCameraResolution(SharedSettings.roundVideoCameraResolution.get())
                 .setFrameRate(SharedSettings.roundVideoFrameRate.get())
+                // AlkuGram: the quality's limit, or 30 min with long round videos (sent in parts).
+                .setMaximumDurationMs(org.telegram.messenger.AlkuGramConfig.roundVideoRecordLimitMs())
                 .setCompositionEnabled(SharedSettings.roundVideoComposition.get())
                 .setAppendOnlyOutput(secretChat)
                 .setListener(sessionListener)
@@ -709,7 +711,8 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
                         - info.getRecordingStartedAtRealtimeMs()
         );
         lastVisibleDurationMs = duration;
-        progressView.setProgress(duration / (float) info.getMaximumDurationMs());
+        progressView.setProgress(alkuGramRingProgress(duration, info.getMaximumDurationMs()));
+        alkuGramDropLiveUploadIfLong(duration);
         dispatchRecordingUiFrame(duration);
     }
 
@@ -744,7 +747,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             } else {
                 setRecordingUiFrameClockActive(false);
                 progressView.setProgress(
-                        info.getRecordedDurationMs() / (float) info.getMaximumDurationMs()
+                        alkuGramRingProgress(info.getRecordedDurationMs(), info.getMaximumDurationMs())
                 );
             }
             if (info.getState() == RoundVideoSession.State.COMPLETED
@@ -801,7 +804,7 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
 
         @Override
         public void onPreviewReady(long durationMs, long trimStartMs, long trimEndMs) {
-            progressView.setProgress(durationMs / 60_000f);
+            progressView.setProgress(alkuGramRingProgress(durationMs, 60_000L));
             muted = false;
             muteImageView.setAlpha(0f);
             // A send deferred while pausing finishes right away; the host already left the
@@ -918,6 +921,18 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
         if (options == null) return;
         pendingSend = null;
         sent = true;
+        if (org.telegram.messenger.AlkuGramConfig.longRoundVideos
+                && result.getDurationMs() > org.telegram.messenger.AlkuGramConfig.roundVideoMaxMs() - 500) {
+            alkuGramSendInParts(result, options);
+            if (upload != null) upload.release(true);
+            upload = null;
+            MediaController.getInstance().requestRecordAudioFocus(false);
+            if (sendDetached) {
+                sendDetached = false;
+                session = null;
+            }
+            return;
+        }
         TelegramRoundVideoUpload.UploadInfo uploadInfo = upload == null
                 ? null
                 : upload.getUploadInfo(result.getOutputId(), result.getFile());
@@ -957,6 +972,100 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             sendDetached = false;
             session = null;
         }
+    }
+
+    /** AlkuGram: a long round video fills the ring once per part it will be sent as (iOS 316). */
+    private static float alkuGramRingProgress(long durationMs, long maximumDurationMs) {
+        if (org.telegram.messenger.AlkuGramConfig.longRoundVideos) {
+            long part = org.telegram.messenger.AlkuGramConfig.roundVideoPartMs();
+            return (durationMs % part) / (float) part;
+        }
+        return durationMs / (float) Math.max(1L, maximumDurationMs);
+    }
+
+    /**
+     * AlkuGram: once a recording outgrows one round video it is re-cut into parts on send, so the live upload of
+     * the whole file would be wasted traffic.
+     */
+    private void alkuGramDropLiveUploadIfLong(long durationMs) {
+        if (upload != null && org.telegram.messenger.AlkuGramConfig.longRoundVideos
+                && durationMs > org.telegram.messenger.AlkuGramConfig.roundVideoMaxMs() - 500) {
+            upload.release(true);
+            upload = null;
+        }
+    }
+
+    /**
+     * AlkuGram (iOS 316): cuts a long recording into round videos of the camera settings' length (a last piece under
+     * a second joins the one before) off the main thread, then sends them in order. Effect on the first part only,
+     * view-once on all, as on iOS.
+     */
+    private void alkuGramSendInParts(@NonNull RoundVideoSession.Result result, @NonNull SendOptions options) {
+        final File source = result.getFile();
+        final long durationMs = result.getDurationMs();
+        final boolean hasAudio = result.hasAudio();
+        final int outputSize = activeOutputResolution == null
+                ? RoundVideoSession.OutputResolution.P480.getSize()
+                : activeOutputResolution.getSize();
+        final int frameRate = session != null && session.getActiveFrameRate() != null
+                ? session.getActiveFrameRate().getValue()
+                : RoundVideoSession.FrameRate.FPS_30.getValue();
+        final int bitrate = SharedSettings.roundVideoVideoBitrate.get();
+        final long partMs = org.telegram.messenger.AlkuGramConfig.roundVideoPartMs();
+        final Delegate delegate = this.delegate;
+        final int account = currentAccount;
+        org.telegram.messenger.AlkuGramQueues.io.postRunnable(() -> {
+            java.util.List<org.telegram.utils.recorder.round.AlkuGramRoundVideoSplitter.Part> parts = null;
+            try {
+                parts = org.telegram.utils.recorder.round.AlkuGramRoundVideoSplitter.split(
+                        source, durationMs, partMs, hasAudio, outputSize, bitrate, frameRate);
+                source.delete();
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+            final java.util.List<org.telegram.utils.recorder.round.AlkuGramRoundVideoSplitter.Part> finalParts = parts;
+            AndroidUtilities.runOnUIThread(() -> {
+                ArrayList<MediaController.PhotoEntry> entries = new ArrayList<>();
+                ArrayList<VideoEditedInfo> infos = new ArrayList<>();
+                if (finalParts == null || finalParts.isEmpty()) {
+                    // Splitting failed: the whole recording still goes out rather than being lost.
+                    entries.add(alkuGramPartEntry(source, options, true));
+                    infos.add(alkuGramPartInfo(source, durationMs, hasAudio, outputSize, frameRate));
+                } else {
+                    for (int i = 0; i < finalParts.size(); i++) {
+                        org.telegram.utils.recorder.round.AlkuGramRoundVideoSplitter.Part part = finalParts.get(i);
+                        entries.add(alkuGramPartEntry(part.file, options, i == 0));
+                        infos.add(alkuGramPartInfo(part.file, part.durationMs, hasAudio, outputSize, frameRate));
+                    }
+                }
+                new AlkuGramRoundVideoPartsSender(account, delegate, entries, infos, options.notify,
+                        options.scheduleDate, options.scheduleRepeatPeriod, options.stars).start();
+            });
+        });
+    }
+
+    @NonNull
+    private static MediaController.PhotoEntry alkuGramPartEntry(@NonNull File file, @NonNull SendOptions options, boolean first) {
+        MediaController.PhotoEntry entry = new MediaController.PhotoEntry(0, 0, 0, file.getAbsolutePath(), 0, true, 0, 0, 0);
+        entry.ttl = options.ttl;
+        entry.effectId = first ? options.effectId : 0;
+        return entry;
+    }
+
+    @NonNull
+    private static VideoEditedInfo alkuGramPartInfo(@NonNull File file, long durationMs, boolean hasAudio, int outputSize, int frameRate) {
+        VideoEditedInfo info = new VideoEditedInfo();
+        info.startTime = -1;
+        info.endTime = -1;
+        info.estimatedDuration = durationMs;
+        info.estimatedSize = Math.max(1L, file.length());
+        info.roundVideo = true;
+        info.muted = !hasAudio;
+        info.framerate = frameRate;
+        info.resultWidth = info.originalWidth = outputSize;
+        info.resultHeight = info.originalHeight = outputSize;
+        info.originalPath = file.getAbsolutePath();
+        return info;
     }
 
     private VideoEditedInfo createVideoEditedInfo(
@@ -1093,6 +1202,16 @@ public final class InstantCameraView2 extends InstantCameraViewBase {
             float maximumZoomRatio = capabilities == null
                     ? 1f
                     : capabilities.getMaximumZoomRatio();
+            float minimumZoomRatio = capabilities == null
+                    ? 1f
+                    : capabilities.getMinimumZoomRatio();
+            if (scale < 1f && minimumZoomRatio < 1f) {
+                // AlkuGram: pinching in zooms out to the ultra-wide lens (iOS 0.5x); release springs back to 1x.
+                float requestedZoomRatio = Math.max(minimumZoomRatio, 1f - (1f - scale) / ZOOM_GESTURE_EFFORT * 2f);
+                zoomProgress = -clamp((1f - requestedZoomRatio) / (1f - minimumZoomRatio), 0f, 1f);
+                session.setZoom(zoomProgress);
+                return true;
+            }
             float requestedZoomRatio = 1f
                     + Math.max(0f, scale - 1f) / ZOOM_GESTURE_EFFORT;
             zoomProgress = maximumZoomRatio <= 1f
