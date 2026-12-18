@@ -367,6 +367,35 @@ public class ScrimOptions extends Dialog {
         }, 15);
     }
 
+    /**
+     * AlkuGram "Дизайн iOS": a light blur with a dim, as iOS puts behind a message menu, so the chat stays
+     * recognisable; the options bitmap (the glass menu's source) is the same as in the stock variant.
+     */
+    public static void makeGlobalBlurBitmapsAlkuIos(Utilities.Callback2<Bitmap, Bitmap> bitmaps) {
+        AndroidUtilities.makeGlobalBlurBitmap(bitmap -> {
+            if (bitmap == null) {
+                return;
+            }
+            final boolean dark = Theme.isCurrentThemeDark();
+            final ColorMatrix colorMatrixBg = new ColorMatrix();
+            final float dim = dark ? .2f : .85f; // iOS dark: the chat all but disappears, only the message stays lit
+            colorMatrixBg.setScale(dim, dim, dim, 1f);
+            final Bitmap bitmapBg = AndroidUtilities.applyColorMatrix(bitmap, colorMatrixBg);
+            bitmapBg.setHasAlpha(false);
+
+            final ColorMatrix colorMatrixOptions = new ColorMatrix();
+            colorMatrixOptions.setSaturation(dark ? 2 : 3);
+            if (!dark) {
+                AndroidUtilities.adjustBrightnessColorMatrix(colorMatrixOptions, -.07f);
+            }
+            final Bitmap bitmapOptions = AndroidUtilities.applyColorMatrix(bitmap, colorMatrixOptions);
+            bitmapOptions.setHasAlpha(false);
+
+            bitmap.recycle();
+            bitmaps.run(bitmapBg, bitmapOptions);
+        }, 6, 4, null, null);
+    }
+
     public static void makeGlobalBlurBitmaps(View cutToContainer, Utilities.Callback2<Bitmap, Bitmap> bitmaps) {
         if (cutToContainer == null) {
             makeGlobalBlurBitmaps(bitmaps);

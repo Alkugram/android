@@ -105,6 +105,9 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
                 ((LayoutParams) reactionsLayout.getLayoutParams()).rightMargin = widthDiff;
                 popupLayoutLeftOffset = 0;
                 updatePopupTranslation();
+            } else if (alkuNoMenuOffset) {
+                popupLayoutLeftOffset = 0;
+                updatePopupTranslation();
             } else {
                 popupLayoutLeftOffset = (maxWidth - menuContainer.getMeasuredWidth()) * 0.25f;
                 reactionsLayout.bigCircleOffset -= popupLayoutLeftOffset;
@@ -134,7 +137,32 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
         if (tooSmall) {
             setMeasuredDimension(getMeasuredWidthAndState() | MEASURED_STATE_TOO_SMALL, getMeasuredHeightAndState());
         }
+        if (alkuPageExtra > 0 && popupWindowLayout != null) {
+            // Taller than the window by what it can rise while the page scrolls; the window clips its end.
+            popupWindowLayout.measure(MeasureSpec.makeMeasureSpec(popupWindowLayout.getMeasuredWidth(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(popupWindowLayout.getMeasuredHeight() + alkuPageExtra, MeasureSpec.EXACTLY));
+        }
         maxHeight = getMeasuredHeight();
+    }
+
+    private int alkuPageExtra;
+
+    public void setAlkuPageExtra(int extra) {
+        alkuPageExtra = extra;
+        // The card slides up under the reactions bar, which stays on top.
+        setChildrenDrawingOrderEnabled(extra > 0);
+        requestLayout();
+    }
+
+    @Override
+    protected int getChildDrawingOrder(int childCount, int drawingPosition) {
+        final int menu = popupWindowLayout == null ? -1 : indexOfChild(popupWindowLayout);
+        if (alkuPageExtra <= 0 || menu < 0) {
+            return drawingPosition;
+        }
+        if (drawingPosition == 0) {
+            return menu;
+        }
+        return drawingPosition <= menu ? drawingPosition - 1 : drawingPosition;
     }
 
     private void updatePopupTranslation() {
@@ -181,12 +209,31 @@ public class ChatScrimPopupContainerLayout extends LinearLayout {
         }
     }
 
+    private boolean alkuNoMenuOffset;
+
+    /** AlkuGram "Дизайн iOS": the menu is aligned to the message's side, so it must not be nudged sideways. */
+    public void setAlkuNoMenuOffset(boolean value) {
+        alkuNoMenuOffset = value;
+    }
+
     public void setMaxHeight(int maxHeight) {
         this.maxHeight = maxHeight;
     }
 
+    private float alkuMenuOffsetY;
+
+    /** AlkuGram iOS design: an extra vertical offset of the menu card (open/close travel, page scroll). */
+    public void setAlkuMenuOffsetY(float offsetY) {
+        alkuMenuOffsetY = offsetY;
+        popupWindowLayout.setTranslationY(expandSize + offsetY);
+    }
+
+    public float getAlkuMenuOffsetY() {
+        return alkuMenuOffsetY;
+    }
+
     public void setExpandSize(float expandSize) {
-        popupWindowLayout.setTranslationY(expandSize);
+        popupWindowLayout.setTranslationY(expandSize + alkuMenuOffsetY);
         this.expandSize = expandSize;
         updateBottomViewPosition();
     }

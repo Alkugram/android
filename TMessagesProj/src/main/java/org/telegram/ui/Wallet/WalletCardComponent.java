@@ -246,7 +246,8 @@ public class WalletCardComponent extends FrameLayout implements NotificationCent
         ((WalletCard2DView) cardView).setAlkuSkin(skin, art);
         cardHolderView.setTextColor(alkuMainInk());
         balanceView.setTextColor(alkuMainInk());
-        usdBalanceView.setTextColor(alkuSecondaryInk(WalletGiftPalette.tint(0xFF87EFFF, stickerStyle)));
+        // Runs from the constructor too, before any gift style is set: stickerColor() is null-safe.
+        usdBalanceView.setTextColor(alkuSecondaryInk(stickerColor(0xFF87EFFF)));
         cardNumberView.invalidate();
         balanceView.invalidate();
     }

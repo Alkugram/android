@@ -1075,6 +1075,10 @@ public class ChatActivity extends BaseFragment implements
     private Matrix scrimBlurMatrix;
 
     private Paint scrimPaint;
+    // AlkuGram "Дизайн iOS": how far the pressed message moves (at full scrim) so its menu fits, and the part of it
+    // drawn when it is too tall (content coordinates before the move; NaN = all of it).
+    private float alkuScrimShiftY;
+    private float alkuScrimClipTop = Float.NaN, alkuScrimClipBottom = Float.NaN;
     private Paint actionBarBackgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float scrimPaintAlpha = 0f;
     private boolean scrimProgressDirection;
@@ -1329,11 +1333,268 @@ public class ChatActivity extends BaseFragment implements
     public final static int OPTION_ALKU_SELECT = 2200;
     public final static int OPTION_ALKU_SELECT_FROM_AUTHOR = 2201;
     public final static int OPTION_ALKU_LOCAL_ASR = 2202;
+    public final static int OPTION_ALKU_SELECT_ALL = 2203; // iOS "Select All N Items" for an album
     public final static int OPTION_WIDGET_OPEN = 2300; // AlkuGram 13.2 beta port
 
     /** AlkuGram "Дизайн iOS": long press opens the menu with reactions; tap does nothing; "Select" starts selection. */
     private static boolean alkuIosPress() {
         return org.telegram.messenger.AlkuGramConfig.iosDesign;
+    }
+
+    /** Where iOS (ChatInterfaceStateContextMenus) puts an action; -1 = not known, stays after its predecessor. */
+    private static int alkuIosOptionRank(int option) {
+        if (option >= OPTION_ALKU_PLUGIN_ACTION && option < OPTION_ALKU_PLUGIN_ACTION + 100) return 20;
+        switch (option) {
+            case OPTION_OPEN_PROFILE: case OPTION_SPEED_PROMO: case OPTION_VIEW_IN_TOPIC: return 0;
+            case OPTION_ADD_STICKER_TO_FAVORITES: case OPTION_DELETE_STICKER_FROM_FAVORITES: return 1;
+            case OPTION_RATE_CALL: case OPTION_CALL: case OPTION_CALL_AGAIN: return 2;
+            case OPTION_RETRY: return 3;
+            case OPTION_REPLY: return 10;
+            case OPTION_STOP_LIVE_LOCATION: return 11;
+            case OPTION_GIFT: return 12;
+            case OPTION_SEND_MONEY: return 13;
+            case OPTION_SEND_NOW: return 14;
+            case OPTION_EDIT_SCHEDULE_TIME: return 15;
+            case OPTION_ALKU_INSTALL_PLUGIN: return 21;
+            case OPTION_COPY: case OPTION_COPY_PHONE_NUMBER: return 30;
+            case OPTION_TRANSLATE: return 31;
+            case OPTION_TRANSCRIBE: case OPTION_ALKU_LOCAL_ASR: return 32;
+            case OPTION_SAVE_TO_GALLERY: case OPTION_SAVE_TO_GALLERY2: return 33;
+            case OPTION_SAVE_TO_DOWNLOADS_OR_MUSIC: return 34;
+            case OPTION_VIEW_REPLIES_OR_THREAD: return 36;
+            case OPTION_EDIT: return 40;
+            case OPTION_SUGGESTION_EDIT_MESSAGE: case OPTION_SUGGESTION_EDIT_TIME: case OPTION_SUGGESTION_EDIT_PRICE: case OPTION_SUGGESTION_ADD_OFFER: case OPTION_EDIT_PRICE: case OPTION_EDIT_TODO: return 41;
+            case OPTION_UNVOTE: return 42;
+            case OPTION_ADD_TO_TODO: return 43;
+            case OPTION_PIN: case OPTION_UNPIN: return 50;
+            case OPTION_STOP_POLL_OR_QUIZ: return 51;
+            case OPTION_COPY_LINK: return 52;
+            case OPTION_ADD_TO_GIFS: return 53;
+            case OPTION_ADD_TO_STICKERS_OR_MASKS: return 54;
+            case OPTION_FORWARD: case OPTION_SHARE: return 60;
+            case OPTION_REPORT_CHAT: return 61;
+            case OPTION_STATISTICS: case OPTION_VIEW_STATISTICS: return 62;
+            case OPTION_FACT_CHECK: return 63;
+            case OPTION_DELETE: case OPTION_CANCEL_SENDING: return 70;
+            case OPTION_WELCOME_REVERT: return 71;
+            case OPTION_ALKU_SELECT_FROM_AUTHOR: return 90;
+            case OPTION_ALKU_SELECT: return 91;
+            case OPTION_ALKU_SELECT_ALL: return 92;
+        }
+        return -1;
+    }
+
+    /** The iOS context menu glyph for an action, or 0 to keep the Android one. */
+    private static int alkuIosOptionIcon(int option) {
+        if (option >= OPTION_ALKU_PLUGIN_ACTION && option < OPTION_ALKU_PLUGIN_ACTION + 100) return R.drawable.alkugram_ios_ctx_bots;
+        switch (option) {
+            case OPTION_REPLY: return R.drawable.alkugram_ios_ctx_reply;
+            case OPTION_COPY: case OPTION_COPY_PHONE_NUMBER: return R.drawable.alkugram_ios_ctx_copy;
+            case OPTION_EDIT: case OPTION_SUGGESTION_EDIT_MESSAGE: return R.drawable.alkugram_ios_ctx_edit;
+            case OPTION_PIN: return R.drawable.alkugram_ios_ctx_pin;
+            case OPTION_UNPIN: return R.drawable.alkugram_ios_ctx_unpin;
+            case OPTION_FORWARD: return R.drawable.alkugram_ios_ctx_forward;
+            case OPTION_SHARE: return R.drawable.alkugram_ios_ctx_share;
+            case OPTION_DELETE: return R.drawable.alkugram_ios_ctx_delete;
+            case OPTION_CANCEL_SENDING: return R.drawable.alkugram_ios_ctx_clear;
+            case OPTION_ALKU_SELECT: return R.drawable.alkugram_ios_ctx_select;
+            case OPTION_ALKU_SELECT_FROM_AUTHOR: case OPTION_ALKU_SELECT_ALL: return R.drawable.alkugram_ios_ctx_selectall;
+            case OPTION_ALKU_INSTALL_PLUGIN: case OPTION_SAVE_TO_DOWNLOADS_OR_MUSIC: return R.drawable.alkugram_ios_ctx_download;
+            case OPTION_TRANSLATE: return R.drawable.alkugram_ios_ctx_translate;
+            case OPTION_COPY_LINK: return R.drawable.alkugram_ios_ctx_link;
+            case OPTION_REPORT_CHAT: return R.drawable.alkugram_ios_ctx_report;
+            case OPTION_SAVE_TO_GALLERY: case OPTION_SAVE_TO_GALLERY2: case OPTION_ADD_TO_GIFS: return R.drawable.alkugram_ios_ctx_save;
+            case OPTION_VIEW_REPLIES_OR_THREAD: return R.drawable.alkugram_ios_ctx_replies;
+            case OPTION_STATISTICS: case OPTION_VIEW_STATISTICS: return R.drawable.alkugram_ios_ctx_statistics;
+            case OPTION_UNVOTE: return R.drawable.alkugram_ios_ctx_unvote;
+            case OPTION_STOP_POLL_OR_QUIZ: return R.drawable.alkugram_ios_ctx_stoppoll;
+            case OPTION_RETRY: case OPTION_SEND_NOW: return R.drawable.alkugram_ios_ctx_resend;
+            case OPTION_EDIT_SCHEDULE_TIME: return R.drawable.alkugram_ios_ctx_schedule;
+            case OPTION_ADD_STICKER_TO_FAVORITES: return R.drawable.alkugram_ios_ctx_fave;
+            case OPTION_DELETE_STICKER_FROM_FAVORITES: return R.drawable.alkugram_ios_ctx_unfave;
+            case OPTION_ADD_TO_STICKERS_OR_MASKS: return R.drawable.alkugram_ios_ctx_sticker;
+            case OPTION_FACT_CHECK: return R.drawable.alkugram_ios_ctx_factcheck;
+        }
+        return 0;
+    }
+
+    /** The pressed message's bubble (the whole album for a group) in window coordinates: l, t, r, b; null if none. */
+    private int[] alkuIosBubbleRect(ChatMessageCell cell) {
+        int bubbleL = Integer.MAX_VALUE, bubbleR = Integer.MIN_VALUE, bubbleT = Integer.MAX_VALUE, bubbleB = Integer.MIN_VALUE;
+        final int[] loc = new int[2];
+        final MessageObject.GroupedMessages pressedGroup = cell.getCurrentMessagesGroup();
+        for (int i = 0, n = chatListView.getChildCount(); i < n; i++) {
+            final View child = chatListView.getChildAt(i);
+            if (!(child instanceof ChatMessageCell)) continue;
+            final ChatMessageCell c = (ChatMessageCell) child;
+            if (c != cell && (pressedGroup == null || c.getCurrentMessagesGroup() != pressedGroup)) continue;
+            c.getLocationInWindow(loc);
+            int t = c.getBackgroundDrawableTop(), bt = c.getBackgroundDrawableBottom();
+            int l = c.getBackgroundDrawableLeft(), r = c.getBackgroundDrawableRight();
+            if (bt <= t || r <= l) {
+                // No bubble (a sticker, a round video): the cell itself.
+                t = 0; bt = c.getMeasuredHeight(); l = 0; r = c.getMeasuredWidth();
+            }
+            bubbleL = Math.min(bubbleL, loc[0] + l);
+            bubbleR = Math.max(bubbleR, loc[0] + r);
+            bubbleT = Math.min(bubbleT, loc[1] + t);
+            bubbleB = Math.max(bubbleB, loc[1] + bt);
+        }
+        if (bubbleR <= bubbleL || bubbleB <= bubbleT) {
+            return null;
+        }
+        return new int[] { bubbleL, bubbleT, bubbleR, bubbleB };
+    }
+
+    /** iOS Chat.PrivateMessageEditTimestamp: "edited today at 22:26", "edited yesterday at …", "edited 12/14/26 at …". */
+    private static String alkuIosEditedText(int editDate) {
+        final long ms = editDate * 1000L;
+        final String time = LocaleController.getInstance().getFormatterDay().format(new java.util.Date(ms));
+        final Calendar now = Calendar.getInstance();
+        final Calendar at = Calendar.getInstance();
+        at.setTimeInMillis(ms);
+        final boolean sameYear = now.get(Calendar.YEAR) == at.get(Calendar.YEAR);
+        if (sameYear && now.get(Calendar.DAY_OF_YEAR) == at.get(Calendar.DAY_OF_YEAR)) {
+            return org.telegram.messenger.AlkuGramLang.alkuL("изм. сегодня в " + time, "edited today at " + time, "今天 " + time + " 编辑", "عُدّلت اليوم في " + time);
+        }
+        now.add(Calendar.DAY_OF_YEAR, -1);
+        if (now.get(Calendar.YEAR) == at.get(Calendar.YEAR) && now.get(Calendar.DAY_OF_YEAR) == at.get(Calendar.DAY_OF_YEAR)) {
+            return org.telegram.messenger.AlkuGramLang.alkuL("изм. вчера в " + time, "edited yesterday at " + time, "昨天 " + time + " 编辑", "عُدّلت أمس في " + time);
+        }
+        final String date = LocaleController.getInstance().getFormatterYear().format(new java.util.Date(ms));
+        return org.telegram.messenger.AlkuGramLang.alkuL("изм. " + date + " в " + time, "edited " + date + " at " + time, date + " " + time + " 编辑", "عُدّلت " + date + " في " + time);
+    }
+
+    // AlkuGram iOS design: the window x of the edge the menu card lines up with (MIN_VALUE = none), and which edge.
+    private int alkuIosAlignEdgeX = Integer.MIN_VALUE;
+    private boolean alkuSelectOnlyPressed;
+    private float alkuScrimPageScroll;
+    private float alkuScrimFixedClipTop = Float.NaN;
+
+    /**
+     * iOS (ios-menu-ref videos): the card grows out of the message's top corner with a light spring and rides along
+     * with the message while it moves (same 320 ms ease as the scrim); on close it shrinks back into it.
+     */
+    private void alkuIosAnimateCard(ChatScrimPopupContainerLayout container, View card, boolean show) {
+        final float travel = alkuScrimShiftY - alkuScrimPageScroll;
+        final float startTy = container.getAlkuMenuOffsetY();
+        final boolean right = alkuIosAlignRight;
+        final long duration = show ? 420 : 240;
+        final android.view.animation.OvershootInterpolator spring = new android.view.animation.OvershootInterpolator(0.9f);
+        final ValueAnimator a = ValueAnimator.ofFloat(0, 1);
+        a.setDuration(duration);
+        a.addUpdateListener(an -> {
+            final float f = an.getAnimatedFraction();
+            final float pos = CubicBezierInterpolator.EASE_OUT_QUINT.getInterpolation(Math.min(1f, f * duration / 320f));
+            card.setPivotX(right ? card.getWidth() - dp(16) : dp(16));
+            card.setPivotY(dp(8));
+            final float scale;
+            if (show) {
+                scale = AndroidUtilities.lerp(0.3f, 1f, spring.getInterpolation(f));
+                card.setAlpha(Math.min(1f, f * 4f));
+                container.setAlkuMenuOffsetY(-travel * (1f - pos));
+            } else {
+                scale = AndroidUtilities.lerp(1f, 0.3f, pos);
+                card.setAlpha(Math.max(0f, 1f - f * 1.4f));
+                container.setAlkuMenuOffsetY(startTy - travel * pos);
+            }
+            card.setScaleX(scale);
+            card.setScaleY(scale);
+        });
+        if (show) {
+            card.setAlpha(0f);
+        }
+        a.start();
+    }
+
+    /**
+     * iOS scrolls a long menu and the message as one page: the first {@code extra} pixels of scrolling lift the card
+     * (made that much taller, its end below the screen) and the message; only then do the rows scroll inside it.
+     */
+    private void alkuSetupPageScroll(ChatScrimPopupContainerLayout container, ActionBarPopupWindow.ActionBarPopupWindowLayout menu, int extra) {
+        final android.widget.ScrollView sv = menu.alkuGetScrollView();
+        if (sv == null || sv.getChildCount() == 0 || container == null) {
+            return;
+        }
+        final View rows = sv.getChildAt(0);
+        rows.setPadding(rows.getPaddingLeft(), rows.getPaddingTop(), rows.getPaddingRight(), rows.getPaddingBottom() + extra);
+        container.setAlkuPageExtra(extra);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        sv.getViewTreeObserver().addOnScrollChangedListener(() -> {
+            final float lift = Math.min(sv.getScrollY(), extra);
+            rows.setTranslationY(lift);
+            container.setAlkuMenuOffsetY(-lift);
+            if (alkuScrimPageScroll != lift) {
+                alkuScrimPageScroll = lift;
+                if (contentView != null) {
+                    contentView.invalidate();
+                }
+            }
+        });
+    }
+    private boolean alkuIosAlignRight;
+    private int alkuIosScreenW;
+
+    /** Moves the shown menu window so its card's edge meets the message's edge (right for outgoing, left for incoming). */
+    private void alkuIosAlignPopup(ActionBarPopupWindow window, View container, View menu, int x, int y) {
+        final int edge = alkuIosAlignEdgeX, screenW = alkuIosScreenW;
+        final boolean right = alkuIosAlignRight;
+        container.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                container.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (scrimPopupWindow != window || !window.isShowing() || menu.getWidth() <= 0) {
+                    return true;
+                }
+                final int menuEdgeRel = right ? menu.getRight() : menu.getLeft();
+                int newX = edge - menuEdgeRel;
+                newX = Math.max(0, Math.min(newX, screenW - container.getWidth()));
+                if (newX == x) {
+                    return true;
+                }
+                scrimPopupX = newX;
+                window.update(newX, y, -1, -1);
+                return false;
+            }
+        });
+    }
+
+    /** iOS design: reorders the message actions as iOS lists them and swaps in iOS labels and glyphs. */
+    private static void alkuIosArrangeOptions(ArrayList<CharSequence> items, ArrayList<Integer> options, ArrayList<Integer> icons) {
+        final int n = options.size();
+        if (n != items.size() || n != icons.size()) {
+            return;
+        }
+        final Integer[] order = new Integer[n];
+        final int[] rank = new int[n];
+        int last = 5;
+        for (int i = 0; i < n; i++) {
+            order[i] = i;
+            final int r = alkuIosOptionRank(options.get(i));
+            rank[i] = r >= 0 ? (last = r) : last;
+        }
+        java.util.Arrays.sort(order, (a, b) -> rank[a] != rank[b] ? Integer.compare(rank[a], rank[b]) : Integer.compare(a, b));
+        final ArrayList<CharSequence> newItems = new ArrayList<>(n);
+        final ArrayList<Integer> newOptions = new ArrayList<>(n);
+        final ArrayList<Integer> newIcons = new ArrayList<>(n);
+        for (int k = 0; k < n; k++) {
+            final int i = order[k];
+            final int option = options.get(i);
+            CharSequence item = items.get(i);
+            if (option == OPTION_COPY && TextUtils.equals(item, LocaleController.getString(R.string.Copy))) {
+                item = org.telegram.messenger.AlkuGramLang.alkuL("Скопировать", "Copy", "复制", "نسخ");
+            }
+            final int icon = alkuIosOptionIcon(option);
+            newItems.add(item);
+            newOptions.add(option);
+            newIcons.add(icon != 0 ? icon : icons.get(i));
+        }
+        items.clear();
+        items.addAll(newItems);
+        options.clear();
+        options.addAll(newOptions);
+        icons.clear();
+        icons.addAll(newIcons);
     }
     public final static int OPTION_GIFT_ONCHAIN_OFFER_DECLINE = 119;
 
@@ -11947,7 +12208,7 @@ public class ChatActivity extends BaseFragment implements
             animators.add(scrimPaintAlphaAnimator = ValueAnimator.ofFloat(0, value));
 
             if (blur) {
-                ScrimOptions.makeGlobalBlurBitmaps((bitmapBg, bitmapOptions) -> {
+                final Utilities.Callback2<Bitmap, Bitmap> onBlur = (bitmapBg, bitmapOptions) -> {
                     scrimBlurBitmap = bitmapBg;
                     scrimBlurBitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
                     scrimBlurBitmapPaint.setShader(scrimBlurBitmapShader = new BitmapShader(scrimBlurBitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
@@ -11955,7 +12216,13 @@ public class ChatActivity extends BaseFragment implements
                     scrimBlur3SourceBitmap.setBitmap(bitmapOptions);
                     Blur3Utils.checkBitmapSourceMatrixScale(scrimBlur3SourceBitmap, fragmentView);
                     scrimBlur3Factory.invalidateAllLinkedViews();
-                });
+                };
+                if (alkuIosPress()) {
+                    // iOS: the chat stays recognisable behind the menu, just blurred and dimmed.
+                    ScrimOptions.makeGlobalBlurBitmapsAlkuIos(onBlur);
+                } else {
+                    ScrimOptions.makeGlobalBlurBitmaps(onBlur);
+                }
             }
         } else {
             scrimViewProgress = scrimPaintAlpha / max;
@@ -11994,6 +12261,10 @@ public class ChatActivity extends BaseFragment implements
                     setScrimView(null);
                     scrimViewTask = null;
                     scrimViewReaction = null;
+                    alkuScrimShiftY = 0;
+                    alkuScrimPageScroll = 0;
+                    alkuScrimFixedClipTop = Float.NaN;
+                    alkuScrimClipTop = alkuScrimClipBottom = Float.NaN;
                     contentView.invalidate();
                     chatListView.invalidate();
                 }
@@ -19606,6 +19877,14 @@ public class ChatActivity extends BaseFragment implements
                     }
                 } else {
                     float listTop = chatListView.getY() + chatListViewPaddingTop - chatListViewPaddingVisibleOffset - AndroidUtilities.dp(4);
+                    // AlkuGram iOS design: the pressed message slides to where its menu fits, and back on close.
+                    final int alkuScrimSave = canvas.save();
+                    if (!Float.isNaN(alkuScrimFixedClipTop)) {
+                        canvas.clipRect(0, alkuScrimFixedClipTop, getMeasuredWidth(), getMeasuredHeight());
+                    }
+                    if (alkuScrimShiftY != 0 || alkuScrimPageScroll != 0) {
+                        canvas.translate(0, (alkuScrimShiftY - alkuScrimPageScroll) * scrimViewProgress);
+                    }
                     MessageObject.GroupedMessages scrimGroup;
                     if (scrimView instanceof ChatMessageCell) {
                         scrimGroup = ((ChatMessageCell) scrimView).getCurrentMessagesGroup();
@@ -19711,6 +19990,15 @@ public class ChatActivity extends BaseFragment implements
                         }
 
                         viewClipLeft = Math.max(viewClipLeft, getSideMenuWidth());
+                        if (!Float.isNaN(alkuScrimClipTop)) {
+                            // iOS design: the moved message is drawn whole, not cut at the chat's edges.
+                            viewClipTop = alkuScrimClipTop;
+                            viewClipBottom = alkuScrimClipBottom;
+                            if (cell == null || !cell.getTransitionParams().animateBackgroundBoundsInner) {
+                                viewClipTop = Math.max(viewClipTop, chatListView.getY() + child.getY());
+                                viewClipBottom = Math.min(viewClipBottom, chatListView.getY() + child.getY() + child.getMeasuredHeight());
+                            }
+                        }
 
                         if (scrimViewTask != null) {
                             final int index = cell.getTodoIndex(scrimViewTask);
@@ -19906,6 +20194,7 @@ public class ChatActivity extends BaseFragment implements
                         }
                         drawReactionsAfter.clear();
                     }
+                    canvas.restoreToCount(alkuScrimSave);
                 }
 
                 if (scrimViewReaction == null && scrimViewAlpha < 1f) {
@@ -34176,6 +34465,32 @@ public class ChatActivity extends BaseFragment implements
                     items.add(org.telegram.messenger.AlkuGramLang.alkuL("Выбрать", "Select", "选择", "تحديد"));
                     options.add(OPTION_ALKU_SELECT);
                     icons.add(R.drawable.msg_select);
+                    // iOS: an album also offers selecting all of its items; "Select" then takes just the pressed one.
+                    final MessageObject.GroupedMessages album = selectedObjectGroup;
+                    if (album != null && album.messages.size() > 1) {
+                        final int n = album.messages.size();
+                        items.add(org.telegram.messenger.AlkuGramLang.alkuL("Выбрать все " + n, "Select All " + n + " Items", "全选 " + n + " 项", "تحديد كل العناصر (" + n + ")"));
+                        options.add(OPTION_ALKU_SELECT_ALL);
+                        icons.add(R.drawable.msg_select);
+                    }
+                }
+                final boolean alkuIosMenu = alkuIosPress() && v instanceof ChatMessageCell && !isReport() && selectedObject != null && !selectedObject.isSponsored();
+                if (alkuIosMenu) {
+                    alkuIosArrangeOptions(items, options, icons);
+                    // iOS: an edited message's menu opens with when it was edited, above a line.
+                    final TLRPC.Message owner = selectedObject.messageOwner;
+                    if (owner != null && owner.edit_date != 0 && !owner.edit_hide && !items.isEmpty()) {
+                        ActionBarMenuSubItem editedRow = new ActionBarMenuSubItem(getParentActivity(), true, false, themeDelegate);
+                        editedRow.setTextAndIcon(alkuIosEditedText(owner.edit_date), R.drawable.alkugram_ios_ctx_time);
+                        editedRow.getTextView().setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+                        editedRow.setItemHeight(40);
+                        editedRow.setClickable(false);
+                        editedRow.setBackground(null);
+                        popupLayout.addView(editedRow);
+                        View divider = new View(getContext());
+                        divider.setBackgroundColor(Theme.multAlpha(getThemedColor(Theme.key_actionBarDefaultSubmenuItem), .15f));
+                        popupLayout.addView(divider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 16, 4, 16, 4));
+                    }
                 }
                 scrimPopupWindowItems = new ActionBarMenuSubItem[items.size()];
                 scrimPopupRedItem = null;
@@ -34186,7 +34501,13 @@ public class ChatActivity extends BaseFragment implements
                     }
 
                     ActionBarMenuSubItem cell = new ActionBarMenuSubItem(getParentActivity(), a == 0, a == N - 1, themeDelegate);
-                    cell.setMinimumWidth(AndroidUtilities.dp(200));
+                    cell.setMinimumWidth(AndroidUtilities.dp(alkuIosMenu ? 0 : 200));
+                    if (alkuIosMenu) {
+                        // iOS: a fixed-width card (set where it is placed), 17pt titles that wrap to a second line.
+                        cell.getTextView().setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
+                        cell.setMultiline(false);
+                        cell.setItemHeight(44);
+                    }
                     cell.setTextAndIcon(items.get(a), icons.get(a));
 
 
@@ -34681,7 +35002,14 @@ public class ChatActivity extends BaseFragment implements
                         }
 
                         if (stickerSets.size() > 0 && !getMessagesController().premiumFeaturesBlocked()) {
-                            popupLayout.addView(new ActionBarPopupWindow.GapView(contentView.getContext(), themeDelegate), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
+                            if (alkuIosPress()) {
+                                // iOS: the pack line sits in the same card under a thin line.
+                                View divider = new View(getContext());
+                                divider.setBackgroundColor(Theme.multAlpha(getThemedColor(Theme.key_actionBarDefaultSubmenuItem), .15f));
+                                popupLayout.addView(divider, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 1, 16, 4, 16, 4));
+                            } else {
+                                popupLayout.addView(new ActionBarPopupWindow.GapView(contentView.getContext(), themeDelegate), LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 8));
+                            }
 
                             View button = new MessageContainsEmojiButton(currentAccount, contentView.getContext(), themeDelegate, stickerSets, MessageContainsEmojiButton.EMOJI_TYPE);
                             button.setOnClickListener(e -> {
@@ -34705,6 +35033,7 @@ public class ChatActivity extends BaseFragment implements
             }
 
             ReactionsContainerLayout finalReactionsLayout1 = reactionsLayout;
+            final boolean[] alkuIosCardAnim = new boolean[1];
             if (reactionsLayout != null) {
                 reactionsLayout.setParentLayout(scrimPopupContainerLayout);
             }
@@ -34735,6 +35064,12 @@ public class ChatActivity extends BaseFragment implements
 
                 @Override
                 public void dismiss(boolean animated) {
+                    if (animated && alkuIosCardAnim[0] && isShowing()) {
+                        // iOS: the card shrinks back into the message as it returns; the window just waits.
+                        alkuIosCardAnim[0] = false;
+                        setEmptyOutAnimation(240);
+                        alkuIosAnimateCard(scrimPopupContainerLayout, popupLayout, false);
+                    }
                     super.dismiss(animated);
                     if (finalReactionsLayout1 != null) {
                         finalReactionsLayout1.dismissParent(animated);
@@ -34797,47 +35132,166 @@ public class ChatActivity extends BaseFragment implements
                 popupY = inBubbleMode ? 0 : AndroidUtilities.statusBarHeight;
             }
             int alkuIosMaxHeight = -1;
-            if (alkuIosPress() && !isInsideContainer && v instanceof ChatMessageCell && reactionsLayout != null && reactionsLayout.getParent() == scrimPopupContainerLayout
-                    && popupLayout.getLayoutParams() instanceof LinearLayout.LayoutParams && reactionsLayout.getLayoutParams() instanceof LinearLayout.LayoutParams) {
-                // iOS: reactions above the message, the menu below it, so the pressed message is never covered.
+            alkuIosAlignEdgeX = Integer.MIN_VALUE;
+            alkuScrimShiftY = 0;
+            alkuScrimPageScroll = 0;
+            alkuScrimFixedClipTop = Float.NaN;
+            alkuScrimClipTop = alkuScrimClipBottom = Float.NaN;
+            if (alkuIosPress() && !isInsideContainer && v instanceof ChatMessageCell && popupLayout.getLayoutParams() instanceof LinearLayout.LayoutParams) {
+                // iOS (ContextControllerExtractedPresentationNode): the message keeps its place, or moves just enough;
+                // reactions float above it, the menu sits below it on the message's side; a message too tall to fit is
+                // cut down to the part around the finger, so the menu always stays on screen.
                 final ChatMessageCell cell = (ChatMessageCell) v;
+                final boolean hasReactions = reactionsLayout != null && reactionsLayout.getParent() == scrimPopupContainerLayout
+                        && reactionsLayout.getLayoutParams() instanceof LinearLayout.LayoutParams;
                 final int[] loc = new int[2];
-                cell.getLocationInWindow(loc);
-                final int msgTop = loc[1] + cell.getBackgroundDrawableTop();
-                final int msgBottom = loc[1] + cell.getBackgroundDrawableBottom();
-                final int screenTop = (int) chatListView.getY() + dp(8);
-                final int screenBottom = totalHeight - dp(8);
-                final LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) popupLayout.getLayoutParams();
-                final LinearLayout.LayoutParams rlp = (LinearLayout.LayoutParams) reactionsLayout.getLayoutParams();
-                final int oldMargin = lp.topMargin;
-                final int wSpec = View.MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(1000), View.MeasureSpec.AT_MOST);
-                final int hSpec = View.MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(3000), View.MeasureSpec.AT_MOST);
-                final int plainHeight = scrimPopupContainerLayout.getMeasuredHeight();
-                final int reactionsVisibleTop = rlp.topMargin;
-
-                lp.topMargin = oldMargin + (msgBottom - msgTop) + dp(10);
-                scrimPopupContainerLayout.setMaxHeight(0);
-                scrimPopupContainerLayout.measure(wSpec, hSpec);
-                final int gapHeight = scrimPopupContainerLayout.getMeasuredHeight();
-                final int popupTopRel = rlp.topMargin + reactionsLayout.getMeasuredHeight() + rlp.bottomMargin + lp.topMargin;
-                final int splitY = msgBottom - dp(4) - popupTopRel;
-                if (splitY + reactionsVisibleTop >= screenTop && splitY + gapHeight <= screenBottom) {
-                    popupY = splitY;
-                    alkuIosMaxHeight = gapHeight;
-                } else {
-                    lp.topMargin = oldMargin;
-                    scrimPopupContainerLayout.setMaxHeight(0);
-                    scrimPopupContainerLayout.measure(wSpec, View.MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(1000), View.MeasureSpec.AT_MOST));
-                    final int belowY = msgBottom + dp(4) - reactionsVisibleTop;
-                    final int aboveY = msgTop + dp(6) - plainHeight;
-                    if (belowY + plainHeight <= screenBottom) {
-                        popupY = belowY;
-                        alkuIosMaxHeight = plainHeight;
-                    } else if (aboveY + reactionsVisibleTop >= screenTop) {
-                        popupY = aboveY;
-                        alkuIosMaxHeight = plainHeight;
-                    }
+                contentView.getLocationInWindow(loc);
+                final int cvX = loc[0], cvY = loc[1];
+                final int visBottom = cvY + (int) (contentView.getMeasuredHeight() - windowInsetsStateHolder.getCurrentMaxBottomInset() - inputIslandHeightCurrent - getTopicTabsSideSize(TopicsTabsView.Position.BOTTOM) - dp(9));
+                int[] bubble = alkuIosBubbleRect(cell);
+                if (bubble != null && bubble[3] > visBottom) {
+                    // iOS shows the message's end above the menu: bring a bottom hidden under the input bar into the chat
+                    // first, so the cell is laid out (and drawn) with it.
+                    chatListView.scrollBy(0, bubble[3] - visBottom + dp(4));
+                    bubble = alkuIosBubbleRect(cell);
                 }
+                if (bubble != null) {
+                    final int bubbleL = bubble[0], bubbleT = bubble[1], bubbleR = bubble[2], bubbleB = bubble[3];
+                    final boolean rightSide = (bubbleL + bubbleR) / 2 > cvX + contentView.getMeasuredWidth() / 2;
+                    final int inset = dp(8); // the glass card is drawn inset from the menu view by its padding
+                    final int spacing = dp(8);
+                    final int topLimit = cvY + (inBubbleMode ? 0 : AndroidUtilities.statusBarHeight) + dp(8);
+                    final int bottomLimit = cvY + contentView.getMeasuredHeight() - Math.max(windowInsetsStateHolder.getCurrentMaxBottomInset(), AndroidUtilities.navigationBarHeight) - dp(8);
+                    final LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) popupLayout.getLayoutParams();
+                    // iOS: the card is about 54% of the screen (212 of 390 pt), plus the glass inset on each side.
+                    lp.width = Math.min(contentView.getMeasuredWidth() - dp(16), (int) (contentView.getMeasuredWidth() * 0.545f) + 2 * dp(8));
+                    lp.leftMargin = lp.rightMargin = 0;
+                    lp.setMarginStart(0);
+                    lp.setMarginEnd(0);
+                    lp.gravity = rightSide ? Gravity.RIGHT : Gravity.LEFT;
+                    lp.topMargin = 0;
+                    if (hasReactions) {
+                        final LinearLayout.LayoutParams rlp = (LinearLayout.LayoutParams) reactionsLayout.getLayoutParams();
+                        rlp.gravity = rightSide ? Gravity.RIGHT : Gravity.LEFT;
+                        reactionsLayout.setMirrorX(!rightSide);
+                    }
+                    scrimPopupContainerLayout.setAlkuNoMenuOffset(true);
+                    // Measured as the popup window will be: Android first offers a wrap-content window the preferred
+                    // dialog width (config_prefDialogWidth) and widens it only if the content is too small for it.
+                    int windowW = contentView.getMeasuredWidth();
+                    final int prefId = contentView.getResources().getIdentifier("config_prefDialogWidth", "dimen", "android");
+                    if (prefId != 0) {
+                        try {
+                            final int pref = (int) contentView.getResources().getDimension(prefId);
+                            if (pref > 0 && pref < windowW) {
+                                scrimPopupContainerLayout.setMaxHeight(0);
+                                scrimPopupContainerLayout.measure(View.MeasureSpec.makeMeasureSpec(pref, View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(3000), View.MeasureSpec.AT_MOST));
+                                if ((scrimPopupContainerLayout.getMeasuredWidthAndState() & View.MEASURED_STATE_TOO_SMALL) == 0) {
+                                    windowW = pref;
+                                }
+                            }
+                        } catch (Exception ignore) {
+                        }
+                    }
+                    final int wSpec = View.MeasureSpec.makeMeasureSpec(windowW, View.MeasureSpec.AT_MOST);
+                    final int hSpec = View.MeasureSpec.makeMeasureSpec(AndroidUtilities.dp(3000), View.MeasureSpec.AT_MOST);
+                    scrimPopupContainerLayout.setMaxHeight(0);
+                    scrimPopupContainerLayout.measure(wSpec, hSpec);
+                    final int plainHeight = scrimPopupContainerLayout.getMeasuredHeight();
+                    final int aboveH;
+                    final int rTopMargin;
+                    if (hasReactions) {
+                        final LinearLayout.LayoutParams rlp = (LinearLayout.LayoutParams) reactionsLayout.getLayoutParams();
+                        aboveH = rlp.topMargin + reactionsLayout.getMeasuredHeight() + rlp.bottomMargin;
+                        rTopMargin = rlp.topMargin;
+                    } else {
+                        aboveH = 0;
+                        rTopMargin = 0;
+                    }
+                    int belowH = plainHeight - aboveH; // the menu (and anything under it)
+                    for (int i = 0; i < popupLayout.getItemsCount(); i++) {
+                        if (popupLayout.getItemAt(i) instanceof MessageContainsEmojiButton) {
+                            // The emoji pack line grows by its pack names once they load: keep room for them.
+                            belowH += dp(40);
+                            break;
+                        }
+                    }
+                    final int headroom = hasReactions ? dp(12) + aboveH - rTopMargin : 0;
+                    // The menu has priority: it is shown whole below the message. A menu taller than the screen
+                    // (dozens of plugin actions) runs off the bottom instead, and message + menu scroll as one page.
+                    final int menuNeed = spacing + belowH - 2 * inset;
+                    final boolean longMenu = menuNeed > bottomLimit - topLimit - headroom - dp(120);
+                    final int needBelow = longMenu ? dp(200) : menuNeed;
+                    final int msgH = bubbleB - bubbleT;
+                    int newTop = Math.max(bubbleT, topLimit + headroom);
+                    if (newTop + msgH + needBelow > bottomLimit) {
+                        // Moved up so its end and the whole menu fit; the top goes under the reactions, off screen.
+                        newTop = bottomLimit - needBelow - msgH;
+                    }
+                    alkuScrimShiftY = newTop - bubbleT;
+                    // Drawn whole wherever it lands, not cut at the chat's edges.
+                    alkuScrimClipTop = -AndroidUtilities.displaySize.y;
+                    alkuScrimClipBottom = 2 * AndroidUtilities.displaySize.y;
+
+                    final int newBottom = newTop + msgH;
+                    final int menuViewTop = newBottom + spacing - inset;
+                    int aboveNow = aboveH, rTopNow = rTopMargin;
+                    if (hasReactions) {
+                        // Reactions end just above the message, but never leave the screen (then they overlap it).
+                        // A long menu pins them at the top: the page scrolls up under them.
+                        popupY = longMenu ? topLimit - rTopMargin : Math.max(newTop - dp(12) - aboveH, topLimit - rTopMargin);
+                        // The system keeps a popup below the status bar: start the window there and give the
+                        // reactions less room above them instead, so nothing shifts.
+                        final int windowTopMin = cvY + (inBubbleMode ? 0 : AndroidUtilities.statusBarHeight);
+                        if (popupY < windowTopMin) {
+                            final LinearLayout.LayoutParams rlp = (LinearLayout.LayoutParams) reactionsLayout.getLayoutParams();
+                            final int d = Math.min(windowTopMin - popupY, rlp.topMargin);
+                            rlp.topMargin -= d;
+                            aboveNow -= d;
+                            rTopNow -= d;
+                            popupY += d;
+                        }
+                        lp.topMargin = Math.max(0, menuViewTop - (popupY + aboveNow));
+                        if (longMenu) {
+                            // The message scrolls away under the reactions, not over the status bar.
+                            alkuScrimFixedClipTop = popupY + rTopNow + reactionsLayout.getMeasuredHeight() - dp(16) - cvY;
+                        }
+                    } else if (longMenu) {
+                        // The window starts at the top so the card has room to scroll up.
+                        popupY = topLimit - inset;
+                        lp.topMargin = menuViewTop - popupY;
+                        alkuScrimFixedClipTop = topLimit - cvY;
+                    } else {
+                        popupY = menuViewTop;
+                    }
+                    scrimPopupContainerLayout.setMaxHeight(0);
+                    scrimPopupContainerLayout.measure(wSpec, hSpec);
+                    final int gapHeight = scrimPopupContainerLayout.getMeasuredHeight();
+                    alkuIosMaxHeight = Math.max(dp(100), longMenu ? bottomLimit + inset - popupY : Math.max(gapHeight, bottomLimit + inset - popupY));
+                    if (longMenu) {
+                        // How far the card can rise (to the reactions' top) and how much of the menu is off screen.
+                        final int cardTop = aboveNow + lp.topMargin;
+                        final int rise = cardTop - rTopNow;
+                        final int visibleMenu = alkuIosMaxHeight - cardTop;
+                        final int extra = Math.min(rise, (plainHeight - aboveH) - visibleMenu);
+                        if (extra > 0) {
+                            alkuSetupPageScroll(scrimPopupContainerLayout, popupLayout, extra);
+                        }
+                    }
+                    final int containerW = scrimPopupContainerLayout.getMeasuredWidth();
+                    final int menuW = popupLayout.getMeasuredWidth();
+                    final int menuLeftRel = rightSide ? containerW - menuW : 0;
+                    popupX = rightSide ? bubbleR + inset - (menuLeftRel + menuW) : bubbleL - inset - menuLeftRel;
+                    popupX = Utilities.clamp(popupX, cvX + contentView.getMeasuredWidth() - containerW, cvX);
+                    // The window measures the menu narrower than a measure here can; line its edge up once laid out.
+                    alkuIosAlignEdgeX = rightSide ? bubbleR + inset : bubbleL - inset;
+                    alkuIosAlignRight = rightSide;
+                    alkuIosScreenW = cvX + contentView.getMeasuredWidth();
+                }
+            }
+            if (alkuIosAlignEdgeX != Integer.MIN_VALUE) {
+                scrimPopupWindow.setAnimationStyle(0);
+                alkuIosCardAnim[0] = true;
             }
             final int finalPopupX = scrimPopupX = popupX;
             final int finalPopupY = scrimPopupY = popupY;
@@ -34848,9 +35302,14 @@ public class ChatActivity extends BaseFragment implements
                     return;
                 }
                 scrimPopupWindow.showAtLocation(chatListView, Gravity.LEFT | Gravity.TOP, finalPopupX, finalPopupY);
+                if (alkuIosAlignEdgeX != Integer.MIN_VALUE) {
+                    alkuIosAlignPopup(scrimPopupWindow, scrimPopupContainerLayout, popupLayout, finalPopupX, finalPopupY);
+                    alkuIosAnimateCard(scrimPopupContainerLayout, popupLayout, true);
+                }
                 keepScrimPopupAboveKeyboard(scrimPopupWindow);
                 if (isReactionsAvailableFinal && finalReactionsLayout != null) {
-                    finalReactionsLayout.startEnterAnimation(true);
+                    // In iOS design the card animates itself; the reactions only pop in.
+                    finalReactionsLayout.startEnterAnimation(alkuIosAlignEdgeX == Integer.MIN_VALUE);
                 }
                 AndroidUtilities.runOnUIThread(() -> {
                     if (scrimPopupWindowItems != null && scrimPopupWindowItems.length > 0 && scrimPopupWindowItems[0] != null) {
@@ -34933,7 +35392,8 @@ public class ChatActivity extends BaseFragment implements
         animatorSet.setDuration(250);
         animatorSet.start();
 
-        addToSelectedMessages(message, listView);
+        addToSelectedMessages(message, listView && !alkuSelectOnlyPressed);
+        alkuSelectOnlyPressed = false;
 
         if (chatActivityEnterView != null) {
             chatActivityEnterView.preventInput = true;
@@ -35747,8 +36207,9 @@ public class ChatActivity extends BaseFragment implements
         if (selectedObject == null || getParentActivity() == null) {
             return;
         }
-        if (option == OPTION_ALKU_SELECT) {
-            // Start selection with this message, like the stock long press.
+        if (option == OPTION_ALKU_SELECT || option == OPTION_ALKU_SELECT_ALL) {
+            // Start selection with this message, like the stock long press; in an album "Select" takes only it.
+            alkuSelectOnlyPressed = option == OPTION_ALKU_SELECT && selectedObjectGroup != null;
             final MessageObject target = selectedObject;
             for (int i = 0; i < chatListView.getChildCount(); i++) {
                 final View child = chatListView.getChildAt(i);

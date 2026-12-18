@@ -589,6 +589,11 @@ public class ActionBarPopupWindow extends PopupWindow {
             return backgroundDrawable;
         }
 
+        @Nullable
+        public ScrollView alkuGetScrollView() {
+            return scrollView;
+        }
+
         public int getItemsCount() {
             return linearLayout.getChildCount();
         }
