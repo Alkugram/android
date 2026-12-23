@@ -380,7 +380,7 @@ public class NotificationsSoundActivity extends BaseFragment implements ChatAtta
             }
             simpleActionBar.setSubtitle(LocaleController.getString(R.string.NotificationsSound));
             AndroidUtilities.removeFromParent(avatarContainer.avatarImageView);
-            simpleActionBar.addView(avatarContainer.avatarImageView, LayoutHelper.createFrame(42, 42, Gravity.RIGHT, 0, 0, 8, 0));
+            simpleActionBar.addView(avatarContainer.avatarImageView, LayoutHelper.createFrame(42, 42, Gravity.RIGHT, 0, 0, 8 + org.telegram.ui.ActionBar.SimpleActionBar.ALKU_SIDE_EXTRA_DP, 0));
         }
 
         final SimpleActionBarMenu actionMode = simpleActionBar.createActionMode();

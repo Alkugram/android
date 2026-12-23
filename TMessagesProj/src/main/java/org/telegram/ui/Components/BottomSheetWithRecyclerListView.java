@@ -665,10 +665,10 @@ public abstract class BottomSheetWithRecyclerListView extends BottomSheet {
     protected void postDrawInternal(Canvas canvas, View parentView) {
         if (actionBarType == ActionBarType.FADING) {
             if (showShadow && shadowAlpha != 1f) {
-                shadowAlpha += 16 / 150f;
+                shadowAlpha += AndroidUtilities.frameStep() / 150f;
                 parentView.invalidate();
             } else if (!showShadow && shadowAlpha != 0) {
-                shadowAlpha -= 16 / 150f;
+                shadowAlpha -= AndroidUtilities.frameStep() / 150f;
                 parentView.invalidate();
             }
             shadowAlpha = Utilities.clamp(shadowAlpha, 1f, 0f);

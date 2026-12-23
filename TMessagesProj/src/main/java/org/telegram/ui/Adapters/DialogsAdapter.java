@@ -247,7 +247,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
     public int fixScrollGap(RecyclerListView animationSupportListView, int p, int offset, boolean hasHiddenArchive, boolean hasStories, boolean hasTabs, boolean oppened) {
 //        int itemsToEnd = getItemCount() - p;
-        int cellHeight = AndroidUtilities.dp(SharedConfig.useThreeLinesLayout ? 76 : 70);
+        int cellHeight = org.telegram.ui.AlkuGram.AlkuGramSkinRow.heightPx();
 //        int bottom = offset + animationSupportListView.getPaddingTop() + itemsToEnd * cellHeight + itemsToEnd - 1;
         //fix height changed
         int top = offset + animationSupportListView.getPaddingTop() - p * cellHeight - p;
@@ -683,6 +683,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     dialogCell2.insideCommunityList = true;
                     dialogCell2.insideCommunityListNoDialog = true;
                 }
+                dialogCell2.setSkinnable();
                 view = dialogCell2;
                 break;
             case VIEW_TYPE_FORWARD_TO_STORIES_CELL:
@@ -695,6 +696,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     if (showOpenBotButton()) {
                         dialogCell.allowBotOpenButton(true, this::onOpenBot);
                     }
+                    dialogCell.setSkinnable();
                     dialogCell.setArchivedPullAnimation(pullForegroundDrawable);
                     dialogCell.setPreloader(preloader);
                     dialogCell.setDialogCellDelegate(this);
@@ -944,7 +946,7 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                 customDialog.name = getString(R.string.StoriesForwardTitle);
                 customDialog.message = getString(R.string.StoriesForwardText);
 
-                cell.useSeparator = false; // nextDialog != null;
+                cell.useSeparator = nextDialog != null && org.telegram.ui.AlkuGram.AlkuGramSkinRow.of(false, false) != null;
                 cell.fullSeparator = false; // nextDialog != null && !nextDialog.pinned;
 
                 cell.setDialog(customDialog);
@@ -1038,8 +1040,8 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                 } else {
                     DialogCell cell = (DialogCell) holder.itemView;
                     cell.isHiddenInCommunity = communityId != 0 && ChatObject.isHiddenInCommunity(currentAccount, dialog.id);
-                    cell.useSeparator = false; // nextDialog != null;
-                    cell.fullSeparator = false; // dialog.pinned && nextDialog != null && !nextDialog.pinned;
+                    cell.useSeparator = nextDialog != null && org.telegram.ui.AlkuGram.AlkuGramSkinRow.of(false, false) != null;
+                    cell.fullSeparator = cell.useSeparator && dialog.pinned && !nextDialog.pinned;
                     if (dialogsType == DialogsActivity.DIALOGS_TYPE_DEFAULT) {
                         if (AndroidUtilities.isTablet()) {
                             cell.setDialogSelected(dialog.id == openedDialogId);
@@ -1551,12 +1553,12 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
                     height = AndroidUtilities.displaySize.y - ActionBar.getCurrentActionBarHeight() - AndroidUtilities.statusBarHeight;
                 }
                 height -= blurOffset;
-                int cellHeight = AndroidUtilities.dp(SharedConfig.useThreeLinesLayout ? 76 : 70);
+                int cellHeight = org.telegram.ui.AlkuGram.AlkuGramSkinRow.heightPx();
                 int dialogsHeight = 0;
                 for (int i = 0; i < size; i++) {
                     if (itemInternals.get(i).viewType == VIEW_TYPE_DIALOG) {
-                        if (itemInternals.get(i).isForumCell && !collapsedView) {
-                            dialogsHeight += AndroidUtilities.dp(SharedConfig.useThreeLinesLayout ? 86 : 91);
+                        if (itemInternals.get(i).isForumCell && !collapsedView && !org.telegram.ui.AlkuGram.AlkuGramSkinRow.active()) {
+                            dialogsHeight += AndroidUtilities.dp(org.telegram.ui.AlkuGram.AlkuGramSkinRow.threeLines() ? 86 : 91);
                         } else {
                             dialogsHeight += cellHeight;
                         }
@@ -1878,10 +1880,10 @@ public class DialogsAdapter extends RecyclerListView.SelectionAdapter implements
 
     public int getItemHeight(int position) {
         if (itemInternals.get(position).viewType == VIEW_TYPE_DIALOG) {
-            if (itemInternals.get(position).isForumCell && !collapsedView) {
-                return AndroidUtilities.dp(SharedConfig.useThreeLinesLayout ? 86 : 91) + 1;
+            if (itemInternals.get(position).isForumCell && !collapsedView && !org.telegram.ui.AlkuGram.AlkuGramSkinRow.active()) {
+                return AndroidUtilities.dp(org.telegram.ui.AlkuGram.AlkuGramSkinRow.threeLines() ? 86 : 91) + 1;
             } else {
-                return AndroidUtilities.dp(SharedConfig.useThreeLinesLayout ? 76 : 70) + 1;
+                return org.telegram.ui.AlkuGram.AlkuGramSkinRow.heightPx() + 1;
             }
         }
         return 0;

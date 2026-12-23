@@ -1279,7 +1279,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         }
 
         final int restoreCount = canvas.save();
-        if (!isTransitionAnimationInProgress() && !inPreviewMode) {
+        if (!isTransitionAnimationInProgress() && !inPreviewMode && !alkuCardSlide) {
             canvas.clipRect(clipLeft, 0, clipRight, getHeight());
         }
         if ((inPreviewMode || transitionAnimationPreviewMode) && child == containerView) {
@@ -1466,6 +1466,31 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
         setInnerTranslationX(0);
     }
 
+    /** AlkuGram: the top screen follows the finger as a card (BaseFragment.alkuCardSlideBegin). */
+    private boolean alkuCardSlide;
+    private boolean alkuCardFromRight;
+    private float alkuCardStartX, alkuCardStartY;
+
+    private void alkuBeginCardSlide(float x, float y, boolean fromRight) {
+        alkuCardStartX = x;
+        alkuCardStartY = y;
+        alkuCardFromRight = fromRight;
+        alkuCardSlide = fragmentsStack.get(fragmentsStack.size() - 1).alkuCardSlideBegin(x, y);
+        if (alkuCardSlide) {
+            invalidate();
+        }
+    }
+
+    private void alkuEndCardSlide(boolean backAnimation) {
+        animationInProgress = true;
+        layoutToIgnore = containerViewBack;
+        fragmentsStack.get(fragmentsStack.size() - 1).alkuCardSlideEnd(!backAnimation, () -> {
+            alkuCardSlide = false;
+            predictiveBackInProgress = false;
+            onSlideAnimationEnd(backAnimation);
+        });
+    }
+
     private void prepareForMoving() {
         maybeStartTracking = false;
         startedTracking = true;
@@ -1552,6 +1577,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                         if (currentFragment.canBeginSlide() && findScrollingChild(this, ev.getX(), ev.getY()) == null) {
                             startedTrackingX = (int) ev.getX();
                             prepareForMoving();
+                            alkuBeginCardSlide(ev.getX(), ev.getY(), false);
                         } else {
                             maybeStartTracking = false;
                         }
@@ -1564,7 +1590,9 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                             currentFragment.onBeginSlide();
                             beginTrackingSent = true;
                         }
-                        if (newBackTransitions()) {
+                        if (alkuCardSlide) {
+                            currentFragmentCardMove(ev.getX(), ev.getY());
+                        } else if (newBackTransitions()) {
                             containerView.setTranslationX(dx / (float) getWidth() * (5 * dp(56)));
                             setInnerTranslationX(dx / (float) getWidth() * (5 * dp(56)));
                         } else {
@@ -1585,6 +1613,7 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                         if (velX >= 3500 && velX > Math.abs(velY) && currentFragment.canBeginSlide()) {
                             startedTrackingX = (int) ev.getX();
                             prepareForMoving();
+                            alkuBeginCardSlide(ev.getX(), ev.getY(), false);
                             if (!beginTrackingSent) {
                                 if (((Activity) getContext()).getCurrentFocus() != null) {
                                     AndroidUtilities.hideKeyboard(((Activity) getContext()).getCurrentFocus());
@@ -1597,6 +1626,12 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
                         float x = containerView.getX();
                         float velX = velocityTracker.getXVelocity();
                         float velY = velocityTracker.getYVelocity();
+                        if (alkuCardSlide) {
+                            alkuEndCardSlide(ev.getAction() == MotionEvent.ACTION_CANCEL || velX < 3500 && !org.telegram.ui.AlkuGram.AlkuGramProfileMorph.commits(ev.getX() - alkuCardStartX, velX, getWidth()));
+                            velocityTracker.recycle();
+                            velocityTracker = null;
+                            return startedTracking;
+                        }
                         final boolean backAnimation = (newBackTransitions() ? x < dp(56) / 2 || velX < -1000 : x < containerView.getMeasuredWidth() / 3.0f) && (velX < 3500 || Math.abs(velX) < Math.abs(velY));
                         animateBackEndAnimation(backAnimation);
                     } else {
@@ -1676,7 +1711,30 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
             AndroidUtilities.hideKeyboard(parentActivity.getCurrentFocus());
         }
         currentFragment.onBeginSlide();
+        final boolean noTouch = Float.isNaN(touchX) || Float.isNaN(touchY);
+        if (noTouch) {
+            predictiveBackLeft = true;
+        }
+        alkuBeginCardSlide(noTouch ? 0 : touchX, noTouch ? getHeight() / 2f : touchY, !predictiveBackLeft);
         return true;
+    }
+
+    private void currentFragmentCardMove(float x, float y) {
+        fragmentsStack.get(fragmentsStack.size() - 1).alkuCardSlideMove(x - alkuCardStartX, y - alkuCardStartY, alkuCardFromRight);
+    }
+
+    /** The system's back gesture; the finger's place is NaN when there is none (a button). */
+    public void onBackProgress(float t, float touchX, float touchY) {
+        if (predictiveInput && alkuCardSlide) {
+            predictiveBackHasProgress = t > 0;
+            if (Float.isNaN(touchX) || Float.isNaN(touchY)) {
+                currentFragmentCardMove(alkuCardStartX + t * getWidth() * 0.3f, alkuCardStartY);
+            } else {
+                currentFragmentCardMove(touchX, touchY);
+            }
+            return;
+        }
+        onBackProgress(t);
     }
 
     public void onBackProgress(float t) {
@@ -1711,6 +1769,10 @@ public class ActionBarLayout extends FrameLayout implements INavigationLayout, F
     private void animateBackEndAnimation(boolean backAnimation) {
         final BaseFragment currentFragment = !fragmentsStack.isEmpty() ? fragmentsStack.get(fragmentsStack.size() - 1) : null;
         if (currentFragment == null) return;
+        if (alkuCardSlide) {
+            alkuEndCardSlide(backAnimation);
+            return;
+        }
 
         float x = containerView.getX();
         AnimatorSet animatorSet = new AnimatorSet();

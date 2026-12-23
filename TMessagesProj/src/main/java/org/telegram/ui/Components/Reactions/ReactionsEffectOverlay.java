@@ -281,7 +281,7 @@ public class ReactionsEffectOverlay {
             protected void dispatchDraw(Canvas canvas) {
                 if (dismissed) {
                     if (dismissProgress != 1f) {
-                        dismissProgress += 16 / 150f;
+                        dismissProgress += AndroidUtilities.frameStep() / 150f;
                         if (dismissProgress > 1f) {
                             dismissProgress = 1f;
                             AndroidUtilities.runOnUIThread(() -> {
@@ -451,9 +451,9 @@ public class ReactionsEffectOverlay {
 
                 if ((animationType == SHORT_ANIMATION || emojiImageView.wasPlaying) && animateInProgress != 1f) {
                     if (fromHolder) {
-                        animateInProgress += 16f / 350f;
+                        animateInProgress += AndroidUtilities.frameStep() / 350f;
                     } else {
-                        animateInProgress += 16f / 220f;
+                        animateInProgress += AndroidUtilities.frameStep() / 220f;
                     }
                     if (animateInProgress > 1f) {
                         animateInProgress = 1f;
@@ -467,7 +467,7 @@ public class ReactionsEffectOverlay {
                             ReactionsEffectOverlay.this.animateOutProgress = 1f;
                         } else {
                             float duration = animationType == ONLY_MOVE_ANIMATION ? 350f : 220f;
-                            ReactionsEffectOverlay.this.animateOutProgress += 16f / duration;
+                            ReactionsEffectOverlay.this.animateOutProgress += AndroidUtilities.frameStep() / duration;
                         }
                         if (ReactionsEffectOverlay.this.animateOutProgress > 0.7f) {
                             if (isStories && animationType == ONLY_MOVE_ANIMATION) {
@@ -544,7 +544,7 @@ public class ReactionsEffectOverlay {
                         }
 
                         if (isLeft && particle.outProgress != 1f) {
-                            particle.outProgress += 16f / 150f;
+                            particle.outProgress += AndroidUtilities.frameStep() / 150f;
                             if (particle.outProgress > 1f) {
                                 particle.outProgress = 1f;
                                 avatars.remove(i);
@@ -571,7 +571,7 @@ public class ReactionsEffectOverlay {
                         canvas.restore();
 
                         if (particle.progress < 1f) {
-                            particle.progress += 16f / 350f;
+                            particle.progress += AndroidUtilities.frameStep() / 350f;
                             if (particle.progress > 1f) {
                                 particle.progress = 1f;
                             }

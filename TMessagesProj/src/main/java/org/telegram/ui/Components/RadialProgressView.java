@@ -178,12 +178,12 @@ public class RadialProgressView extends View implements Theme.Colorable {
         radOffset -= count * 360;
 
         if (toCircle && toCircleProgress != 1f) {
-            toCircleProgress += 16 / 220f;
+            toCircleProgress += AndroidUtilities.frameStep() / 220f;
             if (toCircleProgress > 1f) {
                 toCircleProgress = 1f;
             }
         } else if (!toCircle && toCircleProgress != 0f) {
-            toCircleProgress -= 16 / 400f;
+            toCircleProgress -= AndroidUtilities.frameStep() / 400f;
             if (toCircleProgress < 0) {
                 toCircleProgress = 0f;
             }

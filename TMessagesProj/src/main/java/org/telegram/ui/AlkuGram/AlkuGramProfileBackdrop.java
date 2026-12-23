@@ -59,22 +59,40 @@ public class AlkuGramProfileBackdrop implements Theme.ResourcesProvider {
     private int override(int key) {
         if (key == Theme.key_windowBackgroundGray) return edge;
         if (key == Theme.key_windowBackgroundWhite) return fill;
-        if (key == Theme.key_windowBackgroundWhiteBlackText) return Color.WHITE;
+        if (key == Theme.key_windowBackgroundWhiteBlackText || key == Theme.key_dialogTextBlack || key == Theme.key_chats_name
+                || key == Theme.key_profile_tabSelectedText || key == Theme.key_sharedMedia_linkPlaceholderText
+                || key == Theme.key_inappPlayerTitle || key == Theme.key_inappPlayerPerformer) {
+            return Color.WHITE;
+        }
         if (key == Theme.key_windowBackgroundWhiteGrayText || key == Theme.key_windowBackgroundWhiteGrayText2
                 || key == Theme.key_windowBackgroundWhiteGrayText3 || key == Theme.key_windowBackgroundWhiteGrayText4
-                || key == Theme.key_windowBackgroundWhiteValueText || key == Theme.key_windowBackgroundWhiteBlueHeader) {
+                || key == Theme.key_windowBackgroundWhiteValueText || key == Theme.key_windowBackgroundWhiteBlueHeader
+                || key == Theme.key_windowBackgroundWhiteGrayText5 || key == Theme.key_windowBackgroundWhiteGrayText6
+                || key == Theme.key_windowBackgroundWhiteGrayText7 || key == Theme.key_windowBackgroundWhiteGrayText8
+                || key == Theme.key_chats_message || key == Theme.key_chats_date || key == Theme.key_graySectionText
+                || key == Theme.key_profile_tabText || key == Theme.key_inappPlayerClose) {
             return label;
         }
         if (key == Theme.key_windowBackgroundWhiteGrayIcon) return Theme.multAlpha(label, 0.85f);
         if (key == Theme.key_windowBackgroundWhiteHintText) return Theme.multAlpha(label, 0.6f);
         if (key == Theme.key_windowBackgroundWhiteBlueText || key == Theme.key_windowBackgroundWhiteBlueText4
                 || key == Theme.key_windowBackgroundWhiteLinkText || key == Theme.key_windowBackgroundWhiteBlueButton
-                || key == Theme.key_windowBackgroundWhiteBlueIcon) {
+                || key == Theme.key_windowBackgroundWhiteBlueIcon || key == Theme.key_windowBackgroundWhiteBlueText2
+                || key == Theme.key_chat_messageLinkIn || key == Theme.key_telegram_color_text
+                || key == Theme.key_sharedMedia_startStopLoadIcon || key == Theme.key_inappPlayerPlayPause) {
             return accent;
         }
+        if (key == Theme.key_graySection) return mix(fill, Color.WHITE, 0.06f);
+        if (key == Theme.key_sharedMedia_linkPlaceholder) return mix(fill, Color.WHITE, 0.1f);
         if (key == Theme.key_divider) return separator;
         if (key == Theme.key_listSelector) return selector;
         return 0;
+    }
+
+    /** Sheets, dialogs and menus have backgrounds of their own: the white text over the backdrop would be lost on them. */
+    @Override
+    public Theme.ResourcesProvider getWindowsProvider() {
+        return Theme.getWindowsProvider(base);
     }
 
     @Override

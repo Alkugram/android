@@ -2042,13 +2042,13 @@ public class ContentPreviewViewer {
 
         if (blurrBitmap != null) {
             if (menuVisible && blurProgress != 1f) {
-                blurProgress += 16 / 120f;
+                blurProgress += AndroidUtilities.frameStep() / 120f;
                 if (blurProgress > 1f) {
                     blurProgress = 1f;
                 }
                 containerView.invalidate();
             } else if (!menuVisible && blurProgress != 0f) {
-                blurProgress -= 16 / 120f;
+                blurProgress -= AndroidUtilities.frameStep() / 120f;
                 if (blurProgress < 0f) {
                     blurProgress = 0f;
                 }

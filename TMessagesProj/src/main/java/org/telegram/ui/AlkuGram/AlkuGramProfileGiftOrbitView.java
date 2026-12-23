@@ -468,10 +468,56 @@ public class AlkuGramProfileGiftOrbitView extends View {
     /** Whether a touch at these screen coordinates belongs to the orbit (the page must not take it for swipe-back). */
     public boolean claimsTouch(float rawX, float rawY) {
         if (orbit.hasTouch() || pending) return true;
-        if (!canInteract() || !isShown()) return false;
+        if (!canInteract() || !isShown() || overKeepClear(rawX, rawY)) return false;
         getLocationOnScreen(location);
         final float x = rawX - location[0], y = rawY - location[1];
         return giftUnder(x, y) != null || inSpinArea(x, y);
+    }
+
+    private boolean giftsOnly;
+    private View[] keepClear;
+
+    /**
+     * For a header inside a list: only gifts take a touch down, so that the list under this view still scrolls and the
+     * header keeps its taps; the parent starts a spin with {@link #startSpin}. Touches over {@code keepClear} are left alone.
+     */
+    public void setGiftsOnly(View... keepClear) {
+        giftsOnly = true;
+        this.keepClear = keepClear;
+    }
+
+    private boolean overKeepClear(float rawX, float rawY) {
+        if (keepClear == null) return false;
+        for (View view : keepClear) {
+            if (!view.isShown()) continue;
+            view.getLocationOnScreen(location);
+            if (rawX >= location[0] && rawX < location[0] + view.getWidth() && rawY >= location[1] && rawY < location[1] + view.getHeight()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a sideways drag from this touch, in this view's coordinates, may spin the carousel. */
+    public boolean canSpinFrom(MotionEvent event) {
+        final float x = event.getX(), y = event.getY();
+        return canInteract() && isShown() && !orbit.hasTouch() && giftUnder(x, y) == null && inSpinArea(x, y)
+                && !overKeepClear(event.getRawX(), event.getRawY());
+    }
+
+    /** Spins the carousel from here on: the parent passes the rest of the touch to {@link #onTouchEvent}. */
+    public boolean startSpin(MotionEvent event) {
+        if (!canInteract() || velocityTracker != null) return false;
+        startX = event.getX();
+        startY = event.getY();
+        pending = grabbing = false;
+        dragged = true;
+        velocityTracker = VelocityTracker.obtain();
+        velocityTracker.addMovement(event);
+        getParent().requestDisallowInterceptTouchEvent(true);
+        orbit.drag(0, 0, 1e5f, 1e5f);
+        host.invalidateBack();
+        return true;
     }
 
     @Override
@@ -479,9 +525,9 @@ public class AlkuGramProfileGiftOrbitView extends View {
         final float x = event.getX(), y = event.getY();
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
-                if (!canInteract()) return false;
+                if (!canInteract() || overKeepClear(event.getRawX(), event.getRawY())) return false;
                 String id = giftUnder(x, y);
-                if (id == null && !inSpinArea(x, y)) return false;
+                if (id == null && (giftsOnly || !inSpinArea(x, y))) return false;
                 startX = x;
                 startY = y;
                 dragged = false;

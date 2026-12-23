@@ -369,7 +369,7 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
     @Override
     protected void dispatchDraw(Canvas canvas) {
         if (highlightProgress != 0 && scrollToSet != null) {
-            highlightProgress -= 16f / 3000f;
+            highlightProgress -= AndroidUtilities.frameStep() / 3000f;
             if (highlightProgress < 0) {
                 highlightProgress = 0;
             } else {

@@ -445,6 +445,14 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
         return views;
     }
 
+    /** The capsule's distance from the top and bottom of the strip, and the selected tab's from the capsule's inner edge. */
+    private int capsuleInset = 7, selectorInset = 4;
+    public void setCapsuleInsets(int capsuleInsetDp, int selectorInsetDp) {
+        capsuleInset = capsuleInsetDp;
+        selectorInset = selectorInsetDp;
+        checkBoundsAndClipping();
+    }
+
     BlurredBackgroundDrawable backgroundDrawable;
     public void setBlurredBackground(BlurredBackgroundDrawable background) {
         backgroundDrawable = background;
@@ -461,7 +469,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
     private void checkBoundsAndClipping() {
         final float rectT = this.rectT.set(1f);
         rect.set(getPaddingLeft(), 0, getMeasuredWidth() - getPaddingRight(), getMeasuredHeight());
-        rect.inset(dp(7), dp(7));
+        rect.inset(dp(7), dp(capsuleInset));
         if (rectT >= 1) {
             prevRect.set(rect);
         } else {
@@ -474,7 +482,7 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
 
         if (backgroundDrawable != null) {
             backgroundDrawable.setAlpha(0xFF);
-            backgroundDrawable.setBounds((int) rect.left - dp(7), 0, (int) rect.right + dp(7), getMeasuredHeight());
+            backgroundDrawable.setBounds((int) rect.left - dp(capsuleInset), 0, (int) rect.right + dp(capsuleInset), getMeasuredHeight());
             backgroundDrawable.setRadius(r);
         }
     }
@@ -765,10 +773,10 @@ public class ScrollSlidingTextTabStrip extends HorizontalScrollView implements T
 //                height
 //            );
             selectorDrawable.setBounds(
-                getPaddingLeft() + (int) l + dp(4),
-                getPaddingTop() + dp(4),
-                getPaddingLeft() + (int) r - dp(4),
-                height - getPaddingBottom() - dp(4)
+                getPaddingLeft() + (int) l + dp(selectorInset),
+                getPaddingTop() + dp(selectorInset),
+                getPaddingLeft() + (int) r - dp(selectorInset),
+                height - getPaddingBottom() - dp(selectorInset)
             );
             selectorDrawable.draw(canvas);
             selectorDrawable.setAlpha(wasAlpha);

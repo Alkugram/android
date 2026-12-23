@@ -241,13 +241,13 @@ public class HintDialogCell extends FrameLayout implements Theme.Colorable {
                 showOnlineProgress = showOnline ? 1f : 0f;
             }
             if (showOnline && showOnlineProgress != 1f) {
-                showOnlineProgress += 16f / 150;
+                showOnlineProgress += AndroidUtilities.frameStep() / 150;
                 if (showOnlineProgress > 1) {
                     showOnlineProgress = 1f;
                 }
                 invalidate();
             } else if (!showOnline && showOnlineProgress != 0) {
-                showOnlineProgress -= 16f / 150;
+                showOnlineProgress -= AndroidUtilities.frameStep() / 150;
                 if (showOnlineProgress < 0) {
                     showOnlineProgress = 0;
                 }

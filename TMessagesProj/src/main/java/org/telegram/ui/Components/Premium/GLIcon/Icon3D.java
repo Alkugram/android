@@ -380,7 +380,7 @@ public class Icon3D {
         }
 
         if (enterAlpha < 1f) {
-            enterAlpha += 16 / 220f;
+            enterAlpha += org.telegram.messenger.AndroidUtilities.frameStep() / 220f;
             if (enterAlpha > 1) {
                 enterAlpha = 1f;
             }

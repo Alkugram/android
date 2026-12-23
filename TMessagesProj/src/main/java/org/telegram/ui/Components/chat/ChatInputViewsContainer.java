@@ -17,6 +17,7 @@ import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
 
+import org.telegram.messenger.AndroidUtilities;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.blur3.BlurredBackgroundWithFadeDrawable;
@@ -101,7 +102,7 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
         for (BlurredBackgroundDrawable d : new BlurredBackgroundDrawable[] { attach, mic }) {
             if (d != null) {
                 d.setPadding(dp(7));
-                d.setRadius(dp(INPUT_BUBBLE_RADIUS));
+                d.setRadius(dp(ALKU_GLASS_RADIUS));
             }
         }
     }
@@ -144,6 +145,7 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
     @Override
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
+        checkAlkuSide();
         checkViewsPositions();
         checkInAppKeyboardChild();
     }
@@ -195,6 +197,7 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
             inAppKeyboardBubbleContainer.setVisibility(needDrawInAppKeyboard ? VISIBLE : GONE);
         }
 
+        checkAlkuSide();
         checkInAppKeyboardViewHeight();
         checkBlurredHeight(false);
         checkInAppKeyboardChild();
@@ -305,6 +308,7 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
         if (drawInputBackground && alkuDrawIosSplit(canvas)) {
             // drawn as three shapes
         } else {
+            setAlkuGlassRadius(INPUT_BUBBLE_RADIUS);
             blurredBackgroundDrawable.setBounds(tmpRect);
             if (drawInputBackground)
                 blurredBackgroundDrawable.draw(canvas);
@@ -329,6 +333,61 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
     /** AlkuGram "Дизайн iOS": the chat input panel whose bar is split into attach circle | capsule | mic circle. */
     public org.telegram.ui.Components.ChatActivityEnterView alkuEnterView;
 
+    // The glass is 40 high inside the 44 rows of the input panel, 2 from each side, so the panel's sizes stay.
+    private static final int ALKU_GLASS_INSET = 2;
+    private static final int ALKU_GLASS_RADIUS = 20;
+    /** Side margins of the input panel: the glass ends up at 26 from the screen edges, at 8 over a keyboard. */
+    public static final int ALKU_SIDE = 26 - ALKU_GLASS_INSET;
+    private static final int ALKU_SIDE_KEYBOARD = 8 - ALKU_GLASS_INSET;
+
+    private float alkuSide = -1;
+    private int alkuGlassRadius = INPUT_BUBBLE_RADIUS;
+    private float alkuDrawnSend;
+
+    /**
+     * The panel is laid out once when a keyboard starts to open and once when it has closed; between them the glass
+     * and the buttons only move.
+     */
+    private void checkAlkuSide() {
+        final org.telegram.ui.Components.ChatActivityEnterView enterView = alkuEnterView;
+        if (enterView == null || !enterView.alkuIosInput() || windowInsetsProvider == null || !(enterView.getLayoutParams() instanceof MarginLayoutParams)) {
+            return;
+        }
+        final int navigationBar = windowInsetsProvider.getCurrentNavigationBarInset();
+        final float open = navigationBar > dp(32) ? 1f
+            : Math.max(0f, Math.min(1f, (windowInsetsProvider.getAnimatedMaxBottomInset() - navigationBar) / dp(120)));
+
+        final MarginLayoutParams lp = (MarginLayoutParams) enterView.getLayoutParams();
+        final int margin = dp(open > 0 ? ALKU_SIDE_KEYBOARD : ALKU_SIDE);
+        if (lp.leftMargin != margin || lp.rightMargin != margin) {
+            lp.leftMargin = lp.rightMargin = margin;
+            enterView.setLayoutParams(lp);
+        }
+
+        final float side = AndroidUtilities.lerp(dp(ALKU_SIDE), dp(ALKU_SIDE_KEYBOARD), open);
+        if (alkuSide != side) {
+            alkuSide = side;
+            invalidate();
+        }
+        enterView.setAlkuSideShift(Math.max(0, side - enterView.getLeft()));
+    }
+
+    private void setAlkuGlassRadius(int radius) {
+        if (alkuGlassRadius != radius) {
+            alkuGlassRadius = radius;
+            blurredBackgroundDrawable.setRadius(dp(radius));
+        }
+    }
+
+    @Override
+    public void onDescendantInvalidated(@NonNull View child, @NonNull View target) {
+        super.onDescendantInvalidated(child, target);
+        // the send button's animation moves the edge of the capsule
+        if (alkuEnterView != null && alkuEnterView.alkuIosInput() && alkuEnterView.alkuSendProgress() != alkuDrawnSend) {
+            invalidate();
+        }
+    }
+
     private boolean alkuDrawIosSplit(Canvas canvas) {
         final org.telegram.ui.Components.ChatActivityEnterView enterView = alkuEnterView;
         if (enterView == null || !enterView.alkuIosInput() || enterView.getVisibility() != VISIBLE || enterView.getAlpha() < 1f
@@ -336,11 +395,16 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
             return false;
         }
         final int pad = dp(7);
-        final int size = dp(org.telegram.ui.Components.ChatActivityEnterView.DEFAULT_HEIGHT);
+        final int size = dp(org.telegram.ui.Components.ChatActivityEnterView.DEFAULT_HEIGHT - ALKU_GLASS_INSET * 2);
         final int gap = dp(6);
-        final int x0 = tmpRect.left + pad, x1 = tmpRect.right - pad;
-        final int top = tmpRect.top + pad, bottom = tmpRect.bottom - pad;
+        final int inset = dp(ALKU_GLASS_INSET);
+        final int side = Math.round(alkuSide >= 0 ? alkuSide : dp(ALKU_SIDE)) + inset;
+        final int x0 = side, x1 = getMeasuredWidth() - side;
+        final int top = tmpRect.top + pad + inset, bottom = tmpRect.bottom - pad - inset;
         final int circleTop = Math.max(top, bottom - size);
+        // iOS: with a text the capsule takes the place of the mic circle, the send button is inside it
+        final float send = alkuDrawnSend = enterView.alkuSendProgress();
+        setAlkuGlassRadius(ALKU_GLASS_RADIUS);
 
         final BlurredBackgroundDrawable attachGlass = alkuAttachGlass != null ? alkuAttachGlass : blurredBackgroundDrawable;
         final BlurredBackgroundDrawable micGlass = alkuMicGlass != null ? alkuMicGlass : blurredBackgroundDrawable;
@@ -349,10 +413,18 @@ public class ChatInputViewsContainer extends FrameLayout implements Theme.Colora
             attachGlass.setBounds(x0 - pad, circleTop - pad, x0 + size + pad, bottom + pad);
             attachGlass.draw(canvas);
         }
-        blurredBackgroundDrawable.setBounds(x0 + size + gap - pad, top - pad, x1 - size - gap + pad, bottom + pad);
+        blurredBackgroundDrawable.setBounds(x0 + size + gap - pad, top - pad, x1 - Math.round((size + gap) * (1f - send)) + pad, bottom + pad);
         blurredBackgroundDrawable.draw(canvas);
-        micGlass.setBounds(x1 - size - pad, circleTop - pad, x1 + pad, bottom + pad);
-        micGlass.draw(canvas);
+        if (send < 1f) {
+            if (alkuMicGlass != null) {
+                final int alpha = (int) (inputBubbleBaseAlpha * (1f - send));
+                if (alkuMicGlass.getAlpha() != alpha) {
+                    alkuMicGlass.setAlpha(alpha);
+                }
+            }
+            micGlass.setBounds(x1 - size - pad, circleTop - pad, x1 + pad, bottom + pad);
+            micGlass.draw(canvas);
+        }
         return true;
     }
 

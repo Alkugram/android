@@ -891,7 +891,7 @@ public class AvatarConstructorFragment extends BaseFragment {
                     drawBackround(canvas, cx, cy, radius, size, outGradientTools.paint);
                     gradientTools.paint.setAlpha((int) (255 * changeBackgroundProgress));
                     drawBackround(canvas, cx, cy, radius, size, gradientTools.paint);
-                    changeBackgroundProgress += 16 / 250f;
+                    changeBackgroundProgress += AndroidUtilities.frameStep() / 250f;
                     if (changeBackgroundProgress > 1f) {
                         changeBackgroundProgress = 1f;
                     }

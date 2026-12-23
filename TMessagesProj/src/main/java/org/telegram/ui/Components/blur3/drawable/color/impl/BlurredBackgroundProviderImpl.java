@@ -34,6 +34,22 @@ public class BlurredBackgroundProviderImpl {
             .build();
     }
 
+    /**
+     * AlkuGram: the bottom bar of the iOS design. iOS's glass is neutral and follows what is under it, not the theme:
+     * light is GlassBackgroundComponent's white 0.7; dark is measured from the native glass (0x21 over black, 0x89 over white).
+     */
+    public static BlurredBackgroundProvider alkuIosMainTabs(Theme.ResourcesProvider resourcesProvider) {
+        return new BlurredBackgroundProviderBuilder(resourcesProvider)
+            .setBackgroundColor((r, isDark) -> Theme.multAlpha(isDark ? 0xFF3A3A3A : 0xFFFFFFFF,
+                org.telegram.messenger.AlkuGramConfig.glassAlpha(isDark ? 0.6f : 0.7f)))
+            .setStrokeColorTop(0x11000000, 0x1CFFFFFF)
+            .setStrokeColorBottom(0x20000000, 0x18FFFFFF)
+            .setShadowColor(0x20000000, 0x04FFFFFF)
+            .setShadowLayer(dpf2(2.667f), 0, dpf2(0.85f))
+            .setStrokeWidth(dpf2(0.4f), dpf2(0.4f))
+            .build();
+    }
+
     public static BlurredBackgroundProvider topPanel(Theme.ResourcesProvider resourcesProvider) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
             .setBackgroundColor((r, isDark) -> {

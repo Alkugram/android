@@ -1355,7 +1355,7 @@ public class CalendarActivity extends BaseFragment implements NotificationCenter
                             }
                         }
                         if (day.startEnterDelay >= 0 && day.enterAlpha != 1f) {
-                            day.enterAlpha += 16 / 220f;
+                            day.enterAlpha += AndroidUtilities.frameStep() / 220f;
                             if (day.enterAlpha > 1f) {
                                 day.enterAlpha = 1f;
                             } else {

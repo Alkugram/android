@@ -5815,7 +5815,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
         bigReactionImageReceiver.setParentView(view);
         if (selectedReactionView != null) {
             if (pressedProgress != 1f && !cancelPressed && isLongPressEnabled) {
-                pressedProgress += 16f / 1500f;
+                pressedProgress += AndroidUtilities.frameStep() / 1500f;
                 if (pressedProgress >= 1f) {
                     pressedProgress = 1f;
                     if (bigReactionListener != null) {

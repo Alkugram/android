@@ -150,6 +150,9 @@ import org.telegram.ui.bots.SetupEmojiStatusSheet;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Map;
+import java.util.List;
+import java.util.HashMap;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Set;
@@ -158,7 +161,7 @@ import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
 import java.util.HashSet;
 
-public class SettingsActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate, ImageUpdater.ImageUpdaterDelegate, MainTabsActivity.TabFragmentDelegate, FactorAnimator.Target {
+public class SettingsActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate, ImageUpdater.ImageUpdaterDelegate, MainTabsActivity.TabFragmentDelegate, FactorAnimator.Target, org.telegram.ui.AlkuGram.AlkuGramSkinPage.Screen {
 
     private static final int ANIMATOR_ID_SEARCH_PAGE_VISIBLE = 0;
 
@@ -181,13 +184,23 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     private FrameLayout topView;
     /** AlkuGram "Дизайн iOS": profile cover header with QR / Edit buttons and the iOS list structure. */
-    private final boolean alkuIos = org.telegram.messenger.AlkuGramConfig.iosHeader();
+    private boolean alkuIos = org.telegram.messenger.AlkuGramConfig.iosHeader();
+    /** A skin has its own page for this screen: the iOS header takes the exact sizes of the iPhone app. Set with the view. */
+    private boolean skinned;
     private AlkuIosHeaderView alkuHeader;
     private FrameLayout alkuQrButton;
     private TextView alkuEditButton;
     private ImageView alkuQrIcon;
     private org.telegram.ui.ActionBar.SimpleTextView alkuNameView;
+    /** The name in the bar once the header is scrolled away: two lines and the status, as in the header. */
+    private org.telegram.ui.ActionBar.SimpleTextView alkuBarNameView;
+    private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable alkuBarStatusDrawable;
     private org.telegram.ui.Stars.ProfileGiftsView alkuGiftsView;
+    /** The near half of the gifts' orbit, above the floating avatar; null with flat gifts. */
+    private org.telegram.ui.AlkuGram.AlkuGramProfileGiftOrbitView alkuGiftsFront;
+    /** iPhone: a profile colour or a collectible status tints the whole page. Active only over the skin's page. */
+    private org.telegram.ui.AlkuGram.AlkuGramProfileBackdrop alkuBackdrop;
+    private org.telegram.utils.glass.source.GlassSourceColor alkuFadeColor;
     private org.telegram.ui.Components.StarRatingView alkuRatingView;
     private AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable alkuStatusDrawable, alkuBotVerificationDrawable;
     private Drawable alkuVerifiedDrawable;
@@ -233,6 +246,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             .add(NotificationCenter.newSuggestionsAvailable);
         getNotificationCenter().addObserver(this, NotificationCenter.walletUpdate); // AlkuGram wallet
 
+        org.telegram.ui.AlkuGram.AlkuGramSkins.addListener(skinListener);
+
         if (arguments != null) {
             hasMainTabs = arguments.getBoolean("hasMainTabs", false);
         }
@@ -256,7 +271,56 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public View createView(Context context) {
         setHasOwnBackground(true);
+        skinned = skinToShow(context) != null;
+        alkuIos = org.telegram.messenger.AlkuGramConfig.iosHeader() || skinned;
+        alkuGiftsFront = null;
+        alkuBarNameView = null;
+        alkuFadeColor = null;
+        skinNoticeCell = null;
+        if (alkuCreateBackdrop() != null) {
+            // before the glass is made: it takes the page's colour once
+            alkuBackdrop.setEdge(alkuBackdropEdge(alkuPeerColor(org.telegram.messenger.AlkuGramLarp.apply(currentAccount, getUserConfig().getCurrentUser()))));
+        }
         contentView = new SizeNotifierFrameLayout(context) {
+            private final int touchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
+            private boolean maybeSpin, spinning;
+            private float downX, downY;
+
+            // a sideways drag beside the avatar spins the gifts; everything else stays with the page
+            @Override
+            public boolean onInterceptTouchEvent(MotionEvent ev) {
+                if (alkuGiftsFront != null) {
+                    if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                        spinning = false;
+                        maybeSpin = alkuGiftsFront.canSpinFrom(ev);
+                        downX = ev.getX();
+                        downY = ev.getY();
+                    } else if (ev.getActionMasked() == MotionEvent.ACTION_MOVE && maybeSpin) {
+                        final float dx = Math.abs(ev.getX() - downX), dy = Math.abs(ev.getY() - downY);
+                        if (dx >= touchSlop || dy >= touchSlop) {
+                            maybeSpin = false;
+                            if (dx > dy * 1.2f && alkuGiftsFront.startSpin(ev)) {
+                                spinning = true;
+                                return true;
+                            }
+                        }
+                    }
+                }
+                return super.onInterceptTouchEvent(ev);
+            }
+
+            @Override
+            public boolean onTouchEvent(MotionEvent ev) {
+                if (spinning && alkuGiftsFront != null) {
+                    alkuGiftsFront.onTouchEvent(ev);
+                    if (ev.getActionMasked() == MotionEvent.ACTION_UP || ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                        spinning = false;
+                    }
+                    return true;
+                }
+                return super.onTouchEvent(ev);
+            }
+
             @Override
             protected void dispatchDraw(Canvas canvas) {
                 // the place of the avatar in the list also changes without scroll: item animations, adapter updates
@@ -271,8 +335,13 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             @Override
             public void updateColors() {
                 try {
+                    alkuUpdateBackdrop();
                     super.updateColors();
                     SettingsActivity.this.updateColors();
+                    if (skinPage != null) {
+                        skinPage.updateTheme();
+                        skinPage.refresh();
+                    }
                 } catch (Exception e) {
                     FileLog.e(e);
                 }
@@ -308,6 +377,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             @Override
             public void onSearchCollapse() {
                 animatorSearchPageVisible.setValue(false, true);
+                applySkinVisible();
                 updateActionBarVisible();
                 listView.adapter.update(false);
             }
@@ -315,6 +385,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             @Override
             public void onSearchExpand() {
                 animatorSearchPageVisible.setValue(true, true);
+                applySkinVisible();
                 search.search(query = "");
                 updateActionBarVisible();
                 listView.adapter.update(false);
@@ -367,7 +438,20 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         contentView.addView(listView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
 
         actionBarFadeView = new View(context);
-        actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
+        if (skinned && alkuBackdrop != null) {
+            // a colour source of its own: the shared one changes only with the theme, this one also with the tint and the search
+            alkuFadeColor = glassEngine.createThemedColorSource(() -> getThemedColor(Theme.key_windowBackgroundGray));
+            final org.telegram.utils.glass.GlassCaptureSourceCanvas capture = getBaseSimpleGlass().getCaptureSourceCanvas();
+            final org.telegram.utils.glass.source.GlassSource blurred;
+            if (capture != null) {
+                blurred = capture.getSource(org.telegram.utils.glass.GlassCaptureSourceCanvas.SourceIndex.BLURRED);
+            } else {
+                blurred = org.telegram.utils.glass.source.GlassSourceEmpty.INSTANCE;
+            }
+            actionBarFadeView.setBackground(BaseFragmentSimpleGlass.createActionBarFadeDrawable(glassEngine, blurred, alkuFadeColor, actionBarFadeView));
+        } else {
+            actionBarFadeView.setBackground(getBaseSimpleGlass().createActionBarFadeDrawable(actionBarFadeView));
+        }
         contentView.addView(actionBarFadeView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 0, Gravity.TOP));
         contentView.addView(simpleActionBar, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.TOP));
 
@@ -414,7 +498,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         avatarContainer = new FrameLayout(context);
         avatarContainer.setPivotX(0);
         avatarContainer.setPivotY(0);
-        avatarGooey.addView(avatarContainer, LayoutHelper.createFrame(90, 90, Gravity.TOP | Gravity.LEFT));
+        avatarGooey.addView(avatarContainer, LayoutHelper.createFrame(avatarSizeDp(), avatarSizeDp(), Gravity.TOP | Gravity.LEFT));
         contentView.addView(avatarGooey, contentView.indexOfChild(listView) + 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
 
         avatarDrawable = new AvatarDrawable();
@@ -497,6 +581,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         if (alkuIos) {
             alkuSetupIosHeader(context);
+        } else {
+            alkuSetupGifts(context);
+            alkuGiftsFront.setGiftsOnly(cameraButton, searchItem, otherItem);
+            topView.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> alkuGiftsView.setBounds(0, r - l, 0, false, b - t));
         }
 
         navigationBar = new View(context);
@@ -504,6 +592,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         updateActionBarVisible(true, false);
         listView.adapter.update(false);
+        skinPage = null; // it belonged to the previous view
+        updateSkin();
         setInfo();
         updateColors();
         checkUi_menuItems();
@@ -519,6 +609,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void onFragmentDestroy() {
         super.onFragmentDestroy();
+        org.telegram.ui.AlkuGram.AlkuGramSkins.removeListener(skinListener);
         if (observersGroup != null) {
             observersGroup.removeAllObservers();
             observersGroup = null;
@@ -573,11 +664,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             sb.append(sb.length() > 0 ? " • @" : "@").append(username);
         }
         subtitleView.setText(sb);
+        alkuUpdateBadge(user);
 
         versionView.setText(getVersionName());
         if (alkuHeader != null) {
             alkuHeader.setUser(user);
         }
+        if (skinned) {
+            // iPhone: the name moves to the bar, on two lines if it needs them (alkuBarNameView)
+            simpleActionBar.setTitle("");
+        }
+        refreshSkin();
     }
 
 
@@ -588,6 +685,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         subtitleView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteGrayText));
         if (alkuHeader != null) {
             alkuHeader.updateTextColors();
+        }
+        if (skinned && alkuBackdrop != null) {
+            // the bar's glass stays plain, so do its icons
+            simpleActionBar.setItemsColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, getResourceProvider()), false);
         }
         searchItem.updateColor();
 
@@ -618,6 +719,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         final boolean visible;
         if (searchItem.isSearchFieldVisible2()) {
             visible = true;
+        } else if (skinPage != null) {
+            visible = skinPage.scrollY() > dp(alkuHeaderHeightDp() - 60) - simpleActionBar.getHeight();
         } else if (listView.getChildCount() > 0) {
             final View firstChild = listView.getChildAt(0);
             visible = (
@@ -631,7 +734,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         actionBarVisible = visible;
         // iOS header: while the bar is hidden, its QR / Edit buttons under it must get the touches.
-        simpleActionBar.alkuPassTouches = alkuIos && !visible;
+        simpleActionBar.alkuPassTouches = (alkuIos || skinPage != null) && !visible;
         if (actionBarVisibleAnimator != null) {
             actionBarVisibleAnimator.cancel();
             actionBarVisibleAnimator = null;
@@ -653,13 +756,33 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void onResume() {
         super.onResume();
+        if (alkuGiftsView != null) {
+            alkuGiftsView.setOrbitPaused(false);
+        }
+        updateSkin();
         if (listView.adapter != null) {
             listView.adapter.update(false);
         }
     }
 
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (alkuGiftsView != null) {
+            alkuGiftsView.setOrbitPaused(true); // another tab or screen
+        }
+    }
+
+    private void alkuUpdateBarName(float factor) {
+        if (alkuBarNameView != null) {
+            alkuBarNameView.setAlpha(factor);
+            alkuBarNameView.setVisibility(factor > 0 && !animatorSearchPageVisible.getValue() ? View.VISIBLE : View.INVISIBLE);
+        }
+    }
+
     private void setActionBarVisibilityFactor(float factor) {
         simpleActionBar.setTitlesAlpha(factor);
+        alkuUpdateBarName(factor);
         if (actionBarFadeView != null) {
             actionBarFadeView.setAlpha(factor);
         }
@@ -682,6 +805,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             view = (View) view.getParent();
         }
         if (view != fragmentView || !avatarTouchView.isAttachedToWindow() || avatarTouchView.getHeight() == 0) {
+            alkuUpdateGifts(0f, 0f);
             if (avatarHideShown != 0) {
                 avatarHideShown = 0;
                 avatarGooey.setHideProgress(1f);
@@ -690,7 +814,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return;
         }
         // the center of the avatar: with the list at its top, and in the cutout
-        final float shownY = y - getListItemTop(topView) + listView.getPaddingTop();
+        final float shownY = skinPage != null ? y + skinPage.scrollY() : y - getListItemTop(topView) + listView.getPaddingTop();
         final float hiddenY = avatarGooey.getHiddenAvatarCenterY(-dp(16));
         // the avatar goes with the list, it must not run into the name below it
         final float shown = MathUtils.clamp((y - hiddenY) / Math.max(1, shownY - hiddenY), 0f, 1f);
@@ -698,8 +822,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         avatarListY = y;
         avatarShownY = shownY;
         avatarHiddenY = hiddenY;
+        alkuUpdateGifts(shown, alpha);
 
-        final float size = dp(90);
+        final float size = dp(avatarSizeDp());
         final float scale = AndroidUtilities.lerp(dp(avatarGooey.getHiddenAvatarSizeDp()), size, shown) / size * avatarTouchView.getScaleX();
         final float translationX = avatarGooey.getWidth() / 2f - size * scale / 2f;
         if (centerY == avatarHideCenterY && scale == avatarHideScale && shown == avatarHideShown && alpha == avatarGooey.getAlpha() && translationX == avatarContainer.getTranslationX()) {
@@ -719,6 +844,29 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         cameraButton.setTranslationX(translationX + dp(60) * scale);
         cameraButton.setTranslationY(centerY - size * scale / 2f + dp(60) * scale);
         avatarGooey.setHideProgress(1f - shown);
+    }
+
+    /** The gifts go round the floating avatar and into it as it hides. Called on each draw: changes nothing at rest. */
+    private void alkuUpdateGifts(float shown, float alpha) {
+        if (alkuGiftsFront == null) {
+            return;
+        }
+        final boolean visible = shown > 0 && alpha > 0 && !animatorSearchPageVisible.getValue();
+        if (visible) {
+            float top = 0;
+            View view = topView;
+            while (view != null && view != fragmentView) {
+                top += view.getY();
+                view = view.getParent() instanceof View ? (View) view.getParent() : null;
+            }
+            alkuGiftsView.setOrbitPlace(top, top + topView.getHeight() - (skinned || !alkuIos ? 0 : dp(18)));
+            alkuGiftsFront.setAlpha(alpha);
+        }
+        alkuGiftsView.setCollapseProgress(shown, false);
+        final int visibility = visible ? View.VISIBLE : View.INVISIBLE;
+        if (alkuGiftsFront.getVisibility() != visibility) {
+            alkuGiftsFront.setVisibility(visibility);
+        }
     }
 
     private float avatarHideCenterY, avatarHideScale, avatarHideShown = -1;
@@ -765,8 +913,17 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return;
         }
 
-        items.add(UItem.asCustomShadow(topView, alkuIos ? alkuHeaderHeightDp() : 200 - 12));
+        if (skinPage != null) {
+            items.add(UItem.asSpace(dp(alkuHeaderHeightDp()))); // the header is in the page
+        } else {
+            items.add(UItem.asCustomShadow(topView, alkuIos ? alkuHeaderHeightDp() : 200 - 12));
+        }
+        fillContent(items, alkuIos);
+        refreshSkin();
+    }
 
+    /** Everything under the header: the iOS structure or Telegram's own. */
+    private void fillContent(ArrayList<UItem> items, boolean ios) {
         accountNumbers.clear();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             if (UserConfig.getInstance(a).isClientActivated() && currentAccount != a) {
@@ -815,7 +972,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(UItem.asShadow(null));
         }
 
-        if (alkuIos) {
+        if (ios) {
             alkuFillIosItems(items);
             return;
         }
@@ -910,36 +1067,78 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         return org.telegram.messenger.AlkuGramLang.alkuL(ru, en, zh, ar);
     }
 
+    /** The height of the name's second line, when a skin shows one. */
+    private int alkuNameExtra;
+    private View alkuSubtitleRow;
+
+    /** iPhone: a long name takes two lines instead of being cut. */
+    private void alkuUpdateNameLines() {
+        final android.text.TextPaint paint = alkuNameView.getTextPaint();
+        final int icons = (alkuNameView.getRightDrawable() != null ? dp(28) : 0) + dp(8);
+        final boolean two = paint.measureText(alkuNameView.getText().toString()) > AndroidUtilities.displaySize.x - dp(32) - icons;
+        final int extra = two ? 33 : 0;
+        if (alkuBarNameView != null) {
+            alkuBarNameView.setMaxLines(two ? 2 : 1);
+            alkuBarNameView.setAlignment(two ? android.text.Layout.Alignment.ALIGN_CENTER : android.text.Layout.Alignment.ALIGN_NORMAL);
+            alkuBarNameView.requestLayout();
+        }
+        if (extra == alkuNameExtra) {
+            return;
+        }
+        alkuNameExtra = extra;
+        alkuNameView.setMaxLines(two ? 2 : 1);
+        alkuNameView.setAlignment(two ? android.text.Layout.Alignment.ALIGN_CENTER : android.text.Layout.Alignment.ALIGN_NORMAL);
+        alkuNameView.getLayoutParams().height = dp(36 + extra);
+        final float s = AndroidUtilities.statusBarHeight / AndroidUtilities.density;
+        ((android.view.ViewGroup.MarginLayoutParams) alkuSubtitleRow.getLayoutParams()).topMargin = dp(s + 163 + extra);
+        alkuNameView.requestLayout();
+        alkuSubtitleRow.requestLayout();
+        if (listView != null && listView.adapter != null) {
+            listView.adapter.update(false);
+        }
+        refreshSkin();
+    }
+
     private int alkuHeaderHeightDp() {
-        return (int) Math.ceil(AndroidUtilities.statusBarHeight / AndroidUtilities.density) + 222;
+        return (int) Math.ceil(AndroidUtilities.statusBarHeight / AndroidUtilities.density) + (skinned ? 209 : 222) + alkuNameExtra;
+    }
+
+    /** The pinned gifts orbiting the avatar, exactly like the profile header; in every skin. */
+    private void alkuSetupGifts(Context context) {
+        final long selfId = getUserConfig().getClientUserId();
+        StarsController.getInstance(currentAccount).getProfileGiftsList(selfId);
+        alkuGiftsView = new org.telegram.ui.Stars.ProfileGiftsView(context, currentAccount, selfId, avatarContainer, null, resourceProvider);
+        alkuGiftsView.setCollapseProgress(1f, false);
+        // before the first gifts: they get their pattern symbols only with the orbit
+        alkuGiftsView.createOrbitFront();
+        alkuGiftsFront = alkuGiftsView.orbitFront;
+        alkuGiftsView.setOrbitPaused(isPaused());
+        contentView.addView(alkuGiftsFront, contentView.indexOfChild(avatarGooey) + 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        topView.addView(alkuGiftsView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
     }
 
     private void alkuSetupIosHeader(Context context) {
         final float s = AndroidUtilities.statusBarHeight / AndroidUtilities.density;
         // 13.2: the avatar floats above the list (updateAvatarHide follows avatarTouchView and hides it into
         // the camera cutout), so only its place in the list moves: centered 74dp below the status bar.
-        avatarTouchView.setLayoutParams(LayoutHelper.createFrame(120, 120, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, s + 14, 0, 0));
+        avatarTouchView.setLayoutParams(LayoutHelper.createFrame(120, 120, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, s + (skinned ? 12 : 14), 0, 0));
         cameraButton.setVisibility(View.GONE);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 26);
         titleView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, s + 138, 16, 0));
-        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16);
+        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, skinned ? 17 : 16);
 
-        // Pinned gifts around the avatar, exactly like the profile header.
-        final long selfId = getUserConfig().getClientUserId();
-        StarsController.getInstance(currentAccount).getProfileGiftsList(selfId);
-        alkuGiftsView = new org.telegram.ui.Stars.ProfileGiftsView(context, currentAccount, selfId, avatarContainer, null, resourceProvider);
-        alkuGiftsView.setCollapseProgress(1f, false);
-        topView.addView(alkuGiftsView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+        alkuSetupGifts(context);
 
         // Name with the emoji status, verification badges, like the profile.
         titleView.setVisibility(View.GONE);
         alkuNameView = new org.telegram.ui.ActionBar.SimpleTextView(context);
-        alkuNameView.setTextSize(26);
-        alkuNameView.setTypeface(AndroidUtilities.bold());
+        alkuNameView.setTextSize(skinned ? 28 : 26);
+        final android.graphics.Typeface nameFace = skinned ? org.telegram.ui.AlkuGram.AlkuGramSkinPage.typeface(500) : null;
+        alkuNameView.setTypeface(nameFace != null ? nameFace : AndroidUtilities.bold());
         alkuNameView.setGravity(Gravity.CENTER);
         alkuNameView.setDrawablePadding(dp(4));
         alkuNameView.setRightDrawableOnClick(v -> alkuShowEmojiStatus(alkuNameView));
-        topView.addView(alkuNameView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 36, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, s + 134, 16, 0));
+        topView.addView(alkuNameView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 36, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, s + (skinned ? 130 : 134), 16, 0));
         alkuStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(alkuNameView, dp(24), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
         alkuBotVerificationDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(alkuNameView, dp(17), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
         alkuBotVerificationDrawable.offset(0, dp(1));
@@ -949,9 +1148,34 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         verifiedCheck.setColorFilter(new PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN));
         alkuVerifiedDrawable = new org.telegram.ui.Components.CombinedDrawable(verifiedArea, verifiedCheck);
 
+        if (skinned) {
+            // iPhone: the header's name at 0.6 (titleMinScale), so it breaks at the same place, level with the buttons
+            alkuBarNameView = new org.telegram.ui.ActionBar.SimpleTextView(context) {
+                @Override
+                protected void onAttachedToWindow() {
+                    super.onAttachedToWindow();
+                    if (alkuBarStatusDrawable != null) alkuBarStatusDrawable.attach();
+                }
+
+                @Override
+                protected void onDetachedFromWindow() {
+                    super.onDetachedFromWindow();
+                    if (alkuBarStatusDrawable != null) alkuBarStatusDrawable.detach();
+                }
+            };
+            alkuBarNameView.setTextSize(17);
+            alkuBarNameView.setTypeface(nameFace != null ? nameFace : AndroidUtilities.bold());
+            alkuBarNameView.setGravity(Gravity.CENTER);
+            alkuBarNameView.setDrawablePadding(dp(3));
+            alkuBarStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(alkuBarNameView, dp(18), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
+            contentView.addView(alkuBarNameView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 44, Gravity.TOP, 88, s + (hasMainTabs ? 10 : 5.5f), 88, 0));
+        }
+
         // Rating badge + phone and username in one centered row.
         ((android.view.ViewGroup) subtitleView.getParent()).removeView(subtitleView);
         final LinearLayout subtitleRow = new LinearLayout(context);
+        alkuSubtitleRow = subtitleRow;
+        alkuNameExtra = 0;
         subtitleRow.setOrientation(LinearLayout.HORIZONTAL);
         subtitleRow.setGravity(Gravity.CENTER);
         alkuRatingView = new org.telegram.ui.Components.StarRatingView(context);
@@ -961,7 +1185,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         subtitleRow.addView(alkuRatingView, LayoutHelper.createLinear(28, 28, Gravity.CENTER_VERTICAL, 0, 0, 2, 0));
         subtitleView.setSingleLine();
         subtitleRow.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_VERTICAL));
-        topView.addView(subtitleRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 28, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, s + 172, 16, 0));
+        topView.addView(subtitleRow, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 28, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 16, s + (skinned ? 163 : 172), 16, 0));
         getNotificationCenter().addObserver(this, NotificationCenter.userInfoDidLoad);
 
         // iOS: the QR code is a glass circle level with "Edit" (the action bar's own left button sat lower, in another
@@ -979,7 +1203,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             presentFragment(new QrShareActivity(args));
         });
         ScaleStateListAnimator.apply(alkuQrButton);
-        topView.addView(alkuQrButton, LayoutHelper.createFrame(44, 44, Gravity.LEFT | Gravity.TOP, 16, s + 8, 0, 0));
+        // iPhone: with a skin the buttons stay above the list while it scrolls
+        (skinned ? contentView : topView).addView(alkuQrButton, LayoutHelper.createFrame(44, 44, Gravity.LEFT | Gravity.TOP, 16, s + (skinned ? 10 : 8), 0, 0));
 
         alkuEditButton = new TextView(context);
         alkuEditButton.setText(alkuL("Изм.", getString(R.string.Edit)));
@@ -989,7 +1214,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         alkuEditButton.setPadding(dp(16), 0, dp(16), 0);
         alkuEditButton.setOnClickListener(v -> presentSettingFragment(new UserInfoActivity()));
         ScaleStateListAnimator.apply(alkuEditButton);
-        topView.addView(alkuEditButton, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 44, Gravity.RIGHT | Gravity.TOP, 0, s + 8, 16, 0));
+        (skinned ? contentView : topView).addView(alkuEditButton, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 44, Gravity.RIGHT | Gravity.TOP, 0, s + (skinned ? hasMainTabs ? 10 : 5.5f : 8), 16, 0));
+
+        if (alkuGiftsFront != null) {
+            alkuGiftsFront.setGiftsOnly(alkuQrButton, alkuEditButton);
+        }
 
         // iOS has no search / overflow here: search lives in the tab bar bubble, "Log Out" in Edit.
         searchItem.setVisibility(View.GONE);
@@ -1010,6 +1239,105 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
     }
 
+    // region AlkuGram: the profile's backdrop over the whole page (iOS PeerInfoBackdropTheme)
+
+    /** Null outside the iOS design. */
+    private org.telegram.ui.AlkuGram.AlkuGramProfileBackdrop alkuCreateBackdrop() {
+        if (alkuBackdrop == null && org.telegram.messenger.AlkuGramConfig.iosDesign) {
+            alkuBackdrop = new org.telegram.ui.AlkuGram.AlkuGramProfileBackdrop(getResourceProvider());
+        }
+        return alkuBackdrop;
+    }
+
+    private MessagesController.PeerColor alkuPeerColor(TLRPC.User user) {
+        final MessagesController.PeerColor color = user == null ? null : MessagesController.PeerColor.fromCollectible(user.emoji_status);
+        if (color != null || user == null) {
+            return color;
+        }
+        final MessagesController.PeerColors colors = getMessagesController().profilePeerColors;
+        final int colorId = UserObject.getProfileColorId(user);
+        return colors == null || colorId < 0 ? null : colors.getColor(colorId);
+    }
+
+    /** 0: the plain theme. The search is a list of its own over the plain theme, as on iPhone. */
+    private int alkuBackdropEdge(MessagesController.PeerColor color) {
+        return color == null || !skinned || skinFailedId != null || animatorSearchPageVisible.getValue() ? 0 : color.getBgColor1(Theme.isCurrentThemeDark());
+    }
+
+    private boolean alkuTinted() {
+        return alkuBackdrop != null && alkuBackdrop.isActive();
+    }
+
+    private void alkuUpdateBackdrop() {
+        if (alkuBackdrop == null || alkuHeader == null || !alkuBackdrop.setEdge(alkuBackdropEdge(alkuHeader.peerColor))) {
+            return;
+        }
+        if (alkuFadeColor != null) {
+            alkuFadeColor.setColor(getThemedColor(Theme.key_windowBackgroundGray));
+        }
+        if (skinPage != null) {
+            skinPage.updateTheme();
+        }
+        if (skinNoticeCell != null) {
+            skinNoticeCell.updateColors();
+        }
+        if (navigationBar != null) {
+            updateColors();
+        }
+        alkuHeader.invalidate();
+        actionBarFadeView.invalidate();
+        contentView.invalidate();
+        if (fragmentView != null && !isPaused()) {
+            checkSystemBarColors();
+        }
+    }
+
+    /** This screen's own colours; getResourceProvider() stays plain, windows opened from here take it. */
+    @Override
+    public int getThemedColor(int key) {
+        return alkuTinted() ? alkuBackdrop.getColor(key) : super.getThemedColor(key);
+    }
+
+    @Override
+    public boolean isLightStatusBar() {
+        return !alkuTinted() && super.isLightStatusBar();
+    }
+
+    @Override
+    public org.telegram.ui.ActionBar.SimpleActionBar createSimpleActionBar(Context context) {
+        if (alkuCreateBackdrop() == null) {
+            return super.createSimpleActionBar(context);
+        }
+        final Theme.ResourcesProvider plain = resourceProvider;
+        resourceProvider = alkuBackdrop;
+        try {
+            return super.createSimpleActionBar(context);
+        } finally {
+            resourceProvider = plain;
+        }
+    }
+
+    // endregion
+
+    /** iPhone (PeerInfoHeaderNode alkuGramPresenceBadge): "Alk" after the phone and username of an AlkuGram user. */
+    private void alkuUpdateBadge(TLRPC.User user) {
+        if (!alkuIos || !org.telegram.messenger.AlkuGramConfig.iosDesign) {
+            return;
+        }
+        final TextView view = subtitleView;
+        final boolean show = user != null && !user.bot && view.length() > 0
+            && org.telegram.messenger.AlkuGramPresence.isAlkuGramUserAsync(user.id, () -> {
+                if (view == subtitleView) {
+                    alkuUpdateBadge(user);
+                }
+            });
+        if (show == (view.getCompoundDrawables()[2] != null)) {
+            return;
+        }
+        view.setCompoundDrawablePadding(show ? dp(4) : 0);
+        view.setCompoundDrawablesWithIntrinsicBounds(null, null, show ? new org.telegram.ui.AlkuGram.AlkuGramPresenceBadgeDrawable(view) : null, null);
+    }
+
     private class AlkuIosHeaderView extends FrameLayout {
 
         private MessagesController.PeerColor peerColor;
@@ -1018,6 +1346,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable emoji = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(this, false, dp(20), AnimatedEmojiDrawable.CACHE_TYPE_ALERT_PREVIEW_STATIC);
         private long emojiId;
         private int lastColor1, lastColor2, lastHeight;
+        private final Paint backdropPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private MessagesController.PeerColor backdropColor;
+        private boolean backdropDark;
+        private int backdropWidth, backdropHeight;
 
         AlkuIosHeaderView(Context context) {
             super(context);
@@ -1029,13 +1362,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         void setUser(TLRPC.User user) {
-            MessagesController.PeerColor color = user == null ? null : MessagesController.PeerColor.fromCollectible(user.emoji_status);
-            if (color == null && user != null) {
-                final MessagesController.PeerColors colors = getMessagesController().profilePeerColors;
-                final int colorId = UserObject.getProfileColorId(user);
-                color = colors == null || colorId < 0 ? null : colors.getColor(colorId);
-            }
-            peerColor = color;
+            peerColor = alkuPeerColor(user);
+            alkuUpdateBackdrop();
             alkuUpdateName(user);
             final long newEmojiId = user == null ? 0 : UserObject.getProfileEmojiId(user);
             if (newEmojiId != emojiId) {
@@ -1053,6 +1381,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             final boolean cover = hasCover();
             if (alkuNameView != null) {
                 alkuNameView.setTextColor(cover ? Color.WHITE : getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
+            }
+            if (alkuBarNameView != null) {
+                // over the page, whose tint goes with the search and a failed skin
+                alkuBarNameView.setTextColor(getThemedColor(Theme.key_windowBackgroundWhiteBlackText));
             }
             if (alkuRatingView != null) {
                 alkuRatingView.updateColors(peerColor);
@@ -1103,13 +1435,68 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             if (alkuGiftsView != null) {
                 final int coverBottom = getHeight() - dp(18);
                 alkuGiftsView.setBounds(0, getWidth(), 0, false, coverBottom);
-                alkuGiftsView.setExpandCoords(coverBottom);
+                if (alkuGiftsFront == null) {
+                    alkuGiftsView.setExpandCoords(coverBottom);
+                }
+            }
+        }
+
+        /**
+         * iOS PeerInfoCoverComponent: the cover ends in the page's colour, so there is no edge above the cards. It goes
+         * on above the header for the overscroll (the page does not clip it).
+         */
+        private void drawBackdrop(Canvas canvas) {
+            final boolean dark = Theme.isCurrentThemeDark();
+            final int width = getWidth(), height = getHeight();
+            final float cx = width / 2f, cy = avatarTouchView.getTop() + avatarTouchView.getHeight() / 2f;
+            final float glow = dp(150);
+            final boolean collectible = peerColor.id == -1;
+            if (backdropColor != peerColor || backdropDark != dark || backdropWidth != width || backdropHeight != height) {
+                backdropColor = peerColor;
+                backdropDark = dark;
+                backdropWidth = width;
+                backdropHeight = height;
+                final int edge = peerColor.getBgColor1(dark), center = peerColor.getBgColor2(dark);
+                if (collectible) {
+                    final Matrix matrix = new Matrix();
+                    matrix.setScale(Math.max(1f, width / 2f), dp(127));
+                    matrix.postTranslate(cx, cy);
+                    final RadialGradient gradient = new RadialGradient(0, 0, 1f, center, edge, Shader.TileMode.CLAMP);
+                    gradient.setLocalMatrix(matrix);
+                    backdropPaint.setShader(gradient);
+                } else {
+                    backdropPaint.setShader(new LinearGradient(0, height, 0, height - dp(254), edge, center, Shader.TileMode.CLAMP));
+                    final int[] colors = new int[6];
+                    for (int i = 0; i < colors.length; ++i) {
+                        final float step = 1f - i / 5f;
+                        colors[i] = Theme.multAlpha(Color.WHITE, 0.4f * step * step);
+                    }
+                    glowPaint.setShader(new RadialGradient(cx, cy, glow, colors, null, Shader.TileMode.CLAMP));
+                }
+            }
+            final int above = -dp(200);
+            canvas.drawRect(0, above, width, height, backdropPaint);
+            if (!collectible) {
+                canvas.drawRect(cx - glow, cy - glow, cx + glow, Math.min(height, cy + glow), glowPaint);
+            }
+            if (emojiId != 0) {
+                // the place of the avatar in the header: the avatar itself floats away with the scroll
+                final float half = dp(avatarSizeDp()) / 2f;
+                avatarRect.set(cx - half, cy - half, cx + half, cy + half);
+                canvas.save();
+                canvas.clipRect(0, above, width, height);
+                StarGiftPatterns.drawProfileAnimatedPattern(canvas, emoji, width, cy * 2, 1f, avatarRect, 1f);
+                canvas.restore();
             }
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
             if (peerColor == null) {
+                return;
+            }
+            if (alkuTinted()) {
+                drawBackdrop(canvas);
                 return;
             }
             final boolean dark = Theme.isCurrentThemeDark();
@@ -1157,12 +1544,25 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             alkuNameView.setRightDrawable(null);
         }
         alkuStatusDrawable.setColor(alkuHeader != null && alkuHeader.hasCover() ? Color.WHITE : getThemedColor(Theme.key_windowBackgroundWhiteBlueText));
+        if (alkuBarNameView != null) {
+            final long barStatus = DialogObject.getEmojiStatusDocumentId(user.emoji_status);
+            final boolean hasStatus = barStatus != 0 && (statusUntil <= 0 || statusUntil > now);
+            alkuBarNameView.setText(UserObject.getUserName(user));
+            if (hasStatus) {
+                alkuBarStatusDrawable.set(barStatus, false);
+                alkuBarStatusDrawable.setColor(alkuTinted() ? Color.WHITE : getThemedColor(Theme.key_windowBackgroundWhiteBlueText));
+            }
+            alkuBarNameView.setRightDrawable(hasStatus ? alkuBarStatusDrawable : null);
+        }
         if (user.bot_verification_icon != 0) {
             alkuBotVerificationDrawable.set(user.bot_verification_icon, false);
             alkuBotVerificationDrawable.setColor(0xB3FFFFFF);
             alkuNameView.setLeftDrawable(alkuBotVerificationDrawable);
         } else {
             alkuNameView.setLeftDrawable(null);
+        }
+        if (skinned) {
+            alkuUpdateNameLines();
         }
 
         final TLRPC.UserFull full = getMessagesController().getUserFull(getUserConfig().getClientUserId());
@@ -1293,7 +1693,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 presentSettingFragment(new PeerColorActivity(0));
                 return true;
             case 32:
-                avatarContainer.callOnClick();
+                avatarTouchView.callOnClick();
                 return true;
             case 33: {
                 int freeAccounts = 0;
@@ -1654,6 +2054,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private WindowInsetsCompat onApplyWindowInsets(@NonNull View v, @NonNull WindowInsetsCompat insets) {
         final Insets systemInsets = AndroidUtilities.getDefaultWindowInsets(insets, false);
         navigationBarHeight = systemInsets.bottom;
+        skinInsetTop = systemInsets.top;
+        applySkinInsets();
         updateActionBarFadeHeight(systemInsets.top);
         BaseFragmentSimpleGlass.setListViewParams(listView, systemInsets.top, systemInsets.bottom, dp(12), additionNavigationBarHeight);
         if (alkuIos) listView.setPadding(listView.getPaddingLeft(), 0, listView.getPaddingRight(), listView.getPaddingBottom()); // AlkuGram iOS: the header is in the list
@@ -2396,12 +2798,16 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     private void checkUi_menuItems() {
         if (!hasMainTabs) {
+            if (skinned) {
+                alkuQrButton.setVisibility(View.GONE); // the back button is there
+                alkuEditButton.setVisibility(simpleActionBar.isSearchFieldVisible() ? View.GONE : View.VISIBLE);
+            }
             return;
         }
         // the main tab has no back: the left button is the QR code, turning into back while the search is open
         // (the bar swaps the icons inside the glass circle, so the title does not move)
         final boolean back = simpleActionBar.isSearchFieldVisible();
-        if (alkuQrButton != null) {
+        if (alkuQrButton != null || skinPage != null) {
             // AlkuGram iOS header: our QR circle in the header; the bar shows only "back" while searching.
             if (back != leftButtonIsBack) {
                 leftButtonIsBack = back;
@@ -2412,7 +2818,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
                 simpleActionBar.setBackButtonContentDescription(getString(R.string.AccDescrGoBack));
             }
-            alkuQrButton.setVisibility(back ? View.GONE : View.VISIBLE);
+            if (alkuQrButton != null) {
+                if (skinned) {
+                    alkuEditButton.setVisibility(back ? View.GONE : View.VISIBLE);
+                }
+                alkuQrButton.setVisibility(back ? View.GONE : View.VISIBLE);
+            }
             return;
         }
         if (back != leftButtonIsBack) {
@@ -2437,11 +2848,18 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public void onParentScrollToTop() {
+        if (skinPage != null) {
+            skinPage.scrollToTop();
+            return;
+        }
         listView.smoothScrollToPosition(0);
     }
 
     @Override
     public boolean isSwipeBackEnabled(MotionEvent event) {
+        if (alkuGiftsFront != null && event != null && alkuGiftsFront.claimsTouch(event.getRawX(), event.getRawY())) {
+            return false; // a sideways drag there spins or throws the gifts
+        }
         return !animatorSearchPageVisible.getValue();
     }
 
@@ -2460,6 +2878,357 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     protected RecyclerListView getListViewForSimpleGlass() {
         return listView;
     }
+
+    // region AlkuGram: the settings screen of a skin (AlkuGramSkins)
+
+    private org.telegram.ui.AlkuGram.AlkuGramSkinPage skinPage;
+    private int skinInsetTop;
+    /** The skin whose page failed: this screen stays Java until another skin is chosen. */
+    private String skinFailedId;
+    /** The rows the page shows now, by the names it opens them with: it can open nothing else. */
+    private final HashMap<String, UItem> skinRows = new HashMap<>();
+    private UItem skinNotice;
+    private SuggestionCell skinNoticeCell;
+    private View skinAvatar;
+    private final org.telegram.ui.AlkuGram.AlkuGramSkins.Listener skinListener = id -> {
+        skinFailedId = null;
+        if (contentView == null || getContext() == null || LaunchActivity.instance == null) {
+            return;
+        }
+        if (skinned != (skinToShow(getContext()) != null)) {
+            // the header has other sizes and buttons: this screen, under the settings of the appearance, is built anew
+            LaunchActivity.instance.rebuildAllFragments(false);
+        } else {
+            updateSkin();
+        }
+    };
+
+    private org.telegram.ui.AlkuGram.AlkuGramSkins.Skin skinToShow(Context context) {
+        final org.telegram.ui.AlkuGram.AlkuGramSkins.Skin skin = org.telegram.ui.AlkuGram.AlkuGramSkinPage.skinFor(context, "settings");
+        return skin == null || skin.id.equals(skinFailedId) ? null : skin;
+    }
+
+    private int avatarSizeDp() {
+        return skinned ? 100 : 90;
+    }
+
+    /** Shows the chosen skin's page over the Java list, or takes it away. */
+    private void updateSkin() {
+        if (contentView == null || listView == null || getContext() == null) {
+            return;
+        }
+        // a screen built without a skin gets one with its next view
+        final org.telegram.ui.AlkuGram.AlkuGramSkins.Skin skin = skinned ? skinToShow(getContext()) : null;
+        final org.telegram.ui.AlkuGram.AlkuGramSkinPage old = skinPage;
+        if (skin == null ? old == null : old != null && old.skin.id.equals(skin.id) && old.skin.version == skin.version) {
+            return;
+        }
+        if (old != null) {
+            skinPage = null;
+            old.close();
+            contentView.removeView(old);
+            skinAvatar = null;
+        }
+        if (skin != null) {
+            final org.telegram.ui.AlkuGram.AlkuGramSkinPage page = new org.telegram.ui.AlkuGram.AlkuGramSkinPage(getContext(), skin, this, alkuBackdrop != null ? alkuBackdrop : getResourceProvider());
+            page.setClipChildren(false); // the header's cover goes on above it in the overscroll
+            try {
+                page.open("settings");
+                skinPage = page;
+                contentView.addView(page, contentView.indexOfChild(listView) + 1, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
+                applySkinInsets();
+            } catch (Exception e) {
+                FileLog.e(e);
+                page.close();
+                skinFailedId = skin.id;
+            }
+        }
+        if (skinPage != null) {
+            final View page = skinPage;
+            getBaseSimpleGlass().setCapture((canvas, position) -> org.telegram.ui.Components.blur3.utils.Blur3Utils.captureRelativeParent((c, p) -> page.draw(c), canvas, position, page, contentView));
+            getBaseSimpleGlass().setClipView(page);
+        } else {
+            getBaseSimpleGlass().setCapture((canvas, position) -> org.telegram.ui.Components.blur3.utils.Blur3Utils.captureRelativeParent(listView, canvas, position, listView, contentView));
+            getBaseSimpleGlass().setClipView(listView);
+        }
+        listView.adapter.update(false); // the header moves between the list and the page
+        applySkinVisible();
+        leftButtonIsBack = !simpleActionBar.isSearchFieldVisible(); // the left button changes with the header
+        checkUi_menuItems();
+        updateActionBarVisible(true, false);
+        contentView.invalidate();
+    }
+
+    /** The search is the Java list in every skin. */
+    private void applySkinVisible() {
+        final boolean page = skinPage != null && !animatorSearchPageVisible.getValue();
+        if (skinPage != null) {
+            skinPage.setVisibility(page ? View.VISIBLE : View.INVISIBLE);
+        }
+        final int java = page ? View.INVISIBLE : View.VISIBLE;
+        listView.setVisibility(java);
+        avatarGooey.setVisibility(skinPage == null || page ? View.VISIBLE : View.INVISIBLE);
+        cameraButton.setVisibility(alkuIos ? View.GONE : View.VISIBLE);
+        final boolean buttons = skinPage == null && !alkuIos;
+        if (!animatorSearchPageVisible.getValue()) {
+            searchItem.setVisibility(buttons ? View.VISIBLE : View.GONE);
+        }
+        otherItem.setVisibility(buttons ? View.VISIBLE : View.GONE);
+        alkuUpdateBackdrop();
+        alkuUpdateBarName(simpleActionBar.getTitlesAlpha());
+    }
+
+    private void applySkinInsets() {
+        if (skinPage != null) {
+            skinPage.setInsets(skinInsetTop, navigationBarHeight + additionNavigationBarHeight + dp(12), hasMainTabs);
+        }
+    }
+
+    private void refreshSkin() {
+        if (skinPage != null) {
+            skinPage.refresh();
+        }
+    }
+
+    @Override
+    public Map<String, Object> skinProfile() {
+        final TLRPC.User user = org.telegram.messenger.AlkuGramLarp.apply(currentAccount, getUserConfig().getCurrentUser());
+        final StringBuilder line = new StringBuilder();
+        if (user != null && !TextUtils.isEmpty(user.phone)) {
+            line.append(PhoneFormat.getInstance().format("+" + user.phone));
+        }
+        final String username = UserObject.getPublicUsername(user);
+        if (username != null) {
+            line.append(line.length() > 0 ? " • @" : "@").append(username);
+        }
+        final HashMap<String, Object> profile = new HashMap<>();
+        profile.put("name", user == null ? "" : String.valueOf(UserObject.getUserName(user)));
+        profile.put("line", line.toString());
+        profile.put("status", UserObject.getEmojiStatusDocumentId(user) != null);
+        return profile;
+    }
+
+    @Override
+    public List<Object> skinSettings() {
+        final ArrayList<UItem> items = new ArrayList<>();
+        // no AlkuGram row, as on iPhone: its settings open from the logo in Chats
+        fillContent(items, true);
+        // iPhone: My Profile, then Money
+        for (int i = 0; i + 2 < items.size(); ++i) {
+            if (items.get(i).id == GRAM_WALLET_ITEM_ID && items.get(i + 2).id == 34) {
+                Collections.swap(items, i, i + 2);
+                break;
+            }
+        }
+
+        skinRows.clear();
+        skinNotice = null;
+        final ArrayList<Object> sections = new ArrayList<>();
+        ArrayList<Object> rows = new ArrayList<>();
+        String title = "";
+        items.add(UItem.asShadow(null));
+        for (UItem item : items) {
+            if (item.viewType == UniversalAdapter.VIEW_TYPE_SHADOW) {
+                if (!rows.isEmpty()) {
+                    final HashMap<String, Object> section = new HashMap<>();
+                    section.put("id", ((Map<?, ?>) rows.get(0)).get("id"));
+                    section.put("title", title);
+                    section.put("rows", rows);
+                    sections.add(section);
+                }
+                rows = new ArrayList<>();
+                title = "";
+            } else if (item.viewType == UniversalAdapter.VIEW_TYPE_HEADER) {
+                title = String.valueOf(item.text);
+            } else if (item.instanceOf(AccountCell.Factory.class)) {
+                final TLRPC.User user = org.telegram.messenger.AlkuGramLarp.apply(item.intValue, UserConfig.getInstance(item.intValue).getCurrentUser());
+                final int unread = MessagesStorage.getInstance(item.intValue).getMainUnreadCount();
+                rows.add(skinRow(String.valueOf(item.intValue), "account", UserObject.getUserName(user), unread > 0 ? LocaleController.formatNumber(unread, ',') : "", item));
+            } else if (item.instanceOf(SuggestionCell.Factory.class)) {
+                skinNotice = item;
+                rows.add(skinRow("notice", "notice", item.text, "", null));
+            } else if (item.instanceOf(SettingCell.Factory.class)) {
+                final String id = item.object instanceof TLRPC.TL_attachMenuBot ? "bot-" + ((TLRPC.TL_attachMenuBot) item.object).bot_id : "row-" + item.id;
+                rows.add(skinRow(id, item.accent ? "action" : "row", item.text, item.textValue, item));
+            }
+        }
+        return sections;
+    }
+
+    private HashMap<String, Object> skinRow(String id, String kind, CharSequence title, CharSequence value, UItem item) {
+        final int top = item == null ? 0 : (int) item.longValue, bottom = item == null ? 0 : (int) (item.longValue >> 32);
+        final HashMap<String, Object> row = new HashMap<>();
+        row.put("id", id);
+        row.put("kind", kind);
+        row.put("title", title == null ? "" : title.toString());
+        // amounts: the fraction is smaller, as in tonAmountAttributedString
+        final String text = value == null ? "" : value.toString().trim();
+        final int point = item != null && (item.id == 12 || item.id == 13 || item.id == GRAM_WALLET_ITEM_ID) ? Math.max(text.lastIndexOf('.'), text.lastIndexOf(',')) : -1;
+        row.put("value", point > 0 ? text.substring(0, point) : text);
+        row.put("fraction", point > 0 ? text.substring(point) : "");
+        row.put("badge", item != null && item.id == GRAM_WALLET_ITEM_ID ? alkuL("НОВОЕ", "NEW", "新", "جديد") : "");
+        row.put("icon", id);
+        row.put("top", String.format(Locale.US, "#%06X", top & 0xFFFFFF));
+        row.put("bottom", String.format(Locale.US, "#%06X", bottom & 0xFFFFFF));
+        row.put("plain", top == 0 && bottom == 0);
+        if (item != null) {
+            skinRows.put(id, item);
+        }
+        return row;
+    }
+
+    @Override
+    public void skinOpen(String name) {
+        switch (name) {
+            case "edit":
+                presentSettingFragment(new UserInfoActivity());
+                return;
+            case "qr": {
+                final Bundle args = new Bundle();
+                args.putLong("user_id", getUserConfig().getClientUserId());
+                args.putBoolean(QrShareActivity.ARG_IMMEDIATE, true);
+                presentFragment(new QrShareActivity(args));
+                return;
+            }
+            case "search":
+                alkuOpenSearch();
+                return;
+            case "photo":
+                avatarTouchView.callOnClick();
+                return;
+            case "status":
+                alkuShowEmojiStatus(skinAvatar != null ? skinAvatar : avatarTouchView);
+                return;
+            case "version":
+                versionView.callOnClick();
+                return;
+        }
+        final UItem item = skinRows.get(name);
+        if (item == null) {
+            return;
+        }
+        final View anchor = skinAvatar != null ? skinAvatar : avatarTouchView;
+        if (item.instanceOf(SettingCell.Factory.class) && !(item.object instanceof TLRPC.TL_attachMenuBot) && alkuOnClick(item, anchor)) {
+            return;
+        }
+        onClick(item, anchor, 0, 0, 0);
+    }
+
+    @Override
+    public View skinContent(String name) {
+        final Context context = getContext();
+        if (context == null) {
+            return null;
+        }
+        if ("header".equals(name)) {
+            AndroidUtilities.removeFromParent(topView);
+            return topView;
+        }
+        if ("avatar".equals(name) || name.startsWith("account:")) {
+            final int account;
+            if ("avatar".equals(name)) {
+                account = currentAccount;
+            } else {
+                final UItem item = skinRows.get(name.substring("account:".length()));
+                if (item == null || !item.instanceOf(AccountCell.Factory.class)) {
+                    return null;
+                }
+                account = item.intValue;
+            }
+            final TLRPC.User user = org.telegram.messenger.AlkuGramLarp.apply(account, UserConfig.getInstance(account).getCurrentUser());
+            final AvatarDrawable drawable = new AvatarDrawable();
+            drawable.setInfo(account, user);
+            final BackupImageView view = new BackupImageView(context);
+            view.getImageReceiver().setCurrentAccount(account);
+            view.setRoundRadius(dp(50));
+            view.setForUserOrChat(user, drawable);
+            if (account == currentAccount) {
+                skinAvatar = view;
+            }
+            return view;
+        }
+        if ("status".equals(name)) {
+            final Long id = UserObject.getEmojiStatusDocumentId(getUserConfig().getCurrentUser());
+            if (id == null) {
+                return null;
+            }
+            final BackupImageView view = new BackupImageView(context);
+            final AnimatedEmojiDrawable emoji = new AnimatedEmojiDrawable(AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD, currentAccount, id);
+            emoji.setColorFilter(new PorterDuffColorFilter(getThemedColor(Theme.key_profile_verifiedBackground), PorterDuff.Mode.SRC_IN));
+            view.setAnimatedEmojiDrawable(emoji);
+            return view;
+        }
+        if ("notice".equals(name) && skinNotice != null) {
+            return skinNoticeCell = skinNoticeView(context);
+        }
+        return null;
+    }
+
+    private SuggestionCell skinNoticeView(Context context) {
+        final SuggestionCell cell = new SuggestionCell(context, alkuBackdrop != null ? alkuBackdrop : getResourceProvider());
+        cell.set(skinNotice.text, skinNotice.subtext, skinNotice.textValue, skinNotice.clickCallback, skinNotice.animatedText, skinNotice.clickCallback2);
+        cell.updateColors();
+        return cell;
+    }
+
+    @Override
+    public double[] skinContentSize(String name) {
+        if ("header".equals(name)) {
+            return new double[]{(contentView.getWidth() > 0 ? contentView.getWidth() : AndroidUtilities.displaySize.x) / AndroidUtilities.density, alkuHeaderHeightDp()};
+        }
+        if (!"notice".equals(name) || skinNotice == null || getContext() == null) {
+            return null;
+        }
+        final int width = Math.max(dp(200), (contentView.getWidth() > 0 ? contentView.getWidth() : AndroidUtilities.displaySize.x) - dp(32));
+        final View cell = skinNoticeView(getContext());
+        cell.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        return new double[]{width / AndroidUtilities.density, cell.getMeasuredHeight() / AndroidUtilities.density};
+    }
+
+    @Override
+    public Drawable skinImage(String name) {
+        final int id;
+        switch (name) {
+            case "qr":
+                id = R.drawable.outline_header_qr_24;
+                break;
+            case "search":
+                id = R.drawable.outline_header_search;
+                break;
+            case "chevron":
+                id = R.drawable.alkugram_ios_chevron;
+                break;
+            default: {
+                final UItem item = skinRows.get(name);
+                id = item == null ? 0 : item.iconResId;
+            }
+        }
+        return id == 0 || getContext() == null ? null : getContext().getResources().getDrawable(id);
+    }
+
+    @Override
+    public String skinVersion() {
+        return getVersionName();
+    }
+
+    @Override
+    public void skinScrolled(int dy) {
+        glassEngine.onScrolled(0, dy);
+        contentView.invalidate();
+        updateActionBarVisible();
+    }
+
+    @Override
+    public void skinFailed(String error) {
+        if (skinPage == null) {
+            return;
+        }
+        FileLog.e("alkugram skin: the settings page of " + skinPage.skin.id + " failed: " + error);
+        skinFailedId = skinPage.skin.id;
+        AndroidUtilities.runOnUIThread(this::updateSkin);
+    }
+
+    // endregion
 
     private interface ChoiceHandler {
         void onChoice(int index);

@@ -964,7 +964,10 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
 
         float progress = Math.min(collapsedProgress, collapsedProgress2);
 
-        final float clipRightPadding = actionBar.menu.getVisibleItemsMeasuredWidthWithAlpha() * progress - dp(6);
+        // iOS header: the menu itself is moved in from the edge, and the title keeps a gap to its capsule
+        final float clipRightPadding = alkuTitleAsLogo
+            ? (actionBar.menu.getVisibleItemsMeasuredWidthWithAlpha() - actionBar.menu.getTranslationX() + dp(6)) * progress
+            : actionBar.menu.getVisibleItemsMeasuredWidthWithAlpha() * progress - dp(6);
         final boolean needSaveLayer = progress != 0 && clipRightPadding > 0;
         if (needSaveLayer) {
             final float clipWidth = getWidth() - clipRightPadding;
@@ -983,10 +986,18 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
             titleView.setScaleX(lerp(1f, 0.95f, subtitleOverlayContainer.getTotalVisibility()));
             titleView.setScaleY(lerp(1f, 0.95f, subtitleOverlayContainer.getTotalVisibility()));
             titleView.setTranslationY(bottomY - barOffset + dp(14) - offset + dp(FAKE_TOP_PADDING) - dp(6) * subtitleOverlayContainer.getTotalVisibility());
+            if (alkuTitleAsLogo) {
+                // "Updating..." next to the stories: smaller rather than cut
+                final float room = getWidth() - clipRightPadding - titleView.getTranslationX();
+                final float width = titleView.getDrawable().getAnimateToWidth();
+                final float fit = width > room && room > 0 ? Math.max(0.72f, room / width) : 1f;
+                titleView.setScaleX(titleView.getScaleX() * fit);
+                titleView.setScaleY(titleView.getScaleY() * fit);
+            }
             int cellWidth = dp(72);
             lastViewRight += -cellWidth + getAvatarRight(cellWidth, collapsedProgress) + dp(12);
             titleView.setTranslationX(lastViewRight);
-            titleView.getDrawable().setRightPadding(lastViewRight - dp(12) + actionBar.menu.getVisibleItemsMeasuredWidthWithAlpha() * progress);
+            titleView.getDrawable().setRightPadding(alkuTitleAsLogo ? 0 : lastViewRight - dp(12) + actionBar.menu.getVisibleItemsMeasuredWidthWithAlpha() * progress);
 
             telegramLogoView.setTranslationX(titleView.getTranslationX() + dp(1));
             telegramLogoView.setTranslationY(bottomY - barOffset + dp(14 + FAKE_TOP_PADDING + 4.333f) + translationOffset /*titleView.getTranslationY() + dpf2(37.33f)*/);

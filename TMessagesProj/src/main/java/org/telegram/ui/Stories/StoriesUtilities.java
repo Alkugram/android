@@ -352,7 +352,7 @@ public class StoriesUtilities {
             rectTmp.set(params.originalAvatarRect);
             rectTmp.inset(inset, inset);
             if (params.drawSegments && params.currentState == STATE_PROGRESS && params.progressToProgressSegments != 1f) {
-                params.progressToProgressSegments += 16 / 200f;
+                params.progressToProgressSegments += AndroidUtilities.frameStep() / 200f;
                 if (params.progressToProgressSegments > 1f) {
                     params.progressToProgressSegments = 1f;
                 }
@@ -1264,19 +1264,19 @@ public class StoriesUtilities {
 
         private void updateProgressParams() {
             if (inc) {
-                sweepAngle += 16 / 1000f;
+                sweepAngle += AndroidUtilities.frameStep() / 1000f;
                 if (sweepAngle >= 1f) {
                     sweepAngle = 1f;
                     inc = false;
                 }
             } else {
-                sweepAngle -= 16 / 1000f;
+                sweepAngle -= AndroidUtilities.frameStep() / 1000f;
                 if (sweepAngle < 0) {
                     sweepAngle = 0;
                     inc = true;
                 }
             }
-            globalAngle += 16 / 5000f * 360;
+            globalAngle += AndroidUtilities.frameStep() / 5000f * 360;
         }
 
         float startX, startY;

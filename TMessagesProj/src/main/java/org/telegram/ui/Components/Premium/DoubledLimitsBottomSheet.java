@@ -128,13 +128,13 @@ public class DoubledLimitsBottomSheet extends BottomSheetWithRecyclerListView im
         float toY = minTop;
 
         if (progressToFullView > 0 && titleProgress != 1f) {
-            titleProgress += 16f / 150f;
+            titleProgress += AndroidUtilities.frameStep() / 150f;
             if (titleProgress > 1f) {
                 titleProgress = 1f;
             }
             containerView.invalidate();
         } else if (progressToFullView == 0 && titleProgress != 0) {
-            titleProgress -= 16f / 150f;
+            titleProgress -= AndroidUtilities.frameStep() / 150f;
             if (titleProgress < 0) {
                 titleProgress = 0;
             }

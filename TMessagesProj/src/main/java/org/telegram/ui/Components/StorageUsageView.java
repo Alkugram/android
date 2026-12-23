@@ -329,13 +329,13 @@ public class StorageUsageView extends FrameLayout implements Theme.Colorable {
             if (calculating || calculatingProgress != 0) {
                 if (calculating) {
                     if (calculatingProgressIncrement) {
-                        calculatingProgress += 16f / 650;
+                        calculatingProgress += AndroidUtilities.frameStep() / 650;
                         if (calculatingProgress > 1f) {
                             calculatingProgress = 1f;
                             calculatingProgressIncrement = false;
                         }
                     } else {
-                        calculatingProgress -= 16f / 650;
+                        calculatingProgress -= AndroidUtilities.frameStep() / 650;
                         if (calculatingProgress < 0) {
                             calculatingProgress = 0;
                             calculatingProgressIncrement = true;
@@ -343,7 +343,7 @@ public class StorageUsageView extends FrameLayout implements Theme.Colorable {
 
                     }
                 } else {
-                    calculatingProgress -= 16f / 150;
+                    calculatingProgress -= AndroidUtilities.frameStep() / 150;
                     if (calculatingProgress < 0) {
                         calculatingProgress = 0;
                     }

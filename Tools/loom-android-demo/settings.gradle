@@ -1,0 +1,9 @@
+// A test app for the loom-rs Android host (TMessagesProj_Modules/loom), outside the main build so it builds in a
+// minute: ../../gradlew -p tools/loom-android-demo assembleDebug
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'loom-android-demo'

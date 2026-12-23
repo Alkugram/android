@@ -243,6 +243,87 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
     private ChatAvatarContainer chatAvatarContainer;
     public boolean doNotDrawCenterGlass;
 
+    /* AlkuGram "Дизайн iOS", the chat only: 44 capsules and the unread count in the back capsule. The chat itself keeps
+     * the bar 10 off the screen edges, so the capsules, 6 inside the bar, are at 16. */
+    private boolean alkuChatHeader;
+    private String alkuBackBadge;
+    private float alkuBackBadgeTextWidth;
+    private int alkuBackBadgeWidth;
+    private TextPaint alkuBadgeTextPaint;
+    private Paint alkuBadgePaint;
+
+    /** Call after setupGlass. */
+    public void setAlkuChatHeader() {
+        alkuChatHeader = true;
+        glassModeIsForum = false;
+        glassDrawable.setRadius(dp(22));
+        glassDrawableBack.setRadius(dp(22));
+        glassDrawableMenu.setRadius(dp(22));
+        if (menu != null) {
+            menu.setTranslationX(-glassMenuOffset());
+        }
+        if (actionMode != null) {
+            actionMode.setTranslationX(-glassMenuOffset());
+        }
+        if (backButtonImageView != null) {
+            backButtonImageView.setTranslationX(dp(1));
+        }
+    }
+
+    private int glassButtonSize() {
+        return dp(alkuChatHeader ? 44 : 46);
+    }
+
+    private int glassMenuOffset() {
+        return dp(alkuChatHeader ? 9 : 10);
+    }
+
+    public void setAlkuBackBadge(String text) {
+        if (!alkuChatHeader || TextUtils.equals(alkuBackBadge, text)) {
+            return;
+        }
+        alkuBackBadge = text;
+        final int oldExtra = getAlkuBackExtra();
+        if (text != null) {
+            if (alkuBadgeTextPaint == null) {
+                alkuBadgeTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                alkuBadgeTextPaint.setTextSize(dp(13));
+                alkuBadgeTextPaint.setTypeface(org.telegram.messenger.AlkuGramIosDesign.regular());
+                alkuBadgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            }
+            alkuBackBadgeTextWidth = alkuBadgeTextPaint.measureText(text);
+            alkuBackBadgeWidth = text.length() < 2 ? dp(18) : Math.max(dp(18), (int) Math.ceil(alkuBackBadgeTextWidth) + dp(11));
+        } else {
+            alkuBackBadgeWidth = 0;
+        }
+        if (oldExtra != getAlkuBackExtra()) {
+            if (backButtonImageView != null) {
+                backButtonImageView.setPadding(dp(1), 0, getAlkuBackExtra(), 0);
+            }
+            if (chatAvatarContainer != null) {
+                chatAvatarContainer.requestLayout();
+            }
+            requestLayout();
+        }
+        invalidate();
+    }
+
+    /** How much wider than a circle the back capsule is. */
+    public int getAlkuBackExtra() {
+        return alkuBackBadgeWidth > 0 ? alkuBackBadgeWidth - dp(3) : 0;
+    }
+
+    private void drawAlkuBackBadge(Canvas canvas, float cy, float alpha) {
+        final int color = ColorUtils.setAlphaComponent(itemsColor != 0 ? itemsColor : getThemedColor(Theme.key_actionBarDefaultTitle), 0xFF);
+        final float left = dp(6 + 30), r = dp(9);
+        alkuBadgePaint.setColor(color);
+        alkuBadgePaint.setAlpha((int) (255 * alpha));
+        canvas.drawRoundRect(left, cy - r, left + alkuBackBadgeWidth, cy + r, r, r, alkuBadgePaint);
+        alkuBadgeTextPaint.setColor(AndroidUtilities.computePerceivedBrightness(color) > 0.6f ? Color.BLACK : Color.WHITE);
+        alkuBadgeTextPaint.setAlpha((int) (255 * alpha));
+        canvas.drawText(alkuBackBadge, left + (alkuBackBadgeWidth - alkuBackBadgeTextWidth) / 2f, cy - (alkuBadgeTextPaint.ascent() + alkuBadgeTextPaint.descent()) / 2f, alkuBadgeTextPaint);
+    }
+
     public void setGlassOnlyBack() {
         glassOnlyBack = true;
     }
@@ -333,7 +414,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         if (factory == null) {
             return null;
         }
-        return factory.create(owner).setColorProvider(glassColorProvider).setRadius(dp(23)).setPadding(dp(6));
+        return factory.create(owner).setColorProvider(glassColorProvider).setRadius(glassButtonSize() / 2f).setPadding(dp(6));
     }
 
     @Override
@@ -372,7 +453,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             out.inset(p, p);
             return true;
         }
-        final int s = dp(46);
+        final int s = glassButtonSize();
         final float half = s / 2f;
         final View itemMenu = (View) item.getParent();
         final float cx = (itemMenu != null ? itemMenu.getX() : 0) + item.getX() + item.getWidth() / 2f;
@@ -959,7 +1040,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 }
             }
         };
-        actionMode.setTranslationX(glassMode ? -dp(10) : 0);
+        actionMode.setTranslationX(glassMode ? -glassMenuOffset() : 0);
         actionMode.setGlassMode(glassMode);
         actionMode.isActionMode = true;
         actionMode.setClickable(true);
@@ -1416,7 +1497,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             }
 
             if (glassMode && menu != null) {
-                menu.setTranslationX(-lerp((float) dp(10), dp(5), searchFieldVisibleAlpha));
+                menu.setTranslationX(-lerp((float) glassMenuOffset(), dp(5), searchFieldVisibleAlpha));
             }
             if (backgroundUpdateListener != null) {
                 backgroundUpdateListener.run();
@@ -1614,7 +1695,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 // 44 glass circle inside a 52 view, so its shadow is not clipped.
                 backButtonImageView.measure(MeasureSpec.makeMeasureSpec(dp(52), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(52), MeasureSpec.EXACTLY));
             } else {
-                backButtonImageView.measure(MeasureSpec.makeMeasureSpec(dp(54), MeasureSpec.EXACTLY), actionBarHeightSpec);
+                backButtonImageView.measure(MeasureSpec.makeMeasureSpec(dp(54) + getAlkuBackExtra(), MeasureSpec.EXACTLY), actionBarHeightSpec);
             }
             textLeft = dp(AndroidUtilities.isTablet() ? 80 : 72);
         } else {
@@ -2563,11 +2644,14 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
         }
 
         final int p = dp(6);
-        final int s = dp(46);
+        final int s = glassButtonSize();
 
         final float actionModeFactor = getActionModeFactor();
+        final float alkuBadgeAlpha = alkuBackBadge == null ? 0f : 1f - Math.max(searchFieldVisibleAlpha, Math.max(searchFactor, actionModeFactor));
+        final int alkuBackExtra = (int) (getAlkuBackExtra() * alkuBadgeAlpha);
         final int menuWidthA = hasForcedMenuWidth ? forcedMenuWidth : (int) animatorMenuItemsWidth.getFactor();
-        final int menuWidth = hasForcedMenuMinWidth ? Math.max((int) (forcedMenuMinWidth * (1f - searchFactor)), menuWidthA) : menuWidthA;
+        final int menuWidthB = hasForcedMenuMinWidth ? Math.max((int) (forcedMenuMinWidth * (1f - searchFactor)), menuWidthA) : menuWidthA;
+        final int menuWidth = alkuChatHeader ? Math.max(0, menuWidthB - dp(2)) : menuWidthB;
 
         final boolean hasBackButton = backButtonImageView != null && backButtonImageView.getVisibility() == View.VISIBLE;
 
@@ -2586,7 +2670,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
                 final int menuWidthWithPadding = menuWidth + ((hasForcedMenuWidth || hasForcedMenuMinWidth) ? (menuWidth > 0 ? p : 0) : (int) (p * animatorHasMenuItems.getFloatValue()));
                 final int rightOffset = lerp(menuWidthWithPadding, Math.max(menuWidthWithPadding, p + s), chatAvatarContainer == null ? 0f : 1f - animatorAvatarContainerHasAvatar.getFloatValue());
 
-                final int leftDefault = lerp(hasBackButton ? s + p : 0, s + p, chatAvatarContainer == null? 0f : 1f - animatorAvatarContainerHasAvatar.getFloatValue());
+                final int leftDefault = lerp(hasBackButton ? s + p : 0, s + p, chatAvatarContainer == null? 0f : 1f - animatorAvatarContainerHasAvatar.getFloatValue()) + alkuBackExtra;
                 final int rightDefault = getWidth() - rightOffset;
                 final int widthDefault = rightDefault - leftDefault;
                 final int left, right;
@@ -2620,8 +2704,11 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             }
         }
         if (glassDrawableBack != null && hasBackButton) {
-            glassDrawableBack.setBounds(0, t, s + p * 2, b);
+            glassDrawableBack.setBounds(0, t, s + p * 2 + alkuBackExtra, b);
             glassDrawableBack.draw(canvas);
+            if (alkuBadgeAlpha > 0f) {
+                drawAlkuBackBadge(canvas, (t + b) / 2f, alkuBadgeAlpha);
+            }
         }
         if (glassDrawableMenu != null && menuWidth > 0 && !glassOnlyBack && !doNotDrawGlassMenu && !isMenuPillInOverlay()) {
             glassDrawableMenu.setBounds(getWidth() - Math.max(s, menuWidth) - p * 2, t, getWidth(), b);

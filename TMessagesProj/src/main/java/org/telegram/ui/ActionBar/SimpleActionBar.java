@@ -64,6 +64,10 @@ import me.vkryl.android.animator.FactorAnimator;
  */
 public class SimpleActionBar extends FrameLayout implements FactorAnimator.Target, NotificationCenter.NotificationCenterDelegate, Theme.Colorable, MenuOverlayHost, ItemOptions.ScrimOccluder {
     static final long DURATION = 380;
+    /** From the glass of the buttons to the sides of the screen: 16 on the iPhone. */
+    private static final int SIDE_INSET_DP = org.telegram.messenger.AlkuGramConfig.iosDesign ? 16 : 6;
+    /** How much further in the buttons are than in Telegram's own design: for views that screens add to the bar. */
+    public static final int ALKU_SIDE_EXTRA_DP = SIDE_INSET_DP - 6;
     /** The search fading in place when there is no menu button to morph from. */
     private static final long SEARCH_FADE_DURATION = 220;
 
@@ -665,7 +669,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
      * Returns the pill alpha; a pill narrower than a single button shrinks as a circle.
      */
     private float computeMenuPill(RectF rect) {
-        final int p = dp(6);
+        final int p = dp(SIDE_INSET_DP);
         final float half = dp(23);
         final float cy = getRowTop() + getRowHeight() / 2f;
         final float s = getSearchFactor();
@@ -677,7 +681,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
             final float sk = s * (1f - a);
             final float inset = dp(12) * (1f - sk);
             final float hh = half * lerp(0.85f, 1f, sk);
-            final float right = getWidth() - p - (searchCloseCircle ? half * 2 + p : 0);
+            final float right = getWidth() - p - (searchCloseCircle ? half * 2 + dp(6) : 0);
             rect.set(getSearchPillLeft() + inset, cy - hh, right - inset, cy + hh);
             return sk;
         }
@@ -735,7 +739,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
     }
 
     private float getSearchPillLeft() {
-        return hasBackButton() ? dp(6 + 46 + 6) : dp(6);
+        return hasBackButton() ? dp(SIDE_INSET_DP + 46 + 6) : dp(SIDE_INSET_DP);
     }
 
     /** The glass of the search's own close button, growing out of the anchor's glass. Returns false when not shown. */
@@ -744,7 +748,7 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         if (!searchCloseCircle || s <= 0) {
             return false;
         }
-        final int p = dp(6);
+        final int p = dp(SIDE_INSET_DP);
         final float half = dp(23);
         final float cy = getRowTop() + getRowHeight() / 2f;
         final float right = getWidth() - p, left = right - half * 2;
@@ -831,45 +835,45 @@ public class SimpleActionBar extends FrameLayout implements FactorAnimator.Targe
         final boolean hasBack = hasBackButton();
 
         final int buttonTop = rowTop + (rowHeight - dp(46)) / 2;
-        setMargins(backButton, dp(6), buttonTop, 0);
+        setMargins(backButton, dp(SIDE_INSET_DP), buttonTop, 0);
 
         final float menuWidth = menu != null && menu.getVisibility() != GONE ? menu.getTargetPillWidth() : 0;
         final float doneSpace = getDoneButtonSpace(true);
-        int titleSide = Math.max(hasBack ? dp(64) : dp(18), menuWidth > 0 || doneSpace > 0 ? (int) (menuWidth + doneSpace) + dp(6 + 12) : 0);
+        int titleSide = Math.max(hasBack ? dp(SIDE_INSET_DP + 58) : dp(SIDE_INSET_DP + 12), menuWidth > 0 || doneSpace > 0 ? (int) (menuWidth + doneSpace) + dp(SIDE_INSET_DP + 12) : 0);
         titleSide = Math.max(titleSide, titleMinSideInset);
         titleLayout.setSideInset(titleSide);
         setMargins(titleLayout, 0, rowTop, 0);
         titleLayout.getLayoutParams().height = rowHeight;
 
         if (menu != null) {
-            setMargins(menu, 0, rowTop, dp(10));
+            setMargins(menu, 0, rowTop, dp(SIDE_INSET_DP + 4));
             menu.getLayoutParams().height = rowHeight;
         }
         if (actionMode != null) {
-            setMargins(actionMode, 0, rowTop, dp(10));
+            setMargins(actionMode, 0, rowTop, dp(SIDE_INSET_DP + 4));
             actionMode.getLayoutParams().height = rowHeight;
         }
         if (actionModeTitle != null) {
             final float modeWidth = actionMode != null ? actionMode.getTargetPillWidth() : 0;
-            final int right = (int) modeWidth + dp(6 + 12);
+            final int right = (int) modeWidth + dp(SIDE_INSET_DP + 12);
             if (hasActionModeSubtitle()) {
-                setMargins(actionModeTitle, dp(66), rowTop + rowHeight / 2 - dp(22), right);
+                setMargins(actionModeTitle, dp(SIDE_INSET_DP + 60), rowTop + rowHeight / 2 - dp(22), right);
                 actionModeTitle.getLayoutParams().height = dp(22);
-                setMargins(actionModeSubtitle, dp(66), rowTop + rowHeight / 2 + dp(1), right);
+                setMargins(actionModeSubtitle, dp(SIDE_INSET_DP + 60), rowTop + rowHeight / 2 + dp(1), right);
                 actionModeSubtitle.getLayoutParams().height = dp(18);
             } else {
-                setMargins(actionModeTitle, dp(66), rowTop, right);
+                setMargins(actionModeTitle, dp(SIDE_INSET_DP + 60), rowTop, right);
                 actionModeTitle.getLayoutParams().height = rowHeight;
             }
         }
         if (searchLayout != null) {
-            setMargins(searchLayout, (int) getSearchPillLeft(), buttonTop, dp(6) + (searchCloseCircle ? dp(46 + 6) : 0));
+            setMargins(searchLayout, (int) getSearchPillLeft(), buttonTop, dp(SIDE_INSET_DP) + (searchCloseCircle ? dp(46 + 6) : 0));
         }
         if (searchCloseButton != null) {
-            setMargins(searchCloseButton, 0, buttonTop, dp(6));
+            setMargins(searchCloseButton, 0, buttonTop, dp(SIDE_INSET_DP));
         }
         if (doneButton != null) {
-            setMargins(doneButton, 0, buttonTop, dp(6));
+            setMargins(doneButton, 0, buttonTop, dp(SIDE_INSET_DP));
         }
 
         super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));

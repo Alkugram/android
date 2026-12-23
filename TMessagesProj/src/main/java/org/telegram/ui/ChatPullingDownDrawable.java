@@ -485,7 +485,7 @@ public class ChatPullingDownDrawable implements NotificationCenter.NotificationC
             return;
         }
         if (checkProgress < 1f) {
-            checkProgress += 16 / 220f;
+            checkProgress += AndroidUtilities.frameStep() / 220f;
             if (checkProgress > 1f) {
                 checkProgress = 1f;
             }

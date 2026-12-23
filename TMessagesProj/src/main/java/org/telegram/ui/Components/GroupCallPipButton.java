@@ -217,12 +217,12 @@ public class GroupCallPipButton extends FrameLayout implements NotificationCente
         float cy = getMeasuredHeight() >> 1;
 
         if (pressedState && pressedProgress != 1f) {
-            pressedProgress += 16f / 150f;
+            pressedProgress += AndroidUtilities.frameStep() / 150f;
             if (pressedProgress > 1f) {
                 pressedProgress = 1f;
             }
         } else if (!pressedState && pressedProgress != 0) {
-            pressedProgress -= 16f / 150f;
+            pressedProgress -= AndroidUtilities.frameStep() / 150f;
             if (pressedProgress < 0f) {
                 pressedProgress = 0f;
             }
@@ -255,7 +255,7 @@ public class GroupCallPipButton extends FrameLayout implements NotificationCente
         }
 
         if (previousState != null) {
-            progressToState += 16 / 250f;
+            progressToState += AndroidUtilities.frameStep() / 250f;
             if (progressToState > 1f) {
                 progressToState = 1f;
                 previousState = null;
@@ -263,7 +263,7 @@ public class GroupCallPipButton extends FrameLayout implements NotificationCente
         }
 
         if (prepareToRemove && progressToPrepareRemove != 1f) {
-            progressToPrepareRemove += 16f / 350f;
+            progressToPrepareRemove += AndroidUtilities.frameStep() / 350f;
             if (progressToPrepareRemove > 1f) {
                 progressToPrepareRemove = 1f;
             }
@@ -271,7 +271,7 @@ public class GroupCallPipButton extends FrameLayout implements NotificationCente
                 invalidate();
             }
         } else if (!prepareToRemove && progressToPrepareRemove != 0) {
-            progressToPrepareRemove -= 16f / 350f;
+            progressToPrepareRemove -= AndroidUtilities.frameStep() / 350f;
             if (progressToPrepareRemove < 0f) {
                 progressToPrepareRemove = 0f;
             }
@@ -283,12 +283,12 @@ public class GroupCallPipButton extends FrameLayout implements NotificationCente
         }
 
         if (showWaves && wavesEnter != 1f) {
-            wavesEnter += 16f / 350f;
+            wavesEnter += AndroidUtilities.frameStep() / 350f;
             if (wavesEnter > 1f) {
                 wavesEnter = 1f;
             }
         } else if (!showWaves && wavesEnter != 0f) {
-            wavesEnter -= 16f / 350f;
+            wavesEnter -= AndroidUtilities.frameStep() / 350f;
             if (wavesEnter < 0f) {
                 wavesEnter = 0f;
             }

@@ -1,0 +1,74 @@
+title "Settings"
+import alku
+
+// Sizes are the iPhone app's: PeerInfoScreenDisclosureItem, PeerInfoScreenActionItem and PeerInfoScreen (sections).
+state window = ["top": 0, "bottom": 0, "tabs": false] from alku.window()
+state sections = [] from alku.settings()
+
+component Icon(r) {
+    if r.kind == "account" {
+        Media("account:\(r.id)").frame(width: 30, height: 30)
+    } else {
+        if r.kind == "action" {
+            ZStack { Image(r.icon).frame(width: r.tile ? 30 : 24, height: r.tile ? 30 : 24).color(.accent) }.frame(width: 30, height: 30)
+        } else {
+            if r.tile || r.plain {
+                Image(r.icon).frame(width: 30, height: 30)
+            } else {
+                ZStack {
+                    Image(r.icon).frame(width: 22, height: 22).color("#FFFFFF")
+                }.frame(width: 30, height: 30).gradient(colors: [r.top, r.bottom], angle: 90).cornerRadius(8)
+            }
+        }
+    }
+}
+
+component Row(r) {
+    HStack(spacing: 0) {
+        Icon(r: r)
+        Text(r.title).font(size: 17, weight: r.kind == "account" ? 500 : 400).color(r.kind == "action" ? .accent : .text).lineLimit(1).margin(leading: 15)
+        if r.badge != "" {
+            Text(r.badge).font(size: 11, weight: .medium).color(.badgeText).lineLimit(1).padding(h: 4, v: 2).background(.badge).cornerRadius(5).margin(leading: 6)
+        }
+        Spacer()
+        if r.value != "" {
+            if r.kind == "account" {
+                Text(r.value).font(size: 15).color(.badgeText).lineLimit(1).padding(h: 6, v: 1).background(.badge).cornerRadius(10)
+            } else {
+                HStack(spacing: 0, alignment: .bottom) {
+                    Text(r.value).font(size: 17).color(.secondary).lineLimit(1)
+                    if r.fraction != "" { Text(r.fraction).font(size: 13).color(.secondary).lineLimit(1).padding(bottom: 1) }
+                }
+            }
+        }
+        if r.kind == "row" {
+            Image("chevron").frame(width: 24, height: 24).color(.chevron).margin(leading: 3)
+        }
+    }.frame(height: 52).padding(leading: 16, trailing: r.kind == "row" ? 7 : 16).fillWidth().pressColor(.pressed).onTap { alku.open(r.id) }.accessibilityLabel(r.title).id("row-\(r.id)")
+}
+
+ScrollView {
+    VStack(spacing: 0) {
+        Media("header").fillWidth().id("header")
+        VStack(spacing: 24) {
+            for s in sections key s.id {
+                VStack(alignment: .leading, spacing: 0) {
+                    if s.title != "" {
+                        Text(s.title).font(size: 15, weight: .medium).color(.secondary).padding(h: 16, bottom: 8)
+                    }
+                    VStack(spacing: 0) {
+                        for r, i in s.rows key r.id {
+                            if i > 0 { Divider().height(0.4).margin(leading: 60, trailing: 16) }
+                            if r.kind == "notice" {
+                                Media("notice").fillWidth()
+                            } else {
+                                Row(r: r)
+                            }
+                        }
+                    }.fillWidth().background(.card).cornerRadius(26).clip()
+                }.fillWidth()
+            }
+            Text(l10n("version")).font(size: 13).color(.secondary).textAlign(.center).padding(h: 16, bottom: 8).onTap { alku.open("version") }.id("version")
+        }.padding(h: 16, top: 18).fillWidth()
+    }.fillWidth()
+}.contentInsets(bottom: window.bottom).background(.background)

@@ -568,7 +568,7 @@ public class GroupCallRenderersContainer extends FrameLayout {
         pinContainer.setAlpha(a);
 
         if (speakingMembersToastChangeProgress != 1) {
-            speakingMembersToastChangeProgress += 16 / 220f;
+            speakingMembersToastChangeProgress += AndroidUtilities.frameStep() / 220f;
             if (speakingMembersToastChangeProgress > 1f) {
                 speakingMembersToastChangeProgress = 1f;
             } else {
@@ -579,14 +579,14 @@ public class GroupCallRenderersContainer extends FrameLayout {
 
 
         if (showSpeakingMembersToast && showSpeakingMembersToastProgress != 1f) {
-            showSpeakingMembersToastProgress += 16 / 150f;
+            showSpeakingMembersToastProgress += AndroidUtilities.frameStep() / 150f;
             if (showSpeakingMembersToastProgress > 1f) {
                 showSpeakingMembersToastProgress = 1f;
             } else {
                 invalidate();
             }
         } else if (!showSpeakingMembersToast && showSpeakingMembersToastProgress != 0) {
-            showSpeakingMembersToastProgress -= 16 / 150f;
+            showSpeakingMembersToastProgress -= AndroidUtilities.frameStep() / 150f;
             if (showSpeakingMembersToastProgress < 0) {
                 showSpeakingMembersToastProgress = 0;
             } else {

@@ -107,5 +107,7 @@
 -keep class org.telegram.messenger.AlkuGramPlugins { *; }
 -keep class org.telegram.messenger.AlkuGramPlugins$* { *; }
 -keep interface org.telegram.messenger.AlkuGramPlugins$* { *; }
+# AlkuGram: libalkuloom.so (skins) finds LoomHost and its methods by name.
+-keep class org.alkugram.loom.LoomHost { *; }
 # AlkuGram: libalkupy.so (Python .plugin files) calls AlkuGramPython.onNative by name.
 -keep class org.telegram.messenger.AlkuGramPython { *; }

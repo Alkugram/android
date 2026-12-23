@@ -2031,6 +2031,7 @@ public class ChatActivity extends BaseFragment implements
     private final static int alkugram_activity = 900;
     private org.telegram.ui.AlkuGram.AlkuGramActivityButton alkuGramActivityButton;
     private org.telegram.ui.AlkuGram.AlkuGramChatHeaderAvatar alkuHeaderAvatar;
+    private org.telegram.ui.AlkuGram.AlkuGramChatBackBadge alkuBackBadge;
     private final static int alkugram_header_avatar = 901;
     private final static int alkugram_all_scheduled = 902;
     // AlkuGram 13.2 beta port: News feed actions of a channel
@@ -4076,6 +4077,10 @@ public class ChatActivity extends BaseFragment implements
         if (alkuHeaderAvatar != null) {
             alkuHeaderAvatar.destroy();
             alkuHeaderAvatar = null;
+        }
+        if (alkuBackBadge != null) {
+            alkuBackBadge.destroy();
+            alkuBackBadge = null;
         }
         if (alkuGramActivityButton != null) {
             alkuGramActivityButton.destroy();
@@ -8614,6 +8619,17 @@ public class ChatActivity extends BaseFragment implements
         contentView.addView(topPanelLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP));
 
         contentView.addView(actionBar);
+        if (avatarContainer != null && avatarContainer.alkuIosNoAvatar()) {
+            actionBar.setAlkuChatHeader();
+            final ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) actionBar.getLayoutParams();
+            lp.leftMargin = lp.rightMargin = dp(10);
+            if (chatMode == MODE_DEFAULT && !isThreadChat() && !isInsideContainer && !inPreviewMode && !inBubbleMode) {
+                if (alkuBackBadge != null) {
+                    alkuBackBadge.destroy();
+                }
+                alkuBackBadge = new org.telegram.ui.AlkuGram.AlkuGramChatBackBadge(actionBar, currentAccount, dialog_id);
+            }
+        }
 
         overlayView = new View(context);
         overlayView.setOnTouchListener((v, event) -> {
@@ -8905,7 +8921,7 @@ public class ChatActivity extends BaseFragment implements
         chatActivityEnterView.setViewParentForEmoji(chatInputInAppContainer);
         checkSendButtonBlockedByTyping(false);
 
-        chatInputBubbleContainer.addView(chatActivityEnterView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.BOTTOM, 7, 0, 7, 0));
+        chatInputBubbleContainer.addView(chatActivityEnterView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.BOTTOM, chatActivityEnterView.alkuIosInput() ? ChatInputViewsContainer.ALKU_SIDE : 7, 0, chatActivityEnterView.alkuIosInput() ? ChatInputViewsContainer.ALKU_SIDE : 7, 0));
         chatInputViewsContainer.alkuEnterView = chatActivityEnterView;
 
         int chatListIndex = contentView.indexOfChild(chatListView);
@@ -8952,6 +8968,19 @@ public class ChatActivity extends BaseFragment implements
 
         chatActivityEnterTopView = new ChatActivityEnterTopView(context) {
             @Override
+            protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                final float shift = chatActivityEnterView != null ? chatActivityEnterView.getAlkuSideShift() : 0;
+                if (shift == 0) {
+                    return super.drawChild(canvas, child, drawingTime);
+                }
+                canvas.save();
+                canvas.translate(child == replyCloseImageView ? -shift : shift, 0);
+                final boolean result = super.drawChild(canvas, child, drawingTime);
+                canvas.restore();
+                return result;
+            }
+
+            @Override
             public void setTranslationY(float translationY) {
                 super.setTranslationY(translationY);
                 if (chatActivityEnterView != null) {
@@ -8992,6 +9021,9 @@ public class ChatActivity extends BaseFragment implements
         }
 
         replyLayout = new ChatReplyContainer(context, themeDelegate);
+        if (org.telegram.messenger.AlkuGramConfig.iosDesign) {
+            org.telegram.ui.AlkuGram.AlkuGramReplyPanel.apply(replyLayout, themeDelegate);
+        }
         chatActivityEnterTopView.addReplyView(replyLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.NO_GRAVITY, 0, 0, 52, 0));
 
         boolean[] byButtonPress = new boolean[1];
@@ -9062,7 +9094,7 @@ public class ChatActivity extends BaseFragment implements
         replyCloseImageView.setImageResource(R.drawable.input_clear);
         replyCloseImageView.setScaleType(ImageView.ScaleType.CENTER);
         ThemeBind.selectorBackground(replyCloseImageView, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector), 1, AndroidUtilities.dp(19)), null, ThemeBind.of(Theme.key_listSelector), getResourceProvider());
-        chatActivityEnterTopView.addView(replyCloseImageView, LayoutHelper.createFrame(52, 46, Gravity.RIGHT | Gravity.TOP, 0, 0.5f, 0, 0));
+        chatActivityEnterTopView.addView(replyCloseImageView, LayoutHelper.createFrame(org.telegram.messenger.AlkuGramConfig.iosDesign ? 44 : 52, 46, Gravity.RIGHT | Gravity.TOP, 0, 0.5f, 0, 0));
         replyCloseImageView.setOnClickListener(v -> {
             messageSuggestionParams = null;
             if (fieldPanelShown == 2) {
@@ -11233,7 +11265,7 @@ public class ChatActivity extends BaseFragment implements
                     final View item = getSidebarButton();
                     if (item == null) return 0;
                     final View menu = (View) item.getParent();
-                    return (int) (actionBar.getWidth() - (menu.getX() + item.getX() + item.getWidth() / 2f) + dp(23 + 8));
+                    return (int) (contentView.getWidth() - actionBar.getRight() + actionBar.getWidth() - (menu.getX() + item.getX() + item.getWidth() / 2f) + dp(23 + 8));
                 }
             });
             contentView.addView(topicsPanel, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
@@ -12900,20 +12932,20 @@ public class ChatActivity extends BaseFragment implements
         pinnedMessageView.setBackground(Theme.getSelectorDrawable(false));
 
         pinnedLineView = new PinnedLineView(getContext(), themeDelegate);
-        pinnedMessageView.addView(pinnedLineView, LayoutHelper.createFrame(3, 48, Gravity.LEFT | Gravity.TOP, 13, 0, 0, 0));
+        pinnedMessageView.addView(pinnedLineView, LayoutHelper.createFrame(3, 48, Gravity.LEFT | Gravity.TOP, org.telegram.messenger.AlkuGramConfig.iosDesign ? 18 : 13, 0, 0, 0));
         pinnedMessageView.setClipChildren(false);
 
         pinnedCounterTextView = new NumberTextView(getContext());
         pinnedCounterTextView.setAddNumber();
-        pinnedCounterTextView.setTextSize(14);
-        pinnedCounterTextView.setTextColor(getThemedColor(Theme.key_chat_topPanelTitle));
+        pinnedCounterTextView.setTextSize(org.telegram.messenger.AlkuGramConfig.iosDesign ? 15 : 14);
+        pinnedCounterTextView.setTextColor(getThemedColor(alkuPinnedTextKey(Theme.key_chat_topPanelTitle)));
         pinnedCounterTextView.setTypeface(AndroidUtilities.bold());
         pinnedMessageView.addView(pinnedCounterTextView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, 23, 7, 44 + possibleLeftMarginDp, 0));
 
         for (int a = 0; a < 2; a++) {
             pinnedNameTextView[a] = new TrackingWidthSimpleTextView(getContext());
-            pinnedNameTextView[a].setTextSize(14);
-            ThemeBind.textColor(pinnedNameTextView[a], Theme.key_chat_topPanelTitle, getResourceProvider());
+            pinnedNameTextView[a].setTextSize(org.telegram.messenger.AlkuGramConfig.iosDesign ? 15 : 14);
+            ThemeBind.textColor(pinnedNameTextView[a], alkuPinnedTextKey(Theme.key_chat_topPanelTitle), getResourceProvider());
             pinnedNameTextView[a].setTypeface(AndroidUtilities.bold());
             pinnedMessageView.addView(pinnedNameTextView[a], LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, 23, 7.3f, 44 + possibleLeftMarginDp, 0));
 
@@ -12930,8 +12962,8 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }
             };
-            pinnedMessageTextView[a].setTextSize(14);
-            ThemeBind.textColor(pinnedMessageTextView[a], Theme.key_chat_topPanelMessage, getResourceProvider());
+            pinnedMessageTextView[a].setTextSize(org.telegram.messenger.AlkuGramConfig.iosDesign ? 15 : 14);
+            ThemeBind.textColor(pinnedMessageTextView[a], alkuPinnedTextKey(Theme.key_chat_topPanelMessage), getResourceProvider());
             pinnedMessageView.addView(pinnedMessageTextView[a], LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 18, Gravity.TOP | Gravity.LEFT, 23, 25.3f, 44 + possibleLeftMarginDp, 0));
 
             pinnedMessageButton[a] = new PinnedMessageButton(getContext());
@@ -12972,7 +13004,9 @@ public class ChatActivity extends BaseFragment implements
             };
             pinnedMessageImageView[a].setBlurAllowed(true);
             pinnedMessageImageView[a].setRoundRadius(AndroidUtilities.dp(2));
-            pinnedMessageView.addView(pinnedMessageImageView[a], LayoutHelper.createFrame(32, 32, Gravity.TOP | Gravity.LEFT, 22, 8, 0, 0));
+            pinnedMessageView.addView(pinnedMessageImageView[a], org.telegram.messenger.AlkuGramConfig.iosDesign
+                ? LayoutHelper.createFrame(36, 36, Gravity.TOP | Gravity.LEFT, 27, 6, 0, 0)
+                : LayoutHelper.createFrame(32, 32, Gravity.TOP | Gravity.LEFT, 22, 8, 0, 0));
             if (a == 1) {
                 pinnedNameTextView[a].setVisibility(View.INVISIBLE);
                 pinnedMessageButton[a].setVisibility(View.INVISIBLE);
@@ -12991,7 +13025,7 @@ public class ChatActivity extends BaseFragment implements
         pinnedListButton.setScaleX(0.4f);
         pinnedListButton.setScaleY(0.4f);
         ThemeBind.selectorBackground(pinnedListButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_inappPlayerClose) & 0x19ffffff), null, ThemeBind.alpha(Theme.key_inappPlayerClose, 0x19), getResourceProvider());
-        pinnedMessageView.addView(pinnedListButton, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, 7, 0));
+        pinnedMessageView.addView(pinnedListButton, LayoutHelper.createFrame(36, 48, Gravity.RIGHT | Gravity.TOP, 0, 0, org.telegram.messenger.AlkuGramConfig.iosDesign ? 12 : 7, 0));
         pinnedListButton.setOnClickListener(v -> openPinnedMessagesList(false));
 
         closePinned = new ImageView(getContext());
@@ -17147,7 +17181,7 @@ public class ChatActivity extends BaseFragment implements
                 replyImageLocation = null;
                 replyImageLocationObject = null;
                 replyImageView.setVisibility(View.INVISIBLE);
-                layoutParams1.leftMargin = layoutParams2.leftMargin = layoutParams3.leftMargin = AndroidUtilities.dp(52);
+                layoutParams1.leftMargin = layoutParams2.leftMargin = layoutParams3.leftMargin = AndroidUtilities.dp(org.telegram.messenger.AlkuGramConfig.iosDesign ? org.telegram.ui.AlkuGram.AlkuGramReplyPanel.TEXT_LEFT : 52);
             } else {
                 if (thumbMediaMessageObject.isRoundVideo()) {
                     replyImageView.setRoundRadius(AndroidUtilities.dp(17));
@@ -17163,7 +17197,7 @@ public class ChatActivity extends BaseFragment implements
                 replyLayout.current().hasSpoiler = hasSpoiler;
                 replyImageView.setImage(ImageLocation.getForObject(replyImageLocation, photoSizeObject), hasSpoiler ? "5_5_b" : "50_50", ImageLocation.getForObject(thumbPhotoSize, photoSizeObject), hasSpoiler ? "5_5_b" : "50_50_b", null, size, cacheType, thumbMediaMessageObject);
                 replyImageView.setVisibility(View.VISIBLE);
-                layoutParams1.leftMargin = layoutParams2.leftMargin = layoutParams3.leftMargin = AndroidUtilities.dp(96);
+                layoutParams1.leftMargin = layoutParams2.leftMargin = layoutParams3.leftMargin = AndroidUtilities.dp(org.telegram.messenger.AlkuGramConfig.iosDesign ? org.telegram.ui.AlkuGram.AlkuGramReplyPanel.TEXT_LEFT_IMAGE : 96);
             }
             replyNameTextView.setLayoutParams(layoutParams1);
             replyObjectTextView.setLayoutParams(layoutParams2);
@@ -20652,7 +20686,8 @@ public class ChatActivity extends BaseFragment implements
                     }
                 } else if (chatActivityEnterView != null && chatActivityEnterView.isRecordCircleOrControlsView(child)) {
                     childTop -= windowInsetsStateHolder.getCurrentMaxBottomInset() + dp(7);
-                    childLeft -= dp(3);
+                    // the circle is 26 from the right edge, the mic button is the panel's margin + 22
+                    childLeft -= chatActivityEnterView.alkuIosInput() ? ((ViewGroup.MarginLayoutParams) chatActivityEnterView.getLayoutParams()).rightMargin - dp(4) : dp(3);
                 } else if (child == emojiButtonRed) {
                     childTop -= windowInsetsStateHolder.getCurrentMaxBottomInset() + dp(7);
                 } else if (chatActivityEnterView != null && child == chatActivityEnterView.recordedAudioPanel) {
@@ -30989,12 +31024,12 @@ public class ChatActivity extends BaseFragment implements
                         pinnedMessageImageView[0].setImageBitmap(null);
                         pinnedMessageImageView[0].setVisibility(View.INVISIBLE);
                     }
-                    layoutParams1.leftMargin = layoutParams2.leftMargin = layoutParams3.leftMargin = layoutParams4.leftMargin = layoutParams5.leftMargin = dp(23);
+                    layoutParams1.leftMargin = layoutParams2.leftMargin = layoutParams3.leftMargin = layoutParams4.leftMargin = layoutParams5.leftMargin = dp(org.telegram.messenger.AlkuGramConfig.iosDesign ? 28 : 23);
                 } else {
                     if (pinnedMessageObject.isRoundVideo()) {
-                        pinnedMessageImageView[1].setRoundRadius(AndroidUtilities.dp(16));
+                        pinnedMessageImageView[1].setRoundRadius(AndroidUtilities.dp(org.telegram.messenger.AlkuGramConfig.iosDesign ? 18 : 16));
                     } else {
-                        pinnedMessageImageView[1].setRoundRadius(AndroidUtilities.dp(2));
+                        pinnedMessageImageView[1].setRoundRadius(AndroidUtilities.dp(org.telegram.messenger.AlkuGramConfig.iosDesign ? 8 : 2));
                     }
                     pinnedImageHasBlur = pinnedMessageObject.hasMediaSpoilers();
                     pinnedImageSize = size;
@@ -31008,7 +31043,7 @@ public class ChatActivity extends BaseFragment implements
                     if (animateToNext != 0) {
                         pinnedMessageImageView[1].setAlpha(0.0f);
                     }
-                    layoutParams1.leftMargin = layoutParams2.leftMargin = layoutParams3.leftMargin = layoutParams4.leftMargin = layoutParams5.leftMargin = dp(60);
+                    layoutParams1.leftMargin = layoutParams2.leftMargin = layoutParams3.leftMargin = layoutParams4.leftMargin = layoutParams5.leftMargin = dp(org.telegram.messenger.AlkuGramConfig.iosDesign ? 72 : 60);
                 }
                 pinnedNameTextView[0].setLayoutParams(layoutParams1);
                 pinnedNameTextView[1].setLayoutParams(layoutParams2);
@@ -40592,6 +40627,11 @@ public class ChatActivity extends BaseFragment implements
                     ThemeBind.textColor(unreadCell.getTextView(), Theme.key_chat_unreadMessagesStartText, themeDelegate);
                     ThemeBind.drawableColorFilter(unreadCell.getBackgroundLayout(), unreadCell.getBackgroundLayout().getBackground(), Theme.key_chat_unreadMessagesStartBackground, themeDelegate, PorterDuff.Mode.MULTIPLY);
                 }
+                if (org.telegram.messenger.AlkuGramConfig.iosDesign) {
+                    unreadCell.getTextView().setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+                    unreadCell.getTextView().setTypeface(org.telegram.messenger.AlkuGramIosDesign.regular());
+                    unreadCell.getImageView().setVisibility(View.GONE);
+                }
                 view = unreadCell;
             } else if (viewType == 3) {
                 view = new BotHelpCell(mContext, currentAccount, themeDelegate) {
@@ -45900,7 +45940,7 @@ public class ChatActivity extends BaseFragment implements
         themeDescriptions.add(new ThemeDescription(fragmentView, ThemeDescription.FLAG_BACKGROUND | ThemeDescription.FLAG_CHECKTAG, new Class[]{FragmentContextView.class}, new String[]{"frameLayout"}, null, null, null, Theme.key_returnToCallBackground));
 
         themeDescriptions.add(new ThemeDescription(pinnedLineView, 0, null, null, null, selectedBackgroundDelegate, Theme.key_windowBackgroundWhite));
-        themeDescriptions.add(new ThemeDescription(pinnedCounterTextView, ThemeDescription.FLAG_TEXTCOLOR, null, null, null, null, Theme.key_chat_topPanelTitle));
+        themeDescriptions.add(new ThemeDescription(pinnedCounterTextView, ThemeDescription.FLAG_TEXTCOLOR, null, null, null, null, alkuPinnedTextKey(Theme.key_chat_topPanelTitle)));
 
 
         themeDescriptions.add(new ThemeDescription(searchCalendarButton, ThemeDescription.FLAG_BACKGROUNDFILTER | ThemeDescription.FLAG_DRAWABLESELECTEDSTATE, null, null, null, null, Theme.key_actionBarActionModeDefaultSelector));
@@ -49838,13 +49878,19 @@ public class ChatActivity extends BaseFragment implements
         topPanelLayout.setVisibility(factor > 0 ? View.VISIBLE : View.GONE);
     }
 
+    /** iOS: both lines of the pinned bar have the primary text color. */
+    private static int alkuPinnedTextKey(int key) {
+        return org.telegram.messenger.AlkuGramConfig.iosDesign ? Theme.key_chat_messagePanelText : key;
+    }
+
     private void checkUi_topPanelLayoutWidth() {
         if (topPanelLayout != null) {
             float sideMenu = getSideMenuWidth()
                 * (1f - animatorSearchResultAsListVisibility.getFloatValue())
                 * (1f - getHashtagTabsShownT());
 
-            topPanelLayout.setPadding(dp(7) + (int) sideMenu, dp(7), dp(7), dp(7));
+            final int side = dp(org.telegram.messenger.AlkuGramConfig.iosDesign ? 16 : 7);
+            topPanelLayout.setPadding(side + (int) sideMenu, dp(7), side, dp(7));
         }
     }
 
@@ -50684,7 +50730,7 @@ public class ChatActivity extends BaseFragment implements
                 bottomOverlayProgress.setProgressColor(getThemedColor(bottomOverlayProgressColorKey));
             }
             if (pinnedCounterTextView != null) {
-                pinnedCounterTextView.setTextColor(getThemedColor(Theme.key_chat_topPanelTitle));
+                pinnedCounterTextView.setTextColor(getThemedColor(alkuPinnedTextKey(Theme.key_chat_topPanelTitle)));
             }
             if (pinnedProgress != null) {
                 pinnedProgress.setProgressColor(getThemedColor(Theme.key_chat_topPanelLine));

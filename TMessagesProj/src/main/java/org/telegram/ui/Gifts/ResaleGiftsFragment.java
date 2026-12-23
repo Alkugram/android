@@ -307,8 +307,8 @@ public class ResaleGiftsFragment extends BaseFragment implements FactorAnimator.
             final ItemOptions options = ItemOptions.makeOptions(this, balanceView);
             balanceView.open(options, this::presentFragment, () -> showPillMenu(balanceView, balanceView.getContent(), false, options));
         });
-        balanceView.setOnWidthChanged(width -> simpleActionBar.setTitleMinSideInset(width + dp(6)));
-        simpleActionBar.addView(balanceView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 46 + BalancePill.GLASS_PADDING_DP * 2, Gravity.RIGHT));
+        balanceView.setOnWidthChanged(width -> simpleActionBar.setTitleMinSideInset(width + dp(6 + org.telegram.ui.ActionBar.SimpleActionBar.ALKU_SIDE_EXTRA_DP)));
+        simpleActionBar.addView(balanceView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 46 + BalancePill.GLASS_PADDING_DP * 2, Gravity.RIGHT, 0, 0, org.telegram.ui.ActionBar.SimpleActionBar.ALKU_SIDE_EXTRA_DP, 0));
         // the search's close button grows out of the balance
         simpleActionBar.setSearchCloseAnchor(balanceView);
 

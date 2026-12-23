@@ -4061,7 +4061,7 @@ public class NewsActivity extends BaseFragment implements MainTabsActivity.TabFr
         };
         view.setBlurredBackground(getBaseSimpleGlass().factory.create(view)
             .setColorProvider(headerGlassColors(true))
-            .setRadius(dp(18))
+            .setRadius(dp(FilterTabsView.TABS_HEIGHT_DP / 2f))
             .setPadding(dp(6.666f)));
         view.setPadding(0, dp(7), 0, dp(7));
         view.setDelegate(new FilterTabsView.FilterTabsViewDelegate() {

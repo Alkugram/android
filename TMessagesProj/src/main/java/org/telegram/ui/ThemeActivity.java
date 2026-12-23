@@ -131,6 +131,9 @@ import java.util.concurrent.atomic.AtomicReference;
 public class ThemeActivity extends BaseFragment implements NotificationCenter.NotificationCenterDelegate {
 
     // AlkuGram: message display / chat switches, also in the AlkuGram menu.
+    private final org.telegram.ui.AlkuGram.AlkuGramSkinSection skinSection = new org.telegram.ui.AlkuGram.AlkuGramSkinSection(this, this::refreshSkinCards);
+    private final org.telegram.ui.AlkuGram.AlkuGramAvatarChanger avatarChanger = new org.telegram.ui.AlkuGram.AlkuGramAvatarChanger(this, this::refreshAvatarRow);
+    private int avatarRow = -1; // AlkuGram: the account's photo
     private final org.telegram.ui.AlkuGram.AlkuGramInlineSettings alkuSettings = new org.telegram.ui.AlkuGram.AlkuGramInlineSettings(this, org.telegram.ui.AlkuGram.AlkuGramInlineSettings.CHATS, org.telegram.ui.AlkuGram.AlkuGramInlineSettings.CHATS_INFO);
 
     public final static int THEME_TYPE_BASIC = 0;
@@ -644,6 +647,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
 
         rowCount = 0;
         alkuSettings.reset();
+        skinSection.reset();
+        avatarRow = -1;
         contactsReimportRow = -1;
         contactsSortRow = -1;
         scheduleLocationRow = -1;
@@ -768,12 +773,15 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             textSizeHeaderRow = rowCount++;
             textSizeRow = rowCount++;
             backgroundRow = rowCount++;
+            if (getUserConfig().getCurrentUser() != null) avatarRow = rowCount++;
             changeUserColor = rowCount++;
             newThemeInfoRow = rowCount++;
             themeHeaderRow = rowCount++;
 
             themeListRow2 = rowCount++;
             themeInfoRow = rowCount++;
+
+            rowCount = skinSection.allocate(rowCount);
 
             bubbleRadiusHeaderRow = rowCount++;
             bubbleRadiusRow = rowCount++;
@@ -1237,6 +1245,8 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 }
             } else if (position == backgroundRow) {
                 presentFragment(new WallpapersListActivity(WallpapersListActivity.TYPE_ALL));
+            } else if (position == avatarRow) {
+                avatarChanger.open();
             } else if (position == changeUserColor) {
                 presentFragment(new PeerColorActivity(0).setOnApplied(this));
             } else if (position == sendByEnterRow) {
@@ -1661,9 +1671,43 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
     @Override
     public void onResume() {
         super.onResume();
+        avatarChanger.onResume();
         if (listAdapter != null) {
             updateRows(true);
         }
+    }
+
+    private void refreshAvatarRow() {
+        if (listAdapter != null && avatarRow >= 0) {
+            listAdapter.notifyItemChanged(avatarRow);
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        avatarChanger.onPause();
+    }
+
+    @Override
+    public void onRequestPermissionsResultFragment(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResultFragment(requestCode, permissions, grantResults);
+        avatarChanger.onRequestPermissionsResult(requestCode, permissions, grantResults);
+    }
+
+    private void refreshSkinCards() {
+        if (listAdapter != null && skinSection.cardsRow >= 0) {
+            listAdapter.notifyItemChanged(skinSection.cardsRow);
+        }
+    }
+
+    @Override
+    public void onActivityResultFragment(int requestCode, int resultCode, Intent data) {
+        if (skinSection.onActivityResult(requestCode, resultCode, data)) {
+            return;
+        }
+        avatarChanger.onActivityResult(requestCode, resultCode, data);
+        super.onActivityResultFragment(requestCode, resultCode, data);
     }
 
     @Override
@@ -2182,6 +2226,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
         private final static int TYPE_SAVE_TO_GALLERY = 19;
         private final static int TYPE_APP_ICON = 20;
         private final static int TYPE_CHOOSE_COLOR = 21;
+        private final static int TYPE_SKINS = 22;
 
         private Context mContext;
         private boolean first = true;
@@ -2577,13 +2622,16 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 case TYPE_CHOOSE_COLOR:
                     view = new PeerColorActivity.ChangeNameColorCell(currentAccount, 0, mContext, getResourceProvider());
                     break;
+                case TYPE_SKINS:
+                    view = skinSection.createCards(mContext);
+                    break;
             }
             return new RecyclerListView.Holder(view);
         }
 
         @Override
         public void onBindViewHolder(RecyclerView.ViewHolder holder, int position) {
-            if (alkuSettings.bind(holder.itemView, position)) {
+            if (alkuSettings.bind(holder.itemView, position) || skinSection.bind(holder.itemView, position)) {
                 return;
             }
             switch (holder.getItemViewType()) {
@@ -2787,6 +2835,10 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                         cell.setSubtitle(null);
                         cell.setColors(Theme.key_windowBackgroundWhiteBlueText4, Theme.key_windowBackgroundWhiteBlueText4);
                         cell.setTextAndIcon(getString(R.string.ChangeChatBackground), R.drawable.msg_background, changeUserColor >= 0);
+                    } else if (position == avatarRow) {
+                        cell.setSubtitle(null);
+                        cell.setColors(Theme.key_windowBackgroundWhiteBlueText4, Theme.key_windowBackgroundWhiteBlueText4);
+                        cell.setTextAndIcon(org.telegram.ui.AlkuGram.AlkuGramAvatarChanger.title(getUserConfig().getCurrentUser()), R.drawable.msg_addphoto, true);
                     } else if (position == editThemeRow) {
                         cell.setSubtitle(null);
                         cell.setColors(Theme.key_windowBackgroundWhiteBlueText4, Theme.key_windowBackgroundWhiteBlueText4);
@@ -2856,6 +2908,10 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
             if (alkuType >= 0) {
                 return alkuType;
             }
+            int skinType = skinSection.viewType(position, TYPE_HEADER, TYPE_SKINS, TYPE_TEXT_INFO_PRIVACY);
+            if (skinType >= 0) {
+                return skinType;
+            }
             if (position == scheduleFromRow || position == distanceRow ||
                     position == scheduleToRow || position == scheduleUpdateLocationRow ||
                     position == contactsReimportRow || position == contactsSortRow ||
@@ -2894,7 +2950,7 @@ public class ThemeActivity extends BaseFragment implements NotificationCenter.No
                 return TYPE_THEME_ACCENT_LIST;
             } else if (position == bubbleRadiusRow) {
                 return TYPE_BUBBLE_RADIUS;
-            } else if (position == backgroundRow || position == editThemeRow || position == createNewThemeRow ||
+            } else if (position == backgroundRow || position == avatarRow || position == editThemeRow || position == createNewThemeRow ||
                         position == liteModeRow || position == stickersRow || position == speechRow) {
                 return TYPE_TEXT_PREFERENCE;
             } else if (position == swipeGestureRow) {

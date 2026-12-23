@@ -296,7 +296,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public static final int MAIN_TABS_HEIGHT = 56;
     public static final int MAIN_TABS_MARGIN = 8;
     public static final int MAIN_TABS_HEIGHT_WITH_MARGINS = MAIN_TABS_HEIGHT + MAIN_TABS_MARGIN * 2;
-    public static final int FILTER_TABS_HEIGHT = 36;
+    public static final int FILTER_TABS_HEIGHT = org.telegram.messenger.AlkuGramConfig.iosDesign ? 40 : 36;
     public static final int SEARCH_TABS_HEIGHT = 36 + 7 + 7;
     public static final int SEARCH_FIELD_HEIGHT = 48;
 
@@ -352,6 +352,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private boolean actionModeFullyShowed;
     private int actionModeAdditionalHeight;
     private boolean invalidateScrollY = true;
+    /** iOS: the chat list opens scrolled by the search field's height; true until its first rows are placed. */
+    private boolean alkuFoldSearchPending;
     private boolean fixScrollYAfterArchiveOpened;
     private Bulletin storiesBulletin;
     private float storiesOverscroll;
@@ -957,7 +959,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         @Override
         protected void dispatchDraw(Canvas canvas) {
             glassEngine.invalidate();
-            if (invalidateScrollY && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment()) && progressToActionMode == 0) {
+            if (invalidateScrollY && !alkuFoldSearchPending && (rightSlidingDialogContainer == null || !rightSlidingDialogContainer.hasFragment()) && progressToActionMode == 0) {
                 invalidateScrollY = false;
                 int firstItemPosition = hasHiddenArchive() && viewPages[0].dialogsType == DIALOGS_TYPE_DEFAULT ? 1 : 0;
                 DialogsRecyclerView recyclerView = viewPages[0].listView;
@@ -1166,7 +1168,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     int h = heightSize + dp(2);
                     if (rightSlidingDialogContainer.hasFragment()) {
                         if (canShowFilterTabsView) {
-                            h += dp(50);
+                            h += dp(FILTER_TABS_HEIGHT + 14);
                         }
                         if (hasStories) {
                             h += dp(DialogStoriesCell.HEIGHT_IN_DP);
@@ -1899,7 +1901,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 selectedCell.collapseOffset = 0;
                 selectedCell.rightFragmentOffset = 0;
                 if (selectorPositionProgress != 1f) {
-                    selectorPositionProgress += 16 / 200f;
+                    selectorPositionProgress += AndroidUtilities.frameStep() / 200f;
                     selectorPositionProgress = Utilities.clamp(selectorPositionProgress, 1f, 0f);
                     invalidate();
                 }
@@ -2010,6 +2012,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             if (ev.getAction() == MotionEvent.ACTION_DOWN && ev.getY() < (getPaddingTop() + scrollYOffset)) {
                 return false;
             }
+            if (alkuFoldSearchPending && ev.getAction() == MotionEvent.ACTION_DOWN) {
+                alkuFoldSearchPending = false;
+                invalidateScrollY = true;
+            }
 
             return super.dispatchTouchEvent(ev);
         }
@@ -2075,7 +2081,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             final float filterTabsVisibility = getFilterTabsVisibilityFactor(false);
             final float topPanelsVisibility = topPanelLayout != null ? topPanelLayout.getMetadata().getTotalVisibility() : 0f;
 
-            final float filterTabsHeight = dp(36 + 14) + (filterTabsView != null ? filterTabsView.getUnreadOnlyBannerHeight() : 0);
+            final float filterTabsHeight = dp(FILTER_TABS_HEIGHT + 14) + (filterTabsView != null ? filterTabsView.getUnreadOnlyBannerHeight() : 0);
             t += (int) (filterTabsHeight * filterTabsVisibility);
             additionalPadding += (int) (filterTabsHeight * filterTabsVisibility);
 
@@ -2113,6 +2119,19 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     ignoreLayout = false;
                 }
                 firstLayout = false;
+            }
+            if (alkuFoldSearchPending && viewPages != null && parentPage == viewPages[0] && getMessagesController().dialogsLoaded) {
+                final int dialogsCount = getDialogsArray(currentAccount, parentPage.dialogsType, folderId, false).size();
+                final int firstRow = parentPage.dialogsType == DIALOGS_TYPE_DEFAULT && hasHiddenArchive() ? 1 : 0;
+                if (dialogsCount > firstRow && parentPage.dialogsAdapter.getItemCount() >= dialogsCount) {
+                    alkuFoldSearchPending = false;
+                    invalidateScrollY = true;
+                    if (!searchIsShowed && !actionBar.isActionModeShowed()) {
+                        ignoreLayout = true;
+                        parentPage.layoutManager.scrollToPositionWithOffset(firstRow, -getMaxScrollYOffset());
+                        ignoreLayout = false;
+                    }
+                }
             }
             super.onMeasure(widthSpec, heightSpec);
             if (!onlySelect) {
@@ -2249,7 +2268,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     int pTop = getPaddingTop();
                     DialogCell view = findArchiveDialogCell(parentPage);
                     if (view != null) {
-                        int height = (int) (dp(SharedConfig.useThreeLinesLayout ? 76 : 70) * PullForegroundDrawable.SNAP_HEIGHT);
+                        int height = (int) (org.telegram.ui.AlkuGram.AlkuGramSkinRow.heightPx() * PullForegroundDrawable.SNAP_HEIGHT);
                         int diff = (view.getTop() - pTop) + view.getMeasuredHeight();
 
                         long pullingTime = System.currentTimeMillis() - startArchivePullingTime;
@@ -2565,7 +2584,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                                     parentPage.updateList(true);
                                     if (!SharedConfig.archiveHidden && parentPage.layoutManager.findFirstVisibleItemPosition() == 0) {
                                         disableActionBarScrolling = true;
-                                        parentPage.listView.smoothScrollBy(0, -dp(SharedConfig.useThreeLinesLayout ? 76 : 70));
+                                        parentPage.listView.smoothScrollBy(0, -org.telegram.ui.AlkuGram.AlkuGramSkinRow.heightPx());
                                     }
                                 }
                                 ArrayList<TLRPC.Dialog> dialogs = getDialogsArray(currentAccount, parentPage.dialogsType, folderId, false);
@@ -3212,7 +3231,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             alkuGramItem.setContentDescription("AlkuGram");
             if (org.telegram.messenger.AlkuGramConfig.iosDesign) {
                 // iOS: the app avatar instead of the eye.
-                alkuGramItem.getIconView().setImageDrawable(new org.telegram.ui.AlkuGram.AlkuGramLogoDrawable(30));
+                alkuGramItem.getIconView().setImageDrawable(new org.telegram.ui.AlkuGram.AlkuGramLogoDrawable(28));
                 alkuGramItem.getIconView().setColorFilter(null);
             }
             alkuGramItem.setOnClickListener(v -> presentFragment(new org.telegram.ui.AlkuGram.AlkuGramSettingsActivity()));
@@ -3222,8 +3241,22 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 return true;
             });
             if (alkuIosMainList()) {
-                // iOS: "new message" lives in the header glass capsule; the story camera opens with a swipe right.
-                ActionBarMenuItem composeItem = alkuComposeItem = menu.addItem(902, R.drawable.msg_edit);
+                // iOS: "add story" shares the glass capsule with the logo, "new message" is a circle of its own.
+                ActionBarMenuItem storyItem = alkuStoryItem = menu.addItem(901, org.telegram.ui.AlkuGram.AlkuGramHeaderButtons.Icon.addStory());
+                storyItem.setContentDescription(getString(R.string.AddStory));
+                storyItem.setOnClickListener(v -> {
+                    if (MessagesController.getInstance(currentAccount).isFrozen()) {
+                        AccountFrozenAlert.show(currentAccount);
+                    } else if (!storiesEnabled) {
+                        // openStoriesRecorder() would point its hint at the floating button, which is hidden here.
+                        presentFragment(new PremiumPreviewFragment("stories"));
+                    } else {
+                        openStoriesRecorder();
+                    }
+                });
+                ActionBarMenuItem composeItem = alkuComposeItem = menu.addItem(902, org.telegram.ui.AlkuGram.AlkuGramHeaderButtons.Icon.compose());
+                composeItem.getIconView().setDuplicateParentStateEnabled(true);
+                org.telegram.ui.Components.ScaleStateListAnimator.apply(composeItem.getIconView());
                 composeItem.setContentDescription(getString(R.string.NewMessageTitle));
                 composeItem.setOnClickListener(v -> {
                     if (MessagesController.getInstance(currentAccount).isFrozen()) {
@@ -5160,8 +5193,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         if (filterTabsView != null) {
-            BlurredBackgroundDrawable filterTabsViewBackground = iBlur3FactoryLiquidGlass.create(filterTabsView, BlurredBackgroundProviderImpl.topPanelTabs(resourceProvider));
-            filterTabsViewBackground.setRadius(dp(18));
+            BlurredBackgroundDrawable filterTabsViewBackground = iBlur3FactoryLiquidGlass.create(filterTabsView, org.telegram.messenger.AlkuGramConfig.iosDesign ? BlurredBackgroundProviderImpl.alkuIosMainTabs(resourceProvider) : BlurredBackgroundProviderImpl.topPanelTabs(resourceProvider));
+            filterTabsViewBackground.setRadius(dp(FILTER_TABS_HEIGHT / 2f));
             filterTabsViewBackground.setPadding(dp(6.666f));
             filterTabsView.setPadding(0, dp(7), 0, dp(7));
             filterTabsView.setBlurredBackground(filterTabsViewBackground);
@@ -5178,7 +5211,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     fragmentView.invalidate();
                 }
             });
-            contentView.addView(filterTabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP, 4, 0, 4, 0));
+            contentView.addView(filterTabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP, 4 + alkuSkinInset(), 0, 4 + alkuSkinInset(), 0));
         }
 
         if (fragmentSearchField != null) {
@@ -5340,11 +5373,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
         };
         dialogStoriesCell.setActionBar(actionBar);
-        dialogStoriesCell.setMenuItemsOffset(isArchive() ? dp(68) : alkuIosMainList() ? dp(ALKU_EDIT_WIDTH + 12 + 10) : dpf2(16.66f));
-        dialogStoriesCell.alkuTitleAsLogo = alkuIosMainList();
         if (alkuIosMainList()) {
             alkuSetupGlassHeader(context);
         }
+        dialogStoriesCell.setMenuItemsOffset(isArchive() ? dp(68) : alkuIosMainList() ? dp(alkuStoriesOffset()) : dpf2(16.66f));
+        dialogStoriesCell.alkuTitleAsLogo = alkuIosMainList();
         dialogStoriesCell.allowGlobalUpdates = false;
         dialogStoriesCell.setVisibility(View.GONE);
         animateToHasStories = false;
@@ -5364,7 +5397,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             contentView.addView(animatedStatusView, LayoutHelper.createFrame(20, 20, Gravity.LEFT | Gravity.TOP));
         }
         if (fragmentSearchField != null) {
-            contentView.addView(fragmentSearchField, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.TOP, 7, -2, 7, 0));
+            contentView.addView(fragmentSearchField, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.TOP, 7 + alkuSkinInset(), -2, 7 + alkuSkinInset(), 0));
         }
 
 
@@ -5625,7 +5658,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         rightSlidingDialogContainer.setOpenProgress(0f);
         contentView.addView(dialogStoriesCell, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogStoriesCell.HEIGHT_IN_DP));
         if (alkuEditButton != null && alkuEditButton.getParent() == null) {
-            contentView.addView(alkuEditButton, LayoutHelper.createFrame(ALKU_EDIT_WIDTH + 8, 52, Gravity.LEFT | Gravity.TOP, 8, 0, 0, 0));
+            contentView.addView(alkuEditButton, LayoutHelper.createFrame(alkuEditWidth + 8, 52, Gravity.LEFT | Gravity.TOP, 8 + alkuSkinInset(), 0, 0, 0));
             actionBar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> alkuUpdateEditButton());
         }
         contentView.addView(rightSlidingDialogContainer, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
@@ -5666,6 +5699,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
 
         updateStoriesVisibility(false);
+        alkuFoldSearchPending = alkuIosMainList();
+        if (alkuFoldSearchPending) {
+            setScrollY(-getMaxScrollYOffset());
+        }
 
         updateFloatingButtonVisibility(false);
 
@@ -6656,7 +6693,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         if (topBubblesFadeView != null) {
             topBubblesFadeView.setTranslationY(fadeViewT - searchOffset);
-            final float s = lerp(dp(7), dp(50), Math.min(topPanelsVisibility, filtersTabVisibility));
+            final float s = lerp(dp(7), dp(FILTER_TABS_HEIGHT + 14), Math.min(topPanelsVisibility, filtersTabVisibility));
             topBubblesFadeView.setPosition(s, Math.min(dp(40), topPanelsHeight + filtersTabHeight - s));
             topBubblesFadeView.setAlpha(Math.max(filtersTabVisibility, topPanelsVisibility));
         }
@@ -9126,6 +9163,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 storyHint.show();
             }
             this.storiesEnabled = storiesEnabled;
+        }
+        if (alkuStoryItem != null) {
+            checkUi_alkuItems();
         }
 
         if (floatingButton3 == null) {
@@ -13041,11 +13081,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (animated && !isInPreviewMode()) {
             dialogStoriesCell.setVisibility(View.VISIBLE);
             float fromScrollY = -scrollYOffset;
+            // iOS: stories that load after the list don't bring the folded search field back.
+            final boolean alkuKeepFolded = newVisibility && alkuIosMainList() && fromScrollY >= dp(SEARCH_FIELD_HEIGHT);
             float toScrollY;
             if (!newVisibility) {
                 toScrollY = getMaxScrollYOffset();
             } else {
-                toScrollY = 0;
+                toScrollY = alkuKeepFolded ? fromScrollY : 0;
             }
             storiesVisibilityAnimator = ValueAnimator.ofFloat(0f, 1f);
             storiesVisibilityAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
@@ -13080,7 +13122,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         scrollAdditionalOffset = dp(DialogStoriesCell.HEIGHT_IN_DP);
                     } else {
                         scrollAdditionalOffset = -dp(DialogStoriesCell.HEIGHT_IN_DP);
-                        setScrollY(-getMaxScrollYOffsetWithoutSearch());
+                        setScrollY(alkuKeepFolded ? -getMaxScrollYOffset() : -getMaxScrollYOffsetWithoutSearch());
                     }
                     for (int i = 0; i < viewPages.length; i++) {
                         if (viewPages[i] != null) {
@@ -13707,7 +13749,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }, 0);
     }
 
-    private static final int ALKU_EDIT_WIDTH = 76;
+    /** Width of the Edit capsule in dp: its text and 12 on each side (NavigationButtonComponent). */
+    private int alkuEditWidth = 44;
     private float alkuSwipeDownX, alkuSwipeDownY;
     private boolean alkuSwipeTracking, alkuSwipeActive;
     private VelocityTracker alkuSwipeVelocity;
@@ -13798,14 +13841,32 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             AndroidUtilities.removeFromParent(alkuEditButton);
         }
         final ActionBarMenu menu = actionBar.createMenu();
-        menu.setBackground(new org.telegram.ui.AlkuGram.AlkuGramGlassDrawable().setInset(dp(6)));
-        for (int i = 0; i < menu.getChildCount(); i++) {
-            final View item = menu.getChildAt(i);
-            if (item.getLayoutParams() != null && item.getLayoutParams().width > dp(42)) {
-                item.getLayoutParams().width = dp(42);
+        final int button = org.telegram.ui.AlkuGram.AlkuGramHeaderButtons.BUTTON;
+        // iOS order: the other items, the logo, "add story", then the circle at the edge.
+        final View[] last = {alkuEyeItem, alkuStoryItem, alkuComposeItem};
+        for (View item : last) {
+            if (item != null) {
+                menu.removeView(item);
+                menu.addView(item);
             }
         }
-        menu.setPadding(dp(4), 0, dp(4), 0);
+        for (int i = 0; i < menu.getChildCount(); i++) {
+            final View item = menu.getChildAt(i);
+            if (item.getLayoutParams() != null && item.getLayoutParams().width > dp(button)) {
+                item.getLayoutParams().width = dp(button);
+            }
+        }
+        if (alkuComposeItem != null) {
+            // The gap and the rest of the margin (16 with the menu's translation) are inside the item: the stories cell
+            // ends the title by the sum of the items' widths.
+            final int gap = org.telegram.ui.AlkuGram.AlkuGramHeaderButtons.GAP;
+            alkuComposeItem.getLayoutParams().width = dp(gap) + dp(button) + dp(7);
+            alkuComposeItem.setPadding(dp(gap), 0, dp(7), 0);
+        }
+        menu.setBackground(new org.telegram.ui.AlkuGram.AlkuGramHeaderButtons.Capsule(menu, alkuComposeItem));
+        // Room for the capsule's shadow.
+        menu.setPadding(dp(6), 0, 0, 0);
+        menu.setTranslationX(-dp(5 + alkuSkinInset()));
 
         alkuEditButton = new TextView(context);
         final boolean ru = LocaleController.getInstance().getCurrentLocaleInfo() != null && LocaleController.getInstance().getCurrentLocaleInfo().shortName != null && LocaleController.getInstance().getCurrentLocaleInfo().shortName.startsWith("ru");
@@ -13814,6 +13875,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         alkuEditButton.setTypeface(AndroidUtilities.bold());
         alkuEditButton.setGravity(Gravity.CENTER);
         alkuEditButton.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
+        alkuEditWidth = Math.max(44, (int) Math.ceil(alkuEditButton.getPaint().measureText(alkuEditButton.getText().toString()) / AndroidUtilities.density) + 24);
         // 4dp around the capsule so its shadow is not clipped.
         alkuEditButton.setBackground(new org.telegram.ui.AlkuGram.AlkuGramGlassDrawable().setInset(dp(4)));
         alkuEditButton.setOnClickListener(v -> alkuStartEdit());
@@ -13850,6 +13912,30 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     /** AlkuGram "Дизайн iOS": the main chat list of the tabs screen. */
     private boolean alkuIosMainList() {
         return org.telegram.messenger.AlkuGramConfig.iosDesign && hasMainTabs && initialDialogsType == DIALOGS_TYPE_DEFAULT && !onlySelect && folderId == 0 && communityId == 0;
+    }
+
+    /** AlkuGram: with a skin's rows the bars above the list start where the photos do (16 instead of 12). */
+    private int alkuSkinInset() {
+        return alkuIosMainList() && org.telegram.ui.AlkuGram.AlkuGramSkinRow.active() ? 4 : 0;
+    }
+
+    /** Where the collapsed stories (or the title) start, in dp: after the Edit capsule. */
+    private int alkuStoriesOffset() {
+        return 12 + alkuSkinInset() + alkuEditWidth + 8;
+    }
+
+    /** iOS shows "add story" when posting is on or needs Premium. Here it also gives way to the title on narrow screens. */
+    private boolean alkuStoryItemVisible() {
+        final String posting = getMessagesController().storiesPosting;
+        if (!"enabled".equals(posting) && !"premium".equals(posting)) {
+            return false;
+        }
+        int items = 3;
+        if (!SharedConfig.passcodeHash.isEmpty()) items++;
+        if (downloadsItemVisible) items++;
+        final int right = items * org.telegram.ui.AlkuGram.AlkuGramHeaderButtons.BUTTON + org.telegram.ui.AlkuGram.AlkuGramHeaderButtons.GAP + 12 + alkuSkinInset();
+        // 100: one story photo and "Chats".
+        return AndroidUtilities.displaySize.x / AndroidUtilities.density - alkuStoriesOffset() - right >= 100;
     }
 
     private void openWriteContacts() {
@@ -14450,7 +14536,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         fragmentSearchField.editText.setHint(hint);
     }
 
-    private ActionBarMenuItem alkuEyeItem, alkuComposeItem;
+    private ActionBarMenuItem alkuEyeItem, alkuStoryItem, alkuComposeItem;
 
     /** AlkuGram: one-time coach marks for the logo button and folder locking, only on the visible root list (iOS). */
     private void alkuScheduleHints() {
@@ -14480,8 +14566,17 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     private void checkUi_alkuItems() {
         final float factor = (1f - animatorSearchVisible.getFloatValue()) * (1f - getRightSlidingProgress()) * (1f - animatorDoneButtonVisible.getFloatValue());
         FragmentFloatingButton.setAnimatedVisibility(alkuEyeItem, factor);
+        FragmentFloatingButton.setAnimatedVisibility(alkuStoryItem, alkuStoryItem != null && alkuStoryItemVisible() ? factor : 0f);
         FragmentFloatingButton.setAnimatedVisibility(alkuComposeItem, factor);
         alkuUpdateEditButton();
+        alkuInvalidateCapsule();
+    }
+
+    /** The capsule is drawn from the items' visibility and alpha. */
+    private void alkuInvalidateCapsule() {
+        if (alkuStoryItem != null && actionBar != null && actionBar.menu != null) {
+            actionBar.menu.invalidate();
+        }
     }
 
     private void checkUi_menuItems() {
@@ -14522,6 +14617,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
         final float factor = factor0 * factor1 * factor2 * factor3;
         FragmentFloatingButton.setAnimatedVisibility(passcodeItem, factor);
+        if (alkuStoryItem != null) {
+            checkUi_alkuItems();
+        }
     }
 
     private void checkUi_itemDownloadsVisibility() {
@@ -14531,6 +14629,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         final float factor3 = 1f - animatorDoneButtonVisible.getFloatValue();
         final float factor = factor0 * factor1 * factor2 * factor3;
         FragmentFloatingButton.setAnimatedVisibility(downloadsItem, factor);
+        if (alkuStoryItem != null) {
+            checkUi_alkuItems();
+        }
     }
 
     private void checkUi_itemSpeedVisibility() {
@@ -14592,8 +14693,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
         if (BitwiseUtils.hasFlag(flags, GlassEngine.FLAG_INVALIDATED_POSITIONS)) {
             final int additionalList = dp(48);
-            final int mainTabBottom = fragmentView.getMeasuredHeight() - navigationBarHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
-            final int mainTabTop = mainTabBottom - dp(DialogsActivity.MAIN_TABS_HEIGHT);
+            final int mainTabBottom = fragmentView.getMeasuredHeight() - MainTabsActivity.tabsBottomInset(navigationBarHeight) - dp(DialogsActivity.MAIN_TABS_MARGIN);
+            final int mainTabTop = mainTabBottom - dp(MainTabsActivity.TABS_HEIGHT);
 
             final int actionBarHeight = actionBar.getMeasuredHeight()
                 + dp(DialogsActivity.SEARCH_FIELD_HEIGHT)

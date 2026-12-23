@@ -1009,12 +1009,12 @@ public class GroupCallUserCell extends FrameLayout implements Theme.Colorable {
             }
 
             if (showWaves && wavesEnter != 1f) {
-                wavesEnter += 16 / 350f;
+                wavesEnter += AndroidUtilities.frameStep() / 350f;
                 if (wavesEnter > 1f) {
                     wavesEnter = 1f;
                 }
             } else if (!showWaves && wavesEnter != 0) {
-                wavesEnter -= 16 / 350f;
+                wavesEnter -= AndroidUtilities.frameStep() / 350f;
                 if (wavesEnter < 0f) {
                     wavesEnter = 0f;
                 }
@@ -1034,13 +1034,13 @@ public class GroupCallUserCell extends FrameLayout implements Theme.Colorable {
 
                 if (!hasCustomColor) {
                     if (isMuted != 1 && progressToMuted != 1f) {
-                        progressToMuted += 16 / 150f;
+                        progressToMuted += AndroidUtilities.frameStep() / 150f;
                         if (progressToMuted > 1f) {
                             progressToMuted = 1f;
                         }
                         invalidateColor = true;
                     } else if (isMuted == 1 && progressToMuted != 0f) {
-                        progressToMuted -= 16 / 150f;
+                        progressToMuted -= AndroidUtilities.frameStep() / 150f;
                         if (progressToMuted < 0f) {
                             progressToMuted = 0f;
                         }

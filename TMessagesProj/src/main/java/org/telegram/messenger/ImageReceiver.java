@@ -1244,7 +1244,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
 
     private void drawDrawable(Canvas canvas, Drawable drawable, int alpha, BitmapShader shader, int orientation, int invert,  BackgroundThreadDrawHolder backgroundThreadDrawHolder) {
         if (isPressed == 0 && pressedProgress != 0) {
-            pressedProgress -= 16 / 150f;
+            pressedProgress -= AndroidUtilities.frameStep() / 150f;
             if (pressedProgress < 0) {
                 pressedProgress = 0;
             }
@@ -1849,7 +1849,7 @@ public class ImageReceiver implements NotificationCenter.NotificationCenterDeleg
                     }
                     currentAlpha += dt / (float) crossfadeDuration;
                 } else {
-                    currentAlpha += 16f / (float) crossfadeDuration;
+                    currentAlpha += AndroidUtilities.frameStep() / (float) crossfadeDuration;
                 }
                 if (currentAlpha > 1) {
                     currentAlpha = 1;

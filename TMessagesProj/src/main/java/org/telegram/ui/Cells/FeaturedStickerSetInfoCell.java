@@ -308,14 +308,14 @@ public class FeaturedStickerSetInfoCell extends FrameLayout implements Theme.Col
     protected void onDraw(Canvas canvas) {
         if (isUnread || unreadProgress != 0f) {
             if (isUnread && unreadProgress != 1f) {
-                unreadProgress += 16f / 100f;
+                unreadProgress += AndroidUtilities.frameStep() / 100f;
                 if (unreadProgress > 1f) {
                     unreadProgress = 1f;
                 } else {
                     invalidate();
                 }
             } else if (!isUnread && unreadProgress != 0) {
-                unreadProgress -= 16f / 100f;
+                unreadProgress -= AndroidUtilities.frameStep() / 100f;
                 if (unreadProgress < 0) {
                     unreadProgress = 0;
                 } else {

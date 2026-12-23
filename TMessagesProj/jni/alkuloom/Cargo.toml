@@ -1,0 +1,29 @@
+[package]
+name = "alkuloom"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The engine's own workspace is not ours.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+loom-engine = { path = "../loom-rs/engine" }
+
+[build-dependencies]
+cc = "1"
+
+[features]
+# loom_page_compile on the phone, for skins imported or created as source.
+compiler = ["loom-engine/compiler"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+# The engine catches a page's panics and stops only that view, which needs unwinding.
+panic = "unwind"

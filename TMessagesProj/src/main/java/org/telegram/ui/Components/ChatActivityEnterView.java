@@ -746,6 +746,54 @@ public class ChatActivityEnterView extends FrameLayout implements
         return alkuIosInput;
     }
 
+    /** iOS: how far the send button has taken the place of the mic circle inside the field; not in the voice UI. */
+    public float alkuSendProgress() {
+        if (recordingAudioVideo || recordInterfaceState == 1 || recordedAudioPanel != null && recordedAudioPanel.getVisibility() == VISIBLE) {
+            return 0f;
+        }
+        float progress = 0f;
+        if (sendButton != null && sendButton.getVisibility() == VISIBLE) {
+            progress = sendButton.getAlpha();
+        }
+        if (doneButton != null && doneButton.getVisibility() == VISIBLE) {
+            progress = Math.max(progress, doneButton.getAlpha());
+        }
+        return Math.max(0f, Math.min(1f, progress));
+    }
+
+    private float alkuSideShift;
+
+    /** iOS: the side inset grows when the keyboard closes; until the final layout the content is drawn moved inwards. */
+    public void setAlkuSideShift(float shift) {
+        if (alkuSideShift != shift) {
+            alkuSideShift = shift;
+            invalidate();
+            textFieldContainer.invalidate();
+            messageEditTextContainer.invalidate();
+            if (topView != null) {
+                topView.invalidate();
+            }
+        }
+    }
+
+    public float getAlkuSideShift() {
+        return alkuSideShift;
+    }
+
+    private float alkuShiftOf(View child) {
+        if (alkuSideShift == 0 || child == messageEditTextContainer) {
+            return 0;
+        }
+        if (child == messageEditText) {
+            return alkuSideShift;
+        }
+        final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) child.getLayoutParams();
+        if (lp.width == LayoutHelper.MATCH_PARENT) {
+            return 0;
+        }
+        return (lp.gravity & Gravity.HORIZONTAL_GRAVITY_MASK) == Gravity.RIGHT ? -alkuSideShift : alkuSideShift;
+    }
+
     public View alkuAttachButton() {
         return attachButton;
     }
@@ -4012,6 +4060,19 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
                 return super.dispatchTouchEvent(ev);
             }
+
+            @Override
+            protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                final float shift = alkuShiftOf(child);
+                if (shift == 0) {
+                    return super.drawChild(canvas, child, drawingTime);
+                }
+                canvas.save();
+                canvas.translate(shift, 0);
+                final boolean result = super.drawChild(canvas, child, drawingTime);
+                canvas.restore();
+                return result;
+            }
         };
         textFieldContainer.setClipChildren(false);
         textFieldContainer.setClipToPadding(false);
@@ -4055,6 +4116,18 @@ public class ChatActivityEnterView extends FrameLayout implements
 
             @Override
             protected boolean drawChild(Canvas canvas, View child, long drawingTime) {
+                final float shift = alkuShiftOf(child);
+                if (shift == 0) {
+                    return drawChildInternal(canvas, child, drawingTime);
+                }
+                canvas.save();
+                canvas.translate(shift, 0);
+                final boolean result = drawChildInternal(canvas, child, drawingTime);
+                canvas.restore();
+                return result;
+            }
+
+            private boolean drawChildInternal(Canvas canvas, View child, long drawingTime) {
                 if (child != null && child == messageEditText) {
                     return drawMessageEditText(canvas, () -> super.drawChild(canvas, child, drawingTime));
                 }
@@ -4121,7 +4194,11 @@ public class ChatActivityEnterView extends FrameLayout implements
                 return;
             }
             if (!isPopupShowing() || currentPopupContentType != 0) {
+                final boolean alkuStickers = alkuShowsStickerIcon();
                 showPopup(1, POPUP_CONTENT_EMOJI_KEYBOARD);
+                if (alkuStickers) {
+                    emojiView.alkuOpenStickers();
+                }
                 emojiView.onOpen(messageEditText != null && messageEditText.length() > 0, parentFragment != null && parentFragment.groupEmojiPackHintWasVisible());
             } else {
                 if (searchingType != 0) {
@@ -4279,7 +4356,7 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
             };
             attachButton.setScaleType(ImageView.ScaleType.CENTER);
-            ThemeBind.colorFilter(attachButton, Theme.key_glass_defaultIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
+            ThemeBind.colorFilter(attachButton, alkuIosInput ? Theme.key_chat_messagePanelText : Theme.key_glass_defaultIcon, resourcesProvider, PorterDuff.Mode.MULTIPLY);
             attachButton.setImageResource(R.drawable.msg_input_attach2);
             ThemeBind.selectorBackground(attachButton, Theme.createSelectorDrawable(getThemedColor(Theme.key_listSelector)), null, ThemeBind.of(Theme.key_listSelector), resourcesProvider);
             if (alkuIosInput) {
@@ -4990,6 +5067,11 @@ public class ChatActivityEnterView extends FrameLayout implements
             }
 
             @Override
+            protected boolean alkuInField() {
+                return alkuIosInput && alkuSendProgress() > 0;
+            }
+
+            @Override
             public void setAlpha(float alpha) {
                 super.setAlpha(alpha);
                 updateAttachButtonTranslationX();
@@ -5431,6 +5513,11 @@ public class ChatActivityEnterView extends FrameLayout implements
             @Override
             public boolean isInactive() {
                 return !doneButtonEnabled;
+            }
+
+            @Override
+            protected boolean alkuInField() {
+                return alkuIosInput;
             }
         };
         doneButton.setContentDescription(getString(R.string.EditMessage));
@@ -8507,7 +8594,7 @@ public class ChatActivityEnterView extends FrameLayout implements
         updateFieldHint(false);
         messageEditText.setSingleLine(false);
         messageEditText.setMaxLines(6);
-        messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
+        messageEditText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, alkuIosInput ? 17 : 18);
         messageEditText.setGravity(Gravity.BOTTOM);
         messageEditText.setPadding(0, dp(9), 0, dp(10));
         messageEditText.setBackgroundDrawable(null);
@@ -8640,6 +8727,10 @@ public class ChatActivityEnterView extends FrameLayout implements
                 }
                 if (currentPage == 0 || !allowStickers && !allowGifs) {
                     allowChangeToSmile = false;
+                }
+                if (alkuIosInput) {
+                    // over the open emoji panel the keyboard icon stays
+                    allowChangeToSmile = !isPopupShowing() || currentPopupContentType != 0;
                 }
 
                 if ((before == 0 && !TextUtils.isEmpty(charSequence) || before != 0 && TextUtils.isEmpty(charSequence)) && allowChangeToSmile) {
@@ -15262,7 +15353,7 @@ public class ChatActivityEnterView extends FrameLayout implements
             iosHintLayerPaint.setAlpha(Math.round(255 * ICON_HINT_A));
             iosIconVibrantOn = true;
             setIosIconLayer(emojiButton, true, iosIconLayerPaint);
-            setIosIconLayer(attachButton, true, iosIconLayerPaint);
+            setIosIconLayer(attachButton, !alkuIosInput, iosIconLayerPaint); // iOS: solid, as the mic
             setIosIconLayer(messageEditText, messageEditText != null && messageEditText.length() == 0, iosHintLayerPaint);
         } else if (iosIconVibrantOn) {
             iosIconVibrantOn = false;
@@ -18025,6 +18116,12 @@ public class ChatActivityEnterView extends FrameLayout implements
         options.show();
     }
 
+    /** iOS: an empty field has the sticker icon, and it opens the stickers. */
+    private boolean alkuShowsStickerIcon() {
+        return alkuIosInput && allowStickers && stickersEnabled && editingMessageObject == null
+            && (messageEditText == null || TextUtils.isEmpty(messageEditText.getText()));
+    }
+
     private void setEmojiButtonImage(boolean byOpen, boolean animated) {
         if (emojiButton == null) {
             return;
@@ -18048,7 +18145,9 @@ public class ChatActivityEnterView extends FrameLayout implements
             } else {
                 currentPage = emojiView.getCurrentPage();
             }
-            if (currentPage == 0 || !allowStickers && !allowGifs) {
+            if (alkuShowsStickerIcon()) {
+                nextIcon = ChatActivityEnterViewAnimatedIconView.State.STICKER;
+            } else if (alkuIosInput || currentPage == 0 || !allowStickers && !allowGifs) {
                 nextIcon = ChatActivityEnterViewAnimatedIconView.State.SMILE;
             } else if (messageEditText != null && !TextUtils.isEmpty(messageEditText.getText())) {
                 nextIcon = ChatActivityEnterViewAnimatedIconView.State.SMILE;
@@ -19924,7 +20023,7 @@ public class ChatActivityEnterView extends FrameLayout implements
     }
 
     private int alkuMicColor() {
-        return alkuIosInput ? getThemedColor(Theme.key_glass_defaultIcon) : Color.WHITE;
+        return alkuIosInput ? getThemedColor(Theme.key_chat_messagePanelText) : Color.WHITE;
     }
 
     private void updateMessageTextParams() {
@@ -20796,9 +20895,15 @@ public class ChatActivityEnterView extends FrameLayout implements
         private final RectF backgroundRect = new RectF();
         private static final int RADIUS = 19;
 
+        /** iOS: inside the 40 high field, 3 from its edge. */
+        protected boolean alkuInField() {
+            return false;
+        }
+
         private void checkBackgroundRect() {
-            final float margin = dpf2(3);
-            final float height = dpf2(38);
+            final boolean alkuInField = alkuInField();
+            final float margin = dpf2(alkuInField ? 5 : 3);
+            final float height = dpf2(alkuInField ? 34 : 38);
             final float width = lerp(
                 Math.max(height, dpf2(10 + 10) + priceText.getCurrentWidth()),
                 height, sameWidthFactor);

@@ -566,7 +566,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     }
 
     public void openProfile(boolean byAvatar, boolean fromChatAnimation, boolean removeLast) {
-        if (byAvatar && (AndroidUtilities.isTablet() || AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y || !avatarImageView.getImageReceiver().hasNotThumb())) {
+        if (byAvatar && (AndroidUtilities.isTablet() || AndroidUtilities.displaySize.x > AndroidUtilities.displaySize.y || !alkuIosNoAvatar() && !avatarImageView.getImageReceiver().hasNotThumb())) { // the iOS header shows the avatar elsewhere and has checked
             byAvatar = false;
         }
         TLRPC.User user = parentFragment.getCurrentUser();
@@ -694,9 +694,9 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             // Like iOS: a long name shifts the capsule left and uses all the room between the side capsules.
             final int menuWidth = actionBar.menu != null ? actionBar.menu.getMeasuredWidth() : 0;
             alkuMenuWidthUsed = menuWidth;
-            final int leftSide = dp(6 + 46 + 6 + 6);
+            final int leftSide = dp(6 + 46 + 6 + 6) + actionBar.getAlkuBackExtra();
             final int rightSide = Math.max(dp(6 + 46 + 6), menuWidth + dp(12)) + dp(6);
-            availableWidth = Math.max(dp(40), Math.min(availableWidth, actionBar.getMeasuredWidth() - leftSide - rightSide - dp(34)));
+            availableWidth = Math.max(dp(40), Math.min(availableWidth, actionBar.getMeasuredWidth() - leftSide - rightSide - dp(28)));
         }
         alkuAvailableWidth = availableWidth;
         avatarImageView.measure(MeasureSpec.makeMeasureSpec(dp(avatarSizeInDp) - 2, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(avatarSizeInDp) - 2, MeasureSpec.EXACTLY));
@@ -739,7 +739,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         titleTextLargerCopyView = new SimpleTextView(getContext());
         this.titleTextLargerCopyView.set(titleTextLargerCopyView);
         ThemeBind.textColor(titleTextLargerCopyView, Theme.key_actionBarDefaultTitle, resourcesProvider);
-        titleTextLargerCopyView.setTextSizePx(dp(glassMode ? 17.5f : 18));
+        titleTextLargerCopyView.setTextSizePx(dp(alkuIosNoAvatar() ? 17 : glassMode ? 17.5f : 18));
         titleTextLargerCopyView.setGravity(Gravity.LEFT);
         titleTextLargerCopyView.setTypeface(AndroidUtilities.bold());
         titleTextLargerCopyView.setLeftDrawableTopPadding(-dp(1.3f));
@@ -765,7 +765,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         this.subtitleTextLargerCopyView.set(subtitleTextLargerCopyView);
         ThemeBind.textColor(subtitleTextLargerCopyView, Theme.key_actionBarDefaultSubtitle, resourcesProvider);
         subtitleTextLargerCopyView.setTag(Theme.key_actionBarDefaultSubtitle);
-        subtitleTextLargerCopyView.setTextSizePx(dp(glassMode ? 13.5f : 14));
+        subtitleTextLargerCopyView.setTextSizePx(dp(alkuIosNoAvatar() ? 12 : glassMode ? 13.5f : 14));
         subtitleTextLargerCopyView.setGravity(Gravity.LEFT);
         if (subtitleTextView != null) {
             subtitleTextLargerCopyView.setText(subtitleTextView.getText());
@@ -797,6 +797,12 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         }
         glassMode = true;
         if (alkuIosNoAvatar()) {
+            if (titleTextView != null) {
+                titleTextView.setTextSizePx(dp(17));
+            }
+            if (subtitleTextView != null) {
+                subtitleTextView.setTextSizePx(dp(12));
+            }
             // iOS: a long name ends with "…" and the emoji status / gift follows it, instead of a fade under the status.
             if (titleTextView != null) {
                 titleTextView.setEllipsizeByGradient(false);
@@ -820,6 +826,11 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         return ((long) t << 32) | (st & 0xFFFFFFFFL);
     }
 
+    /** iOS: a short name still gets a capsule with 150 for the texts, if there is room. */
+    private int alkuMinTextWidth() {
+        return alkuAvailableWidth > 0 ? Math.min(dp(150), alkuAvailableWidth) : dp(150);
+    }
+
     public boolean alkuIosNoAvatar() {
         return glassMode && org.telegram.messenger.AlkuGramIosDesign.isEnabled();
     }
@@ -828,9 +839,11 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         final int actionBarHeight = ActionBar.getCurrentActionBarHeight();
         final int viewTop = (actionBarHeight - avatarImageView.getMeasuredHeight() - 2) / 2 + (occupyStatusBar ? AndroidUtilities.statusBarHeight : 0);
-        final int subtitleTop = viewTop + dp(glassMode ? 23.66f : 24);
-
         final boolean alkuNoAvatar = alkuIosNoAvatar();
+        // iOS: name and status touch and are centered in the capsule as one block.
+        final int subtitleTop = viewTop + dp(alkuNoAvatar ? 24 : glassMode ? 23.66f : 24);
+        final int titleTop = viewTop + dp(alkuNoAvatar ? 3.5f : 1.66f);
+
         if (alkuNoAvatar) {
             // The capsule follows the current title / status width (member counts, "online" change it).
             alkuLastTextsKey = alkuTextsKey();
@@ -843,20 +856,20 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
         } else {
             avatarImageView.layout(1 + leftPadding, 1 + viewTop, 1 + leftPadding + avatarImageView.getMeasuredWidth(), 1 + viewTop + avatarImageView.getMeasuredHeight());
         }
-        int l = leftPadding + (avatarImageView.getVisibility() == VISIBLE && !alkuNoAvatar ? dp(glassMode ? 49.66f : 55) : dp(glassMode ? 13 : 1)) + rightAvatarPadding;
+        int l = leftPadding + (avatarImageView.getVisibility() == VISIBLE && !alkuNoAvatar ? dp(glassMode ? 49.66f : 55) : dp(alkuNoAvatar ? 11 : glassMode ? 13 : 1)) + rightAvatarPadding;
         int titleL = l, subtitleL = l;
         if (alkuNoAvatar && subtitleTextView != null) {
             final int titleW = Math.min(alkuAvailableWidth, (int) Math.ceil(titleTextView.getExactWidth()));
             final int subtitleW = subtitleTextView.getVisibility() != GONE ? Math.min(alkuAvailableWidth, (int) Math.ceil(subtitleTextView.getExactWidth())) : 0;
-            final int maxW = Math.max(titleW, subtitleW);
+            final int maxW = Math.max(alkuMinTextWidth(), Math.max(titleW, subtitleW));
             titleL = l + (maxW - titleW) / 2;
             subtitleL = l + (maxW - subtitleW) / 2;
         }
         SimpleTextView titleTextLargerCopyView = this.titleTextLargerCopyView.get();
         if (getSubtitleTextView().getVisibility() != GONE) {
-            titleTextView.layout(titleL, viewTop + dp(1.66f) - titleTextView.getPaddingTop(), titleL + titleTextView.getMeasuredWidth(), viewTop + titleTextView.getTextHeight() + dp(1.66f) - titleTextView.getPaddingTop() + titleTextView.getPaddingBottom());
+            titleTextView.layout(titleL, titleTop - titleTextView.getPaddingTop(), titleL + titleTextView.getMeasuredWidth(), titleTop + titleTextView.getTextHeight() - titleTextView.getPaddingTop() + titleTextView.getPaddingBottom());
             if (titleTextLargerCopyView != null) {
-                titleTextLargerCopyView.layout(l, viewTop + dp(1.66f), l + titleTextLargerCopyView.getMeasuredWidth(), viewTop + titleTextLargerCopyView.getTextHeight() + dp(1.66f));
+                titleTextLargerCopyView.layout(l, titleTop, l + titleTextLargerCopyView.getMeasuredWidth(), titleTop + titleTextLargerCopyView.getTextHeight());
             }
         } else {
             titleTextView.layout(titleL, viewTop + dp(11) - titleTextView.getPaddingTop(), titleL + titleTextView.getMeasuredWidth(), viewTop + titleTextView.getTextHeight() + dp(11) - titleTextView.getPaddingTop() + titleTextView.getPaddingBottom());
@@ -1229,7 +1242,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 if (animated) {
                     titleAnimation = new AnimatorSet();
                     titleAnimation.playTogether(
-                        ObjectAnimator.ofFloat(titleTextView, View.TRANSLATION_Y, dp(9.7f)),
+                        ObjectAnimator.ofFloat(titleTextView, View.TRANSLATION_Y, dp(alkuIosNoAvatar() ? 7.25f : 9.7f)),
                         ObjectAnimator.ofFloat(getSubtitleTextView(), View.ALPHA, 0.0f)
                     );
                     titleAnimation.addListener(new AnimatorListenerAdapter() {
@@ -1249,7 +1262,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                     titleAnimation.setDuration(180);
                     titleAnimation.start();
                 } else {
-                    titleTextView.setTranslationY(dp(9.7f));
+                    titleTextView.setTranslationY(dp(alkuIosNoAvatar() ? 7.25f : 9.7f));
                     getSubtitleTextView().setAlpha(0.0f);
                     getSubtitleTextView().setVisibility(INVISIBLE);
                 }
@@ -1840,7 +1853,7 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
                 final float w = subtitleTextView.getExactWidth();
                 width = Math.max(width, alkuAvailableWidth > 0 ? Math.min(w, alkuAvailableWidth) : w);
             }
-            return (int) (width + dp(34));
+            return (int) (Math.max(width, alkuMinTextWidth()) + dp(28));
         }
 
         if (titleTextView != null) {

@@ -428,12 +428,12 @@ public abstract class GradientHeaderActivity extends BaseFragment {
             final BackgroundView backgroundView = GradientHeaderActivity.this.backgroundView;
             if (!isDialogVisible) {
                 if (inc) {
-                    progress += 16f / 1000f;
+                    progress += AndroidUtilities.frameStep() / 1000f;
                     if (progress > 3) {
                         inc = false;
                     }
                 } else {
-                    progress -= 16f / 1000f;
+                    progress -= AndroidUtilities.frameStep() / 1000f;
                     if (progress < 1) {
                         inc = true;
                     }

@@ -141,7 +141,8 @@ public class ProfileActionsView extends View {
         paint.setColor(Color.BLACK);
         paint.setAlpha(40);
 
-        xpadding = dpf2(14);
+        // iOS: 16 at the sides, 8 (half of it) between the buttons
+        xpadding = dpf2(org.telegram.messenger.AlkuGramConfig.iosHeader() ? 16 : 14);
         ypadding = dpf2(12);
         top = dpf2(8);
         textPadding = dpf2(4);

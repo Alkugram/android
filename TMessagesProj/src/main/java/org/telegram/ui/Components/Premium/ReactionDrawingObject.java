@@ -128,12 +128,12 @@ public class ReactionDrawingObject extends CarouselView.DrawingObject {
                 selected = false;
             }
             if (selected && selectedProgress != 1f) {
-                selectedProgress += 16f / 200f;
+                selectedProgress += AndroidUtilities.frameStep() / 200f;
                 if (selectedProgress > 1f) {
                     selectedProgress = 1f;
                 }
             } else if (!selected) {
-                selectedProgress -= 16f / 200f;
+                selectedProgress -= AndroidUtilities.frameStep() / 200f;
                 if (selectedProgress < 0) {
                     selectedProgress = 0;
                 }

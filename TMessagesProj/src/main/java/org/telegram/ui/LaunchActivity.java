@@ -661,6 +661,16 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         checkLayout();
         checkSystemBarColors();
         handleIntent(getIntent(), false, savedInstanceState != null, false, null, true, true);
+        // AlkuGram: debug builds only — `am start … -e alkugram.debug.open appearance` (or settings) opens it without an
+        // account, so skins can be checked on an emulator that isn't signed in.
+        if (BuildVars.DEBUG_VERSION && savedInstanceState == null && getIntent() != null
+                && getIntent().getStringExtra("alkugram.debug.open") != null) {
+            final boolean settings = "settings".equals(getIntent().getStringExtra("alkugram.debug.open"));
+            AndroidUtilities.runOnUIThread(() -> {
+                Theme.createChatResources(this, false);
+                presentFragment(settings ? new SettingsActivity() : new ThemeActivity(ThemeActivity.THEME_TYPE_BASIC));
+            }, 500);
+        }
         try {
             String os1 = Build.DISPLAY;
             String os2 = Build.USER;
@@ -806,7 +816,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
 
                         if (AndroidUtilities.isTablet()) return;
                         if (actionBarLayout != null) {
-                            actionBarLayout.onBackProgress(fixedProgress);
+                            actionBarLayout.onBackProgress(fixedProgress, backEvent.getTouchX(), backEvent.getTouchY());
                         }
                     }
 
@@ -7376,6 +7386,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     @Override
     protected void onResume() {
         super.onResume();
+        AndroidUtilities.setPreferredMaxRefreshRate(getWindow());
         WidgetMedia.onAppPaused(false);
         isResumed = true;
         org.telegram.ui.AlkuGram.AlkuGramSnowView.setAppActive(true);

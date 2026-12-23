@@ -3641,9 +3641,9 @@ public class ChatActionCell extends BaseCell implements DownloadController.FileD
             }
 
             if (messageObject.settingAvatar && progressToProgress != 1f) {
-                progressToProgress += 16 / 150f;
+                progressToProgress += AndroidUtilities.frameStep() / 150f;
             } else if (!messageObject.settingAvatar && progressToProgress != 0) {
-                progressToProgress -= 16 / 150f;
+                progressToProgress -= AndroidUtilities.frameStep() / 150f;
             }
             progressToProgress = Utilities.clamp(progressToProgress, 1f, 0f);
             if (progressToProgress != 0) {

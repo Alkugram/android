@@ -156,7 +156,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     public float expandProgress, collapseProgress;
     public boolean isOpening;
 
-    // region AlkuGram: the iOS header's gift orbit (as in the Mac client)
+    // region AlkuGram: the gift orbit of iOS and the Mac client, in every skin
 
     public org.telegram.ui.AlkuGram.AlkuGramProfileGiftOrbitView orbitFront;
 
@@ -210,8 +210,39 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         return orbitFront;
     }
 
+    private float orbitOffsetY;
+    private boolean orbitPaused;
+
+    /**
+     * For a header that scrolls while the avatar and the near half float over it (Settings): where this view's top and
+     * the header's bottom are, in the near half's coordinates.
+     */
+    public void setOrbitPlace(float offsetY, float bottom) {
+        if (orbitOffsetY == offsetY && expandY == bottom) {
+            return;
+        }
+        orbitOffsetY = offsetY;
+        expandY = bottom;
+        invalidate();
+        if (orbitFront != null) orbitFront.invalidate();
+    }
+
+    /** The gifts stand still while their screen is not on show. */
+    public void setOrbitPaused(boolean paused) {
+        if (orbitPaused == paused) {
+            return;
+        }
+        orbitPaused = paused;
+        if (!paused) invalidate();
+    }
+
+    /** The avatar at rest: 100 in the iOS header. */
+    private static float restingAvatarSize() {
+        return dpf2(org.telegram.messenger.AlkuGramConfig.iosHeader() ? 100 : 96);
+    }
+
     private boolean orbitMode() {
-        return orbitFront != null && org.telegram.messenger.AlkuGramConfig.iosHeader();
+        return orbitFront != null;
     }
 
     private static String orbitId(Gift gift) {
@@ -604,12 +635,15 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     @Override
     protected void dispatchDraw(@NonNull Canvas canvas) {
         if (orbitMode()) {
-            if (orbitFront.stepFrame(getWidth())) {
+            if (!orbitPaused && orbitFront.stepFrame(getWidth())) {
                 invalidate();
             }
             // This view's own alpha is already on the canvas.
             final float closedAlpha = Utilities.clamp01((expandY - (AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight())) / dp(50));
+            canvas.save();
+            canvas.translate(0, -orbitOffsetY);
             orbitFront.drawHalf(canvas, false, (1f - actionBarProgress) * closedAlpha);
+            canvas.restore();
             return;
         }
         if (bubbles) {
@@ -627,7 +661,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         final float realW = (avatarContainer.getWidth()) * avatarContainer.getScaleX();
         final float realH = (avatarContainer.getHeight()) * avatarContainer.getScaleY();
 
-        final float sz = dpf2(96);
+        final float sz = restingAvatarSize();
         final float ax = Math.min(realX, (getWidth() - sz) / 2f);
         final float ay = Math.max(realY, (maxExpandY - sz) / 2f);
         final float aw = Math.max(realW, sz);
@@ -734,7 +768,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         final float realW = avatarContainer.getWidth() * avatarContainer.getScaleX();
         final float realH = avatarContainer.getHeight() * avatarContainer.getScaleY();
 
-        final float sz = dpf2(96);
+        final float sz = restingAvatarSize();
         final float ax = Math.min(realX, (getWidth() - sz) / 2f);
         final float ay = Math.max(realY, (maxExpandY - sz) / 2f);
         final float aw = Math.max(realW, sz);

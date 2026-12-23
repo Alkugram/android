@@ -3331,13 +3331,13 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         protected void dispatchDraw(Canvas canvas) {
             super.dispatchDraw(canvas);
             if (increment) {
-                progress += 16 / 1200f;
+                progress += AndroidUtilities.frameStep() / 1200f;
                 if (progress > 1) {
                     increment = false;
                     progress = 1;
                 }
             } else {
-                progress -= 16 / 1200f;
+                progress -= AndroidUtilities.frameStep() / 1200f;
                 if (progress < 0) {
                     increment = true;
                     progress = 0;
@@ -4201,8 +4201,8 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         final View actionBar = parentDialogsActivity != null ? parentDialogsActivity.getActionBar() : this.actionBar;
 
 
-        final int mainTabBottom = fragmentView.getMeasuredHeight() - navigationBarHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
-        final int mainTabTop = mainTabBottom - dp(DialogsActivity.MAIN_TABS_HEIGHT);
+        final int mainTabBottom = fragmentView.getMeasuredHeight() - MainTabsActivity.tabsBottomInset(navigationBarHeight) - dp(DialogsActivity.MAIN_TABS_MARGIN);
+        final int mainTabTop = mainTabBottom - dp(MainTabsActivity.TABS_HEIGHT);
 
         iBlur3PositionActionBar.set(0, -additionalList, fragmentView.getMeasuredWidth(), actionBar.getMeasuredHeight() + additionalList + additionalSearch );
         iBlur3PositionMainTabs.set(0, mainTabTop, fragmentView.getMeasuredWidth(), mainTabBottom);

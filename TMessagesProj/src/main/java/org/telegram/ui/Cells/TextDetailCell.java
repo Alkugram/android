@@ -51,6 +51,69 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
 
     private Theme.ResourcesProvider resourcesProvider;
 
+    // region AlkuGram iOS: the small label above the value (PeerInfoScreenLabeledValueItem)
+    private boolean alkuIos;
+    private boolean alkuAccent;
+    /** The right label holds the "also @…" line, which goes under the value. */
+    private boolean alkuAdditional;
+
+    /** Lays the row out as the iPhone does; the lines between rows are the list's then. */
+    public void setAlkuIos() {
+        alkuIos = true;
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
+        textView.setPadding(dp(6), 0, dp(6), 0);
+        textView.setIncludeFontPadding(false);
+        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        valueTextView.setPadding(0, 0, 0, 0);
+        valueTextView.setIncludeFontPadding(false);
+        rightValueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        rightValueTextView.setPadding(0, 0, 0, 0);
+        rightValueTextView.setIncludeFontPadding(false);
+        ((MarginLayoutParams) imageView.getLayoutParams()).setMarginEnd(dp(6));
+        updateColors();
+    }
+
+    /** Phone, username: the value in the accent colour. */
+    public void setAlkuAccent(boolean accent) {
+        alkuAccent = accent;
+        updateColors();
+    }
+
+    /** After setTextAndValue: more usernames under the value, or null. */
+    public void setAlkuAdditional(CharSequence text) {
+        alkuAdditional = !TextUtils.isEmpty(text);
+        if (alkuAdditional) {
+            rightValueTextView.setText(text);
+        }
+        rightValueTextView.setVisibility(alkuAdditional ? View.VISIBLE : View.GONE);
+        rightValueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, alkuAdditional ? 15 : 14);
+        rightValueTextView.setGravity(LocaleController.isRTL == alkuAdditional ? Gravity.RIGHT : Gravity.LEFT);
+        updateColors();
+        requestLayout();
+    }
+
+    private int alkuBaseHeight() {
+        return dp(15) + valueTextView.getMeasuredHeight() + dp(3) + textView.getMeasuredHeight() + dp(15);
+    }
+
+    private static void alkuPlace(View view, int top) {
+        view.layout(view.getLeft(), top, view.getRight(), top + view.getMeasuredHeight());
+    }
+
+    @Override
+    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        if (!alkuIos) {
+            return;
+        }
+        final int valueTop = dp(15) + valueTextView.getMeasuredHeight() + dp(3);
+        alkuPlace(valueTextView, dp(15));
+        alkuPlace(textView, valueTop);
+        alkuPlace(rightValueTextView, alkuAdditional ? valueTop + textView.getMeasuredHeight() + dp(3) : dp(15));
+        alkuPlace(imageView, (alkuBaseHeight() - imageView.getMeasuredHeight()) / 2);
+    }
+    // endregion
+
     public TextDetailCell(Context context) {
         this(context, null);
     }
@@ -179,6 +242,9 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
         if (!hit) {
             hit = textView.hit((int) ev.getX() - textView.getLeft(), (int) ev.getY() - textView.getTop()) != null;
         }
+        if (!hit && alkuAdditional) {
+            hit = rightValueTextView.hit((int) ev.getX() - rightValueTextView.getLeft(), (int) ev.getY() - rightValueTextView.getTop()) != null;
+        }
         if (hit) {
             return true;
         }
@@ -187,6 +253,14 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        if (alkuIos) {
+            super.onMeasure(
+                MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            );
+            setMeasuredDimension(getMeasuredWidth(), alkuBaseHeight() + (alkuAdditional ? dp(3) + rightValueTextView.getMeasuredHeight() : 0));
+            return;
+        }
         super.onMeasure(
             MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY),
             multiline ? heightMeasureSpec : MeasureSpec.makeMeasureSpec(dp(60) + (needDivider ? 1 : 0), MeasureSpec.EXACTLY)
@@ -197,6 +271,7 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
         textView.setText(text);
         valueTextView.setText(value);
         rightValueTextView.setVisibility(View.GONE);
+        alkuAdditional = false;
         needDivider = divider;
         setWillNotDraw(!needDivider);
     }
@@ -206,6 +281,7 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
         valueTextView.setText(value);
         rightValueTextView.setVisibility(View.VISIBLE);
         rightValueTextView.setText(value2);
+        alkuAdditional = false;
         needDivider = divider;
         setWillNotDraw(!needDivider);
     }
@@ -269,7 +345,7 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (needDivider) {
+        if (needDivider && !alkuIos) {
             Paint paint = resourcesProvider != null ? resourcesProvider.getPaint(Theme.key_paint_divider) : Theme.dividerPaint;
             if (paint == null) paint = Theme.dividerPaint;
             canvas.drawLine(
@@ -288,7 +364,8 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
         final CharSequence text = textView.getText();
         final CharSequence valueText = valueTextView.getText();
         if (!TextUtils.isEmpty(text) && !TextUtils.isEmpty(valueText)) {
-            info.setText((contentDescriptionValueFirst ? valueText : text) + ": " + (contentDescriptionValueFirst ? text : valueText));
+            info.setText((contentDescriptionValueFirst ? valueText : text) + ": " + (contentDescriptionValueFirst ? text : valueText)
+                + (alkuAdditional ? ", " + rightValueTextView.getText() : ""));
         }
     }
 
@@ -301,6 +378,15 @@ public class TextDetailCell extends FrameLayout implements Theme.Colorable {
         valueTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider));
         rightValueTextView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider));
         valueTextView.invalidate();
+        if (alkuIos) {
+            final int primary = Theme.getColor(Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
+            textView.setTextColor(alkuAccent ? processColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText2, resourcesProvider)) : primary);
+            valueTextView.setTextColor(primary);
+            rightValueTextView.setLinkTextColor(processColor(Theme.getColor(Theme.key_chat_messageLinkIn, resourcesProvider)));
+            if (alkuAdditional) {
+                rightValueTextView.setTextColor(primary);
+            }
+        }
     }
 
     public static final class Factory extends UItem.UItemFactory<TextDetailCell> {

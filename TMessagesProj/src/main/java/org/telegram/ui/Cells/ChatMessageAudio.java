@@ -209,13 +209,13 @@ class ChatMessageAudio {
 
         boolean showSeekbar = MediaController.getInstance().isPlayingMessage(cell.currentMessageObject);
         if (showSeekbar && toSeekBarProgress != 1f) {
-            toSeekBarProgress += 16f / 100f;
+            toSeekBarProgress += AndroidUtilities.frameStep() / 100f;
             if (toSeekBarProgress > 1f) {
                 toSeekBarProgress = 1f;
             }
             cell.invalidate();
         } else if (!showSeekbar && toSeekBarProgress != 0) {
-            toSeekBarProgress -= 16f / 100f;
+            toSeekBarProgress -= AndroidUtilities.frameStep() / 100f;
             if (toSeekBarProgress < 0) {
                 toSeekBarProgress = 0;
             }

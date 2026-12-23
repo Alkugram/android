@@ -1,0 +1,35 @@
+title "Chats"
+import alku
+
+// One row of the chat list. The page only says where the parts go; the app draws them, so stories, custom emoji,
+// swipes and selection work as in the built-in skin. A part is Media("name"); texts add their size and the distance
+// between lines: Media("text:15:20"). A text's first line is centred in its part's height.
+// Sizes are the iPhone app's (ChatListItem): 76 high, the photo 60 at 16, texts from 86, 16 to the right edge.
+state row = ["tags": false, "author": false] from alku.row()
+
+ZStack(alignment: .topLeading) {
+    Media("row").frame(height: 76).fillWidth()
+    HStack(alignment: .top, spacing: 10) {
+        Media("avatar").frame(width: 60, height: 60).margin(top: 8)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Media("name:16").frame(height: 20).grow()
+                Media("date:14").frame(width: 60, height: 20)
+            }.margin(top: 8).fillWidth()
+            if row.author {
+                Media("author:15").frame(height: 20).fillWidth()
+                Media("text:15:20").frame(height: 20).fillWidth()
+            } else {
+                Media("text:15:20").frame(height: 20).fillWidth()
+            }
+        }.grow()
+    }.padding(h: 16).fillWidth()
+    HStack(spacing: 0) {
+        Spacer()
+        Media("badge:12").frame(width: 20, height: 20)
+    }.padding(top: 39, trailing: 16).fillWidth()
+    if row.tags {
+        Media("tags").frame(height: 17).fillWidth().padding(top: 52, leading: 86, trailing: 16)
+    }
+    Media("line").frame(height: 1).fillWidth().padding(top: 75, leading: 86, trailing: 16)
+}.fillWidth()

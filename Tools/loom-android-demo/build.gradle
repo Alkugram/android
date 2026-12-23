@@ -1,0 +1,33 @@
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:9.5.2'
+    }
+}
+apply plugin: 'com.android.application'
+
+android {
+    namespace 'org.alkugram.loom.demo'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'org.alkugram.loom.demo'
+        minSdk 23
+        targetSdk 36
+        versionCode 1
+        versionName '1'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// The host's sources and libalkuloom.so, taken straight from the module (a library module needs lint artifacts that
+// an offline build may not have).
+android.sourceSets.main.java.srcDirs += '../../TMessagesProj_Modules/loom/src/main/java'
+android.sourceSets.main.jniLibs.srcDirs += '../../TMessagesProj_Modules/loom/src/main/jniLibs'

@@ -652,7 +652,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         actionBarBalance.setClipChildren(false);
         actionBarBalance.setClipToPadding(false);
         // the balance comes into the header row right of the back button, where the title fades out
-        simpleActionBar.addView(actionBarBalance, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56, Gravity.LEFT, 64, 0, 96, 0));
+        simpleActionBar.addView(actionBarBalance, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 56, Gravity.LEFT, 64 + org.telegram.ui.ActionBar.SimpleActionBar.ALKU_SIDE_EXTRA_DP, 0, 96 + org.telegram.ui.ActionBar.SimpleActionBar.ALKU_SIDE_EXTRA_DP, 0));
 
         actionBarBalanceAnchor = new View(context);
         actionBarBalance.addView(actionBarBalanceAnchor, LayoutHelper.createFrame(1, 1, Gravity.LEFT | Gravity.CENTER_VERTICAL));

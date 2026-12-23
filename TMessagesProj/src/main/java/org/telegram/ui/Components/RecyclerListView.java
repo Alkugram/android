@@ -934,7 +934,7 @@ public class RecyclerListView extends RecyclerView implements IBlur3Capture {
                     }
 
                     if (replaceLayoutProgress != 1f) {
-                        replaceLayoutProgress += 16f / 150f;
+                        replaceLayoutProgress += AndroidUtilities.frameStep() / 150f;
                         if (replaceLayoutProgress > 1f) {
                             replaceLayoutProgress = 1f;
                         } else {

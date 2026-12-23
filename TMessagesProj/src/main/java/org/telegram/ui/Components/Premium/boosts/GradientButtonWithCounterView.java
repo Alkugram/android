@@ -31,12 +31,12 @@ public class GradientButtonWithCounterView extends ButtonWithCounterView {
     @Override
     protected void onDraw(Canvas canvas) {
         if (incGradient) {
-            progress += 16f / 1000f;
+            progress += org.telegram.messenger.AndroidUtilities.frameStep() / 1000f;
             if (progress > 3) {
                 incGradient = false;
             }
         } else {
-            progress -= 16f / 1000f;
+            progress -= org.telegram.messenger.AndroidUtilities.frameStep() / 1000f;
             if (progress < 1) {
                 incGradient = true;
             }

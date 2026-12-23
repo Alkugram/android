@@ -354,7 +354,7 @@ public class VideoPlayerSeekBar {
 
         float currentThumbX = thumbX;
         if (animateThumbProgress != 1f) {
-            animateThumbProgress += 16 / 220f;
+            animateThumbProgress += AndroidUtilities.frameStep() / 220f;
             if (animateThumbProgress >= 1f) {
                 animateThumbProgress = 1f;
             } else {
@@ -375,7 +375,7 @@ public class VideoPlayerSeekBar {
         drawProgressBar(canvas, rect, paint);
 
         if (bufferedAnimationValue != 1f) {
-            bufferedAnimationValue += 16 / 100f;
+            bufferedAnimationValue += AndroidUtilities.frameStep() / 100f;
             if (bufferedAnimationValue > 1) {
                 bufferedAnimationValue = 1f;
             } else {

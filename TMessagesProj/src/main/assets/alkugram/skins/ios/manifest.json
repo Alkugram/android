@@ -1,0 +1,7 @@
+{
+  "id": "ios",
+  "name": "iOS",
+  "version": 1,
+  "engine": 24,
+  "screens": ["settings", "chats"]
+}

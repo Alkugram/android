@@ -795,8 +795,8 @@ public class GiftSheet extends BottomSheetWithRecyclerListView implements Notifi
                 }
             });
         });
-        balanceView.setOnWidthChanged(width -> simpleActionBar.setTitleMinSideInset(width + dp(6)));
-        simpleActionBar.addView(balanceView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 46 + ResaleGiftsFragment.BalancePill.GLASS_PADDING_DP * 2, Gravity.RIGHT));
+        balanceView.setOnWidthChanged(width -> simpleActionBar.setTitleMinSideInset(width + dp(6 + org.telegram.ui.ActionBar.SimpleActionBar.ALKU_SIDE_EXTRA_DP)));
+        simpleActionBar.addView(balanceView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 46 + ResaleGiftsFragment.BalancePill.GLASS_PADDING_DP * 2, Gravity.RIGHT, 0, 0, org.telegram.ui.ActionBar.SimpleActionBar.ALKU_SIDE_EXTRA_DP, 0));
 
         glassEngine.setRoot(containerView);
         adapter.update(false); // with the place of the tabs, made just now

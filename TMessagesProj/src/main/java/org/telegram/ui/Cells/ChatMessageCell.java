@@ -13107,14 +13107,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         boolean drawTouchedSeekbar = drawPause && roundSeekbarTouched == 1;
 
         if (drawPause && roundToPauseProgress != 1f) {
-            roundToPauseProgress += 16 / 220f;
+            roundToPauseProgress += AndroidUtilities.frameStep() / 220f;
             if (roundToPauseProgress > 1f) {
                 roundToPauseProgress = 1f;
             } else {
                 invalidate();
             }
         } else if (!drawPause && roundToPauseProgress != 0f) {
-            roundToPauseProgress -= 16 / 150f;
+            roundToPauseProgress -= AndroidUtilities.frameStep() / 150f;
             if (roundToPauseProgress < 0) {
                 roundToPauseProgress = 0f;
             } else {
@@ -13123,14 +13123,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
 
         if (drawTouchedSeekbar && roundToPauseProgress2 != 1f) {
-            roundToPauseProgress2 += 16 / 150f;
+            roundToPauseProgress2 += AndroidUtilities.frameStep() / 150f;
             if (roundToPauseProgress2 > 1f) {
                 roundToPauseProgress2 = 1f;
             } else {
                 invalidate();
             }
         } else if (!drawTouchedSeekbar && roundToPauseProgress2 != 0f) {
-            roundToPauseProgress2 -= 16 / 150f;
+            roundToPauseProgress2 -= AndroidUtilities.frameStep() / 150f;
             if (roundToPauseProgress2 < 0) {
                 roundToPauseProgress2 = 0f;
             } else {
@@ -13179,7 +13179,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             canvas.drawCircle(seekbarRoundX, seekbarRoundY, dp(3) + dp(5) * pauseProgress + dp(3) * roundToPauseProgress2, Theme.chat_radialProgressPausedSeekbarPaint);
         }
         if (roundSeekbarOutAlpha != 0f) {
-            roundSeekbarOutAlpha -= 16f / 150f;
+            roundSeekbarOutAlpha -= AndroidUtilities.frameStep() / 150f;
             if (roundSeekbarOutAlpha < 0) {
                 roundSeekbarOutAlpha = 0f;
             } else {
@@ -13644,7 +13644,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         if (playing) {
                             roundProgressAlpha = 1f;
                         } else {
-                            roundProgressAlpha -= 16 / 150f;
+                            roundProgressAlpha -= AndroidUtilities.frameStep() / 150f;
                             if (roundProgressAlpha < 0) {
                                 roundProgressAlpha = 0;
                             } else {
@@ -23646,14 +23646,14 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 boolean showPlayingDrawable = playing || !currentMessageObject.isContentUnread();
 
                 if (showPlayingDrawable && roundPlayingDrawableProgress != 1f) {
-                    roundPlayingDrawableProgress += 16f / 150f;
+                    roundPlayingDrawableProgress += AndroidUtilities.frameStep() / 150f;
                     if (roundPlayingDrawableProgress > 1f) {
                         roundPlayingDrawableProgress = 1f;
                     } else {
                         invalidate();
                     }
                 } else if (!showPlayingDrawable && roundPlayingDrawableProgress != 0) {
-                    roundPlayingDrawableProgress -= 16f / 150f;
+                    roundPlayingDrawableProgress -= AndroidUtilities.frameStep() / 150f;
                     if (roundPlayingDrawableProgress < 0f) {
                         roundPlayingDrawableProgress = 0f;
                     } else {

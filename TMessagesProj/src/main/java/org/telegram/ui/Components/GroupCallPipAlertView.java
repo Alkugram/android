@@ -179,14 +179,14 @@ public class GroupCallPipAlertView extends LinearLayout implements VoIPService.S
     protected void onDraw(Canvas canvas) {
         boolean isMute = VoIPService.getSharedInstance() == null || VoIPService.getSharedInstance().isMicMute() || mutedByAdmin;
         if (isMute && muteProgress != 1f) {
-            muteProgress += 16f / 150f;
+            muteProgress += AndroidUtilities.frameStep() / 150f;
             if (muteProgress >= 1f) {
                 muteProgress = 1f;
             }
             invalidateGradient = true;
             invalidate();
         } else if (!isMute && muteProgress != 0){
-            muteProgress -= 16f / 150f;
+            muteProgress -= AndroidUtilities.frameStep() / 150f;
             if (muteProgress < 0f) {
                 muteProgress = 0f;
             }
@@ -195,14 +195,14 @@ public class GroupCallPipAlertView extends LinearLayout implements VoIPService.S
         }
 
         if (mutedByAdmin && mutedByAdminProgress != 1f) {
-            mutedByAdminProgress += 16f / 150f;
+            mutedByAdminProgress += AndroidUtilities.frameStep() / 150f;
             if (mutedByAdminProgress >= 1f) {
                 mutedByAdminProgress = 1f;
             }
             invalidateGradient = true;
             invalidate();
         } else if (!mutedByAdmin && mutedByAdminProgress != 0){
-            mutedByAdminProgress -= 16f / 150f;
+            mutedByAdminProgress -= AndroidUtilities.frameStep() / 150f;
             if (mutedByAdminProgress < 0f) {
                 mutedByAdminProgress = 0f;
             }

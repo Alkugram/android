@@ -1215,13 +1215,13 @@ public class ChatAttachAlertPhotoLayout extends ChatAttachAlert.AttachAlertLayou
                 recordPaint.setAlpha((int) (125 + 130 * alpha));
 
                 if (!isIncr) {
-                    alpha -= 16 / 600.0f;
+                    alpha -= AndroidUtilities.frameStep() / 600.0f;
                     if (alpha <= 0) {
                         alpha = 0;
                         isIncr = true;
                     }
                 } else {
-                    alpha += 16 / 600.0f;
+                    alpha += AndroidUtilities.frameStep() / 600.0f;
                     if (alpha >= 1) {
                         alpha = 1;
                         isIncr = false;

@@ -93,6 +93,11 @@ public class TextMessageEnterTransition implements MessageEnterTransitionContain
     StaticLayout layout;
     StaticLayout rtlLayout;
 
+    /** The message's own line spacing in the iOS design: MessageObject.makeStaticLayout. */
+    private static float alkuLineSpacing(TextPaint paint) {
+        return org.telegram.messenger.AlkuGramConfig.iosDesign && paint == Theme.chat_msgTextPaint ? Math.round(paint.getTextSize() * 0.12f) : 0f;
+    }
+
     ChatMessageCell messageView;
     RecyclerListView listView;
     MessageEnterTransitionContainer container;
@@ -221,6 +226,7 @@ public class TextMessageEnterTransition implements MessageEnterTransitionContain
             layout = StaticLayout.Builder.obtain(text, 0, text.length(), textPaint, width)
                     .setBreakStrategy(StaticLayout.BREAK_STRATEGY_HIGH_QUALITY)
                     .setHyphenationFrequency(StaticLayout.HYPHENATION_FREQUENCY_NONE)
+                        .setLineSpacing(alkuLineSpacing(textPaint), 1.0f)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                     .build();
         } else {
@@ -301,12 +307,14 @@ public class TextMessageEnterTransition implements MessageEnterTransitionContain
                 layout = StaticLayout.Builder.obtain(normalText, 0, normalText.length(), textPaint, width)
                         .setBreakStrategy(StaticLayout.BREAK_STRATEGY_HIGH_QUALITY)
                         .setHyphenationFrequency(StaticLayout.HYPHENATION_FREQUENCY_NONE)
+                        .setLineSpacing(alkuLineSpacing(textPaint), 1.0f)
                         .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                         .build();
 
                 rtlLayout = StaticLayout.Builder.obtain(rtlText, 0, rtlText.length(), textPaint, width)
                         .setBreakStrategy(StaticLayout.BREAK_STRATEGY_HIGH_QUALITY)
                         .setHyphenationFrequency(StaticLayout.HYPHENATION_FREQUENCY_NONE)
+                        .setLineSpacing(alkuLineSpacing(textPaint), 1.0f)
                         .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                         .build();
             } else {

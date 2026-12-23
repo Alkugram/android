@@ -1324,7 +1324,7 @@ public class ProfileGiftsContainer extends FrameLayout implements NotificationCe
                 .addIf(isMine, R.drawable.menu_gift_add, getString(R.string.Gift2CollectionsAdd), this::addGifts)
                 .addIf(!TextUtils.isEmpty(username), R.drawable.msg_share, getString(R.string.Gift2CollectionsShare), () -> {
                     final String link = MessagesController.getInstance(currentAccount).linkPrefix + "/" + username + "/c/" + collection.collection_id;
-                    new ShareAlert(context, null, link, false, link, false, resourcesProvider) {
+                    new ShareAlert(context, null, link, false, link, false, Theme.getWindowsProvider(resourcesProvider)) {
                         @Override
                         protected void onSend(LongSparseArray<TLRPC.Dialog> dids, int count, TLRPC.TL_forumTopic topic, boolean showToast) {
                             if (!showToast) return;

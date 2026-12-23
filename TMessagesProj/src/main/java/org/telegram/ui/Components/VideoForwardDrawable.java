@@ -258,10 +258,10 @@ public class VideoForwardDrawable extends Drawable {
             }
             if (!isOneShootAnimation) {
                 if (showing && enterAnimationProgress != 1f) {
-                    enterAnimationProgress += 16 / 150f;
+                    enterAnimationProgress += AndroidUtilities.frameStep() / 150f;
                     invalidate();
                 } else if (!showing && enterAnimationProgress != 0) {
-                    enterAnimationProgress -= 16 / 150f;
+                    enterAnimationProgress -= AndroidUtilities.frameStep() / 150f;
                     invalidate();
                 }
                 if (enterAnimationProgress < 0) {

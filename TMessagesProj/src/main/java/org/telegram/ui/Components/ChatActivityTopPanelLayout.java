@@ -62,20 +62,29 @@ public class ChatActivityTopPanelLayout extends AnimatedLinearLayout {
     private final Path clipPath = new Path();
     private final RectF clipRectF = new RectF();
 
+    /** iOS: a single panel is a full capsule, several of them share a 20 radius. */
+    private float alkuMaxRadius() {
+        if (!org.telegram.messenger.AlkuGramConfig.iosDesign) {
+            return dp(18);
+        }
+        return getEntriesCount() <= 1 ? dp(25) : dp(20);
+    }
+
     private void checkBoundsAndClipping() {
         final float bgHeight = getMetadata().getTotalHeight();
         final float bgAlpha = getMetadata().getTotalVisibility();
 
         clipRectF.set(getPaddingLeft(), getPaddingTop(), getMeasuredWidth() - getPaddingRight(), getPaddingTop() + bgHeight);
 
-        final float r = Math.min(dp(18), Math.min(clipRectF.width(), clipRectF.height()) / 2f);
+        final float maxRadius = alkuMaxRadius();
+        final float r = Math.min(maxRadius, Math.min(clipRectF.width(), clipRectF.height()) / 2f);
         clipPath.rewind();
         clipPath.addRoundRect(clipRectF, r, r, Path.Direction.CW);
 
         if (backgroundDrawable != null) {
             backgroundDrawable.setAlpha((int) (bgAlpha * 255));
             backgroundDrawable.setBounds(getPaddingLeft() - dp(7), 0, getMeasuredWidth() - getPaddingRight() + dp(7), getPaddingTop() + getPaddingBottom() + (int) bgHeight);
-            backgroundDrawable.setRadius(Math.min(dp(18), bgHeight / 2));
+            backgroundDrawable.setRadius(Math.min(maxRadius, bgHeight / 2));
         }
     }
 

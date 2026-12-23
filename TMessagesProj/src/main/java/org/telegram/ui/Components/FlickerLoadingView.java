@@ -204,27 +204,29 @@ public class FlickerLoadingView extends View implements Theme.Colorable {
             canvas.restore();
         } else if (getViewType() == DIALOG_CELL_TYPE) {
             int k = 0;
+            final org.telegram.ui.AlkuGram.AlkuGramSkinRow row = org.telegram.ui.AlkuGram.AlkuGramSkinRow.of(false, false); // AlkuGram: the skin's edges
+            final int x = row != null ? dp(row.text.left) : dp(76), right = row != null ? dp(row.date.right) : dp(12);
             while (h <= getMeasuredHeight()) {
                 int childH = getCellHeight(getMeasuredWidth());
-                int r = dp(28);
-                canvas.drawCircle(checkRtl(dp(10) + r), h + (childH >> 1), r, paint);
+                int r = row != null ? dp(row.avatar.width / 2) : dp(28);
+                canvas.drawCircle(checkRtl((row != null ? dp(row.avatar.left) : dp(10)) + r), h + (childH >> 1), r, paint);
 
-                rectF.set(dp(76), h + dp(16), dp(148), h + dp(24));
+                rectF.set(x, h + dp(16), x + dp(72), h + dp(24));
                 checkRtl(rectF);
                 canvas.drawRoundRect(rectF, dp(4), dp(4), paint);
 
-                rectF.set(dp(76), h + dp(38), dp(268), h + dp(46));
+                rectF.set(x, h + dp(38), x + dp(192), h + dp(46));
                 checkRtl(rectF);
                 canvas.drawRoundRect(rectF, dp(4), dp(4), paint);
 
                 if (SharedConfig.useThreeLinesLayout) {
-                    rectF.set(dp(76), h + dp(46 + 8), dp(220), h + dp(46 + 8 + 8));
+                    rectF.set(x, h + dp(46 + 8), x + dp(144), h + dp(46 + 8 + 8));
                     checkRtl(rectF);
                     canvas.drawRoundRect(rectF, dp(4), dp(4), paint);
                 }
 
                 if (showDate) {
-                    rectF.set(getMeasuredWidth() - dp(50), h + dp(16), getMeasuredWidth() - dp(12), h + dp(24));
+                    rectF.set(getMeasuredWidth() - right - dp(38), h + dp(16), getMeasuredWidth() - right, h + dp(24));
                     checkRtl(rectF);
                     canvas.drawRoundRect(rectF, dp(4), dp(4), paint);
                 }
@@ -1018,7 +1020,7 @@ public class FlickerLoadingView extends View implements Theme.Colorable {
             case FEED_ITEM:
                 return dp(org.telegram.ui.Cells.FeedItemCell.HEIGHT);
             case DIALOG_CELL_TYPE:
-                return dp((SharedConfig.useThreeLinesLayout ? 78 : 72) + 1);
+                return org.telegram.ui.AlkuGram.AlkuGramSkinRow.active() ? org.telegram.ui.AlkuGram.AlkuGramSkinRow.heightPx() + 1 : dp((SharedConfig.useThreeLinesLayout ? 78 : 72) + 1);
             case TOPIC_CELL_TYPE:
                 return dp((SharedConfig.useThreeLinesLayout ? 76 : 64) + 1);
             case DIALOG_TYPE:

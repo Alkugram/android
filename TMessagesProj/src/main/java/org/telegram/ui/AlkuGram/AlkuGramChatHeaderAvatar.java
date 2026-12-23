@@ -39,10 +39,15 @@ public class AlkuGramChatHeaderAvatar implements NotificationCenter.Notification
         item = menu.addItem(id, 0);
         item.setContentDescription(org.telegram.messenger.AlkuGramLang.alkuL("Профиль", "Profile", "资料", "الملف"));
         imageView = new BackupImageView(menu.getContext());
-        imageView.setRoundRadius(dp(18));
+        imageView.setRoundRadius(dp(19));
         imageView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        item.addView(imageView, LayoutHelper.createFrame(36, 36, Gravity.CENTER));
-        item.setOnClickListener(v -> container.openProfile(false));
+        item.addView(imageView, LayoutHelper.createFrame(38, 38, Gravity.CENTER));
+        item.setOnClickListener(v -> container.openProfile(imageView.getImageReceiver().hasNotThumb()));
+        if (UserObject.isUserSelf(fragment.getCurrentUser())) {
+            // iOS: Saved Messages has no avatar here, the title opens the profile.
+            item.alkuForcedVisibility = View.GONE;
+            item.setVisibility(View.GONE);
+        }
         NotificationCenter.getInstance(fragment.getCurrentAccount()).addObserver(this, NotificationCenter.updateInterfaces);
         update();
     }
@@ -69,7 +74,7 @@ public class AlkuGramChatHeaderAvatar implements NotificationCenter.Notification
             avatarDrawable.setInfo(fragment.getCurrentAccount(), chat);
             imageView.setForUserOrChat(chat, avatarDrawable);
             if (chat.forum) {
-                imageView.setRoundRadius(dp(11));
+                imageView.setRoundRadius(dp(9.5f));
             }
         }
     }

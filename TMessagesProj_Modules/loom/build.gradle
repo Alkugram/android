@@ -1,0 +1,28 @@
+// AlkuGram: the Android host of loom-rs (pages drawn with Android's own Canvas, text and controls).
+// libalkuloom.so is built by TMessagesProj/jni/alkuloom/build.sh into src/main/jniLibs.
+apply plugin: 'com.android.library'
+
+android {
+    namespace 'org.alkugram.loom'
+    compileSdk 36
+
+    defaultConfig {
+        minSdk 23
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// libalkuloom.so is not in git: build it once when it is missing (cargo + NDK, about a minute per ABI).
+def alkuLoomAbis = rootProject.hasProperty('alkuAbis') ? rootProject.property('alkuAbis').toString().split(',').collect { it.trim() } : ['arm64-v8a', 'x86_64']
+tasks.register('buildAlkuLoom', Exec) {
+    def missing = alkuLoomAbis.findAll { !file("src/main/jniLibs/${it}/libalkuloom.so").exists() }
+    onlyIf { !missing.isEmpty() }
+    environment 'ABIS', missing.join(' ')
+    environment 'FEATURES', 'compiler'
+    commandLine 'bash', rootProject.file('TMessagesProj/jni/alkuloom/build.sh').absolutePath
+}
+preBuild.dependsOn 'buildAlkuLoom'

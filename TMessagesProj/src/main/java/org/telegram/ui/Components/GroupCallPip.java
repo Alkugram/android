@@ -368,13 +368,13 @@ public class GroupCallPip implements NotificationCenter.NotificationCenterDelega
             @Override
             protected void onDraw(Canvas canvas) {
                 if (animateToPrepareRemove && prepareToRemoveProgress != 1f) {
-                    prepareToRemoveProgress += 16 / 250f;
+                    prepareToRemoveProgress += AndroidUtilities.frameStep() / 250f;
                     if (prepareToRemoveProgress > 1f) {
                         prepareToRemoveProgress = 1f;
                     }
                     invalidate();
                 } else if (!animateToPrepareRemove && prepareToRemoveProgress != 0) {
-                    prepareToRemoveProgress -= 16 / 250f;
+                    prepareToRemoveProgress -= AndroidUtilities.frameStep() / 250f;
                     if (prepareToRemoveProgress < 0) {
                         prepareToRemoveProgress = 0;
                     }

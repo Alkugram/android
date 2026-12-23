@@ -9005,6 +9005,11 @@ public class MessageObject {
 
     public static StaticLayout makeStaticLayout(CharSequence text_, TextPaint paint, int width, float lineSpacingMult, float lineSpacingAdd, boolean dontIncludePad, Layout.Alignment alignment, boolean simpleBreak) {
         if (width <= 0) width = 1;
+        // iOS: 0.12 of the font size between the lines. Not for emoji-only messages: they come without padding.
+        if (AlkuGramConfig.iosDesign && !dontIncludePad && (paint == Theme.chat_msgTextPaint || paint == Theme.chat_msgGameTextPaint
+                || paint == Theme.chat_msgTextCodePaint || paint == Theme.chat_msgTextCode2Paint || paint == Theme.chat_msgTextCode3Paint)) {
+            lineSpacingAdd += Math.round(paint.getTextSize() * 0.12f);
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             final CharSequence text = /* Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ?
                 PrecomputedText.create(text_, new PrecomputedText.Params.Builder(paint).build()) :*/ text_;

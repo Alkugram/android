@@ -98,6 +98,21 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     public static final int TABS_COUNT = 4;
     // AlkuGram "Дизайн iOS": Contacts (or News), Calls, Chats, Settings like the iOS tab bar; the pages keep their places.
     private static final boolean IOS_TABS = org.telegram.messenger.AlkuGramConfig.iosDesign;
+    /** The height of the bar's glass; iOS: TabBarItemsLayout.swift's tabBarSystemBarThickness. */
+    public static final int TABS_HEIGHT = IOS_TABS ? 62 : DialogsActivity.MAIN_TABS_HEIGHT;
+    private static final int TABS_HEIGHT_WITH_MARGINS = TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN * 2;
+
+    /**
+     * How far from the screen's bottom the bar's box (the glass and MAIN_TABS_MARGIN around it) ends. The iOS bar is 21
+     * above the edge, into the gesture bar's inset; it stays above navigation buttons, and close enough to a screen
+     * without either to keep within the space the pages leave for it.
+     */
+    public static int tabsBottomInset(int navigationBarHeight) {
+        if (!IOS_TABS || navigationBarHeight > dp(32)) {
+            return navigationBarHeight;
+        }
+        return Math.min(navigationBarHeight, dp(21 - DialogsActivity.MAIN_TABS_MARGIN));
+    }
     /**
      * The first two pages follow the news_feed app config: News, Chats when it lets this user have News; Chats, Contacts
      * when it doesn't. The app starts at Chats either way ({@link #getStartPosition}).
@@ -185,7 +200,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         Bulletin.Delegate delegate = new Bulletin.Delegate() {
             @Override
             public int getBottomOffset(int tag) {
-                return navigationBarHeight + dp(DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN);
+                return tabsBottomInset(navigationBarHeight) + dp(TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN);
             }
         };
 
@@ -222,6 +237,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                         if (pageSource != null) {
                             hash.addF(fragmentPosition.left);
                             hash.addF(fragmentPosition.top);
+                            if (IOS_TABS) {
+                                hash.add(pageSource.getDownsample()); // changes when the page gets its first capture
+                            }
                             hash.add(fragment.getClassGuid());
                         }
                     }
@@ -288,15 +306,41 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 super.dispatchDraw(canvas);
                 blur3_invalidateBlur();
                 blur3_updateFadeColors();
+                if (IOS_TABS && alkuGlassWarmupFrames > 0) {
+                    alkuGlassWarmupFrames--;
+                    postOnAnimation(alkuGlassWarmup);
+                }
             }
         };
     }
 
+    /**
+     * A page captures itself after it is drawn, so the bar's first recording of it is empty, and the chat list does not
+     * tell when it has one: the glass stayed a plain plate until the first swipe. The first frames record it again.
+     */
+    private int alkuGlassWarmupFrames;
+    private final Runnable alkuGlassWarmup = () -> {
+        if (contentView != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            blur3_onFragmentGlassCaptured();
+            contentView.invalidate();
+        }
+    };
+
     private int getEstBackgroundColor() {
         return ColorUtils.blendARGB(
-                getThemedColor(Theme.key_windowBackgroundGray),
+                alkuGrayPageColor(),
                 getThemedColor(Theme.key_windowBackgroundWhite),
                 viewPager != null ? viewPager.getPositionVisibility(positionChats()) : 1);
+    }
+
+    /** The iOS Settings page may be tinted by the profile's colour: the fade under the bar follows it. */
+    private int alkuGrayPageColor() {
+        final int plain = getThemedColor(Theme.key_windowBackgroundGray);
+        final FragmentState state = IOS_TABS && viewPager != null ? fragmentsArr.get(POSITION_PROFILE) : null;
+        if (state == null || !(state.fragment instanceof SettingsActivity)) {
+            return plain;
+        }
+        return ColorUtils.blendARGB(plain, ((SettingsActivity) state.fragment).getThemedColor(Theme.key_windowBackgroundGray), viewPager.getPositionVisibility(POSITION_PROFILE));
     }
 
     /** The fade over the content behind the tabs; a menu's item lifted out of the content passes under it too. */
@@ -339,6 +383,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     @Override
     public void onResume() {
         super.onResume();
+        alkuGlassWarmupFrames = 5;
         blur3_updateColors();
         checkContactsTabBadge();
         checkUnreadCount(true);
@@ -415,6 +460,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         for (final int index : IOS_TABS ? TABS_ORDER_IOS : TABS_ORDER) {
             final GlassTabView view = tabs[index];
+            if (IOS_TABS) {
+                view.setIosBar();
+            }
 
             tabs[index].setOnClickListener(v -> {
                 if (viewPager.isManualScrolling() || viewPager.isTouch()) {
@@ -454,8 +502,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         iBlur3FactoryGlass.setSourceRootView(viewPositionWatcher, contentView);
         iBlur3FactoryGlass.setLiquidGlassEffectAllowed(true);
 
-        tabsViewBackground = iBlur3FactoryGlass.create(tabsView, BlurredBackgroundProviderImpl.mainTabs(resourceProvider));
-        tabsViewBackground.setRadius(dp(DialogsActivity.MAIN_TABS_HEIGHT / 2f));
+        tabsViewBackground = iBlur3FactoryGlass.create(tabsView, IOS_TABS ? BlurredBackgroundProviderImpl.alkuIosMainTabs(resourceProvider) : BlurredBackgroundProviderImpl.mainTabs(resourceProvider));
+        tabsViewBackground.setRadius(dp(TABS_HEIGHT / 2f));
         tabsViewBackground.alkuFestiveRole = org.telegram.messenger.AlkuGramFestive.ROLE_NAVBAR;
         tabsViewBackground.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN - 0.334f));
         tabsView.setBackground(tabsViewBackground);
@@ -474,16 +522,16 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         tabsViewWrapper.setOnClickListener(v -> {});
         if (IOS_TABS) {
             // AlkuGram "Дизайн iOS": the tab capsule leaves room for the round search bubble on its right.
-            tabsViewWrapper.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.LEFT, 0, 0, DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN, 0));
+            tabsViewWrapper.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.LEFT, 0, 0, TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN, 0));
             final FrameLayout searchBubble = new FrameLayout(context);
             final android.widget.ImageView searchIcon = new android.widget.ImageView(context);
-            searchIcon.setScaleType(android.widget.ImageView.ScaleType.CENTER);
+            searchIcon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
             searchIcon.setImageResource(R.drawable.outline_header_search);
-            searchIcon.setColorFilter(new android.graphics.PorterDuffColorFilter(getThemedColor(Theme.key_windowBackgroundWhiteBlackText), android.graphics.PorterDuff.Mode.SRC_IN));
-            searchBubble.addView(searchIcon, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-            BlurredBackgroundDrawable searchBackground = alkuSearchBackground = iBlur3FactoryGlass.create(searchBubble, BlurredBackgroundProviderImpl.mainTabs(resourceProvider));
+            searchIcon.setColorFilter(new android.graphics.PorterDuffColorFilter(GlassTabView.iosUnselectedColor(resourceProvider), android.graphics.PorterDuff.Mode.SRC_IN));
+            searchBubble.addView(searchIcon, LayoutHelper.createFrame(29, 29, Gravity.CENTER)); // the glyph is 20.7 wide, as on iOS
+            BlurredBackgroundDrawable searchBackground = alkuSearchBackground = iBlur3FactoryGlass.create(searchBubble, BlurredBackgroundProviderImpl.alkuIosMainTabs(resourceProvider));
             alkuSearchIcon = searchIcon;
-            searchBackground.setRadius(dp(DialogsActivity.MAIN_TABS_HEIGHT / 2f));
+            searchBackground.setRadius(dp(TABS_HEIGHT / 2f));
             searchBackground.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN - 0.334f)); // the same glass inset as the capsule: same top and bottom
             searchBubble.setBackground(searchBackground);
             org.telegram.ui.Components.ScaleStateListAnimator.apply(searchBubble, 0.08f, 1.5f);
@@ -507,7 +555,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
                 }
             });
             alkuSearchBubble = searchBubble;
-            tabsViewWrapper.addView(searchBubble, LayoutHelper.createFrame(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.RIGHT));
+            tabsViewWrapper.addView(searchBubble, LayoutHelper.createFrame(TABS_HEIGHT_WITH_MARGINS, TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.RIGHT));
         } else {
             tabsViewWrapper.addView(tabsView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
         }
@@ -878,7 +926,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (viewPager != null) {
             final int currentPosition = viewPager.getCurrentPosition();
             checkReplacedFragments(true);
-            if (currentPosition != POSITION_PROFILE) {
+            // AlkuGram: in the iOS design this is Settings, which refreshes when shown and needn't be built on every visit
+            if (currentPosition != POSITION_PROFILE && !IOS_TABS) {
                 dropFragmentAtPosition(POSITION_PROFILE);
             }
             if (pendingFolderId != null && currentPosition == positionChats() && dialogsActivity != null) {
@@ -1115,7 +1164,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             }
         }
 
-        tabsViewWrapper.setPadding(systemInsets.left, 0, systemInsets.right, navigationBarHeight);
+        // AlkuGram: with a skin's chat list the capsule keeps the iPhone's distance from the edges
+        final int alkuInset = IOS_TABS && org.telegram.ui.AlkuGram.AlkuGramSkinRow.active() ? dp(21 - DialogsActivity.MAIN_TABS_MARGIN) : 0;
+        // the update bar takes the space over the whole navigation inset, the tabs then stay above it
+        tabsViewWrapper.setPadding(systemInsets.left + alkuInset, 0, systemInsets.right + alkuInset, isUpdateLayoutVisible ? navigationBarHeight : tabsBottomInset(navigationBarHeight));
 
         final WindowInsetsCompat consumed = isUpdateLayoutVisible ?
             insets.inset(0, 0, 0, navigationBarHeight) : insets;
@@ -1377,7 +1429,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         alkuSearchBubble.setVisibility(hidden || animatorTabsVisible != null && animatorTabsVisible.getFloatValue() <= 0 ? View.GONE : View.VISIBLE);
         final ViewGroup.LayoutParams lp = tabsView.getLayoutParams();
         if (lp instanceof ViewGroup.MarginLayoutParams) {
-            final int right = hidden ? 0 : dp(DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN);
+            final int right = hidden ? 0 : dp(TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN);
             if (((ViewGroup.MarginLayoutParams) lp).rightMargin != right) {
                 ((ViewGroup.MarginLayoutParams) lp).rightMargin = right;
                 tabsView.setLayoutParams(lp);
@@ -1407,6 +1459,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (index < 0) index = tabsView.getChildCount();
         for (long dialogId : chats) {
             final GlassTabView tab = GlassTabView.createPeerTab(getContext(), resourceProvider, currentAccount, dialogId);
+            if (IOS_TABS) {
+                tab.setIosBar();
+            }
             tab.setOnClickListener(v -> {
                 final android.os.Bundle args = new android.os.Bundle();
                 if (dialogId > 0) {
@@ -1568,8 +1623,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
 
         final int updateLayoutHeight = updateLayoutWrapper != null && updateLayoutWrapper.isUpdateLayoutVisible() ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
-        final int bottom = contentView.getHeight() - navigationBarHeight - updateLayoutHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
-        final int top = bottom - dp(DialogsActivity.MAIN_TABS_HEIGHT);
+        final int bottom = contentView.getHeight() - (tabsViewWrapper != null ? tabsViewWrapper.getPaddingBottom() : navigationBarHeight) - updateLayoutHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
+        final int top = bottom - dp(TABS_HEIGHT);
 
         for (int a = 0, N = fragmentsArr.size(); a < N; a++) {
             final BaseFragment fragment = fragmentsArr.valueAt(a).fragment;
@@ -1620,7 +1675,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         if (alkuSearchBackground != null) {
             // The iOS search bubble follows the tab capsule when the theme changes.
             alkuSearchBackground.updateColors();
-            alkuSearchIcon.setColorFilter(new android.graphics.PorterDuffColorFilter(getThemedColor(Theme.key_windowBackgroundWhiteBlackText), android.graphics.PorterDuff.Mode.SRC_IN));
+            alkuSearchIcon.setColorFilter(new android.graphics.PorterDuffColorFilter(GlassTabView.iosUnselectedColor(resourceProvider), android.graphics.PorterDuff.Mode.SRC_IN));
             alkuSearchBackground.invalidateSelf();
         }
         blur3_invalidateBlur();

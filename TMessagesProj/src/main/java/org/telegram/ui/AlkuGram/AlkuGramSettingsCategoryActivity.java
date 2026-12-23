@@ -899,7 +899,10 @@ public class AlkuGramSettingsCategoryActivity extends BaseFragment implements No
     }
 
     private void restartApp() {
-        android.content.Context context = getParentActivity();
+        restartApp(getParentActivity());
+    }
+
+    static void restartApp(android.content.Context context) {
         if (context == null) {
             return;
         }

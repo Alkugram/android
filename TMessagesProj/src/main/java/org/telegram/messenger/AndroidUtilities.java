@@ -2923,6 +2923,7 @@ public class AndroidUtilities {
                         }
                     }
                     screenRefreshTime = 1000 / screenRefreshRate;
+                    observeRefreshRate(context);
                 }
             }
             if (configuration.screenWidthDp != Configuration.SCREEN_WIDTH_DP_UNDEFINED) {
@@ -2961,8 +2962,90 @@ public class AndroidUtilities {
         }
     }
 
+    private static long frameStepTime;
+    private static float frameStepDelta = 16;
+
+    /**
+     * What an animation that moves by a step per drawn frame adds now, in ms: the time since the last frame, no more than
+     * the 16 ms such animations were written for. A fixed step runs them twice as fast at 120 Hz, 2.4 times at 144.
+     */
+    public static float frameStep() {
+        final long now = android.view.animation.AnimationUtils.currentAnimationTimeMillis();
+        final long delta = now - frameStepTime;
+        if (delta != 0) {
+            // after a pause there is no last frame: one of the screen's own
+            frameStepDelta = delta < 0 || delta > 100 ? Math.min(16, screenRefreshTime) : Math.min(16, Math.max(2, delta));
+            frameStepTime = now;
+        }
+        return frameStepDelta;
+    }
+
+    private static boolean refreshRateObserved;
+
+    /** The screen changes its rate while the app runs (battery saver, the system's settings, our own request). */
+    private static void observeRefreshRate(Context context) {
+        if (refreshRateObserved) return;
+        try {
+            final android.hardware.display.DisplayManager manager = (android.hardware.display.DisplayManager) context.getApplicationContext().getSystemService(Context.DISPLAY_SERVICE);
+            if (manager == null) return;
+            refreshRateObserved = true;
+            manager.registerDisplayListener(new android.hardware.display.DisplayManager.DisplayListener() {
+                @Override
+                public void onDisplayAdded(int displayId) {}
+
+                @Override
+                public void onDisplayRemoved(int displayId) {}
+
+                @Override
+                public void onDisplayChanged(int displayId) {
+                    final Display display = displayId == Display.DEFAULT_DISPLAY ? manager.getDisplay(displayId) : null;
+                    final float rate = display == null ? 0 : display.getRefreshRate();
+                    if (rate >= 1) {
+                        screenRefreshRate = rate;
+                        screenRefreshTime = 1000 / rate;
+                    }
+                }
+            }, new android.os.Handler(android.os.Looper.getMainLooper()));
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
+    }
+
+    /** The screen's fastest mode (90, 120, 144, 165 Hz) at the resolution it has now; 0: leave the choice to the system. */
+    private static int fastestModeId(Window window) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return 0;
+        try {
+            final Display display = window.getWindowManager().getDefaultDisplay();
+            final Display.Mode current = display.getMode();
+            Display.Mode best = current;
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (mode.getPhysicalWidth() == current.getPhysicalWidth() && mode.getPhysicalHeight() == current.getPhysicalHeight()
+                        && mode.getRefreshRate() > best.getRefreshRate() + 0.5f) {
+                    best = mode;
+                }
+            }
+            return best.getModeId();
+        } catch (Throwable e) {
+            FileLog.e(e);
+            return 0;
+        }
+    }
+
+    /** Asks the system for the screen's highest refresh rate for this window. */
     public static void setPreferredMaxRefreshRate(Window window) {
-        setPreferredMaxRefreshRate(window, screenMaxRefreshRate);
+        if (window == null) return;
+        if (Build.VERSION.SDK_INT >= 35) {
+            // screens with a variable rate: do not lower it to save power while the app draws
+            window.setFrameRatePowerSavingsBalanced(false);
+        }
+        final int mode = fastestModeId(window);
+        final WindowManager.LayoutParams params = window.getAttributes();
+        if (params.preferredDisplayModeId == mode && Math.abs(params.preferredRefreshRate - screenMaxRefreshRate) < 0.2f) {
+            return;
+        }
+        params.preferredDisplayModeId = mode;
+        params.preferredRefreshRate = screenMaxRefreshRate;
+        window.setAttributes(params);
     }
 
     public static void setPreferredMaxRefreshRate(Window window, float rate) {

@@ -580,7 +580,7 @@ public class VideoTimelinePlayView extends View {
                     final float x = px + offset * frameWidth;
                     final float y = dp(2 + 4);
                     if (bitmap.alpha != 1f) {
-                        bitmap.alpha += 16f / 350f;
+                        bitmap.alpha += AndroidUtilities.frameStep() / 350f;
                         if (bitmap.alpha > 1f) {
                             bitmap.alpha = 1f;
                         } else {

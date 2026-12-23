@@ -1244,7 +1244,7 @@ public class ManageLinksActivity extends BaseFragment implements NotificationCen
             lastDrawingState = drawState;
 
             if (animateToStateProgress != 1f) {
-                animateToStateProgress += 16f / 250f;
+                animateToStateProgress += AndroidUtilities.frameStep() / 250f;
                 if (animateToStateProgress >= 1f) {
                     animateToStateProgress = 1f;
                     animateHideExpiring = false;

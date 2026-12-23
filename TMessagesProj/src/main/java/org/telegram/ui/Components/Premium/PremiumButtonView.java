@@ -273,12 +273,12 @@ public class PremiumButtonView extends FrameLayout implements Loadable {
         AndroidUtilities.rectTmp.set(0, 0, getMeasuredWidth(), getMeasuredHeight());
         if (overlayProgress != 1f || !drawOverlayColor) {
             if (inc) {
-                progress += 16f / 1000f;
+                progress += AndroidUtilities.frameStep() / 1000f;
                 if (progress > 3) {
                     inc = false;
                 }
             } else {
-                progress -= 16f / 1000f;
+                progress -= AndroidUtilities.frameStep() / 1000f;
                 if (progress < 1) {
                     inc = true;
                 }

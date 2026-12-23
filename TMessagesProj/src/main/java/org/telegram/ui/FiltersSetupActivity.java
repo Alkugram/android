@@ -598,10 +598,10 @@ public class FiltersSetupActivity extends BaseFragment implements NotificationCe
             }
             if (currentFilter != null) {
                 if (currentFilter.locked && progressToLock != 1f) {
-                    progressToLock += 16 / 150f;
+                    progressToLock += AndroidUtilities.frameStep() / 150f;
                     invalidate();
                 } else if (!currentFilter.locked && progressToLock != 0) {
-                    progressToLock -= 16 / 150f;
+                    progressToLock -= AndroidUtilities.frameStep() / 150f;
                     invalidate();
                 }
             }

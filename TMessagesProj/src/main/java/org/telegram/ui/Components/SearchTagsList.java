@@ -315,7 +315,7 @@ public class SearchTagsList extends FrameLayout implements NotificationCenter.No
             ItemOptions.makeOptions(fragment, view)
                 .setGravity(Gravity.LEFT)
                 .add(R.drawable.menu_tag_rename, LocaleController.getString(TextUtils.isEmpty(item.name) ? R.string.SavedTagLabelTag : R.string.SavedTagRenameTag), () -> {
-                    openRenameTagAlert(getContext(), currentAccount, item.reaction.toTLReaction(), resourcesProvider, false);
+                    openRenameTagAlert(getContext(), currentAccount, item.reaction.toTLReaction(), Theme.getWindowsProvider(resourcesProvider), false);
                 })
                 .show();
             return true;

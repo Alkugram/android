@@ -195,6 +195,32 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
         setWillNotDraw(false);
     }
 
+    // region AlkuGram iOS: the small label above the text (PeerInfoScreenLabeledValueItem)
+    private boolean alkuIos;
+
+    /** Before the first text; the text's shared paint is sized by the profile. */
+    public void setAlkuIos() {
+        alkuIos = true;
+        showMoreTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 17);
+        ThemeBind.textColor(valueTextView, Theme.key_windowBackgroundWhiteBlackText, resourcesProvider);
+        valueTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        valueTextView.setIncludeFontPadding(false);
+        final FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) valueTextView.getLayoutParams();
+        lp.gravity = (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP;
+        lp.topMargin = dp(15);
+        lp.bottomMargin = 0;
+        valueTextView.setLayoutParams(lp);
+    }
+
+    private boolean alkuLabelAbove() {
+        return alkuIos && valueTextView.getVisibility() == VISIBLE;
+    }
+
+    private int textTop() {
+        return alkuLabelAbove() ? dp(15) + valueTextView.getLineHeight() + dp(3) : dp(8);
+    }
+    // endregion
+
     protected int processColor(int color) {
         return color;
     }
@@ -340,7 +366,7 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
         if (links != null && links.draw(canvas)) {
             invalidate();
         }
-        canvas.translate(0, textY = dp(8));
+        canvas.translate(0, textY = textTop());
 
         // the paint is shared, its color is the theme's: the text takes this cell's colors for its draw only
         final int themeTextColor = Theme.profile_aboutTextPaint.getColor();
@@ -700,6 +726,9 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
     }
 
     private int fromHeight() {
+        if (alkuLabelAbove()) {
+            return Math.min(textTop() + COLLAPSED_HEIGHT - dp(8 + 8) + dp(15), textHeight());
+        }
         return Math.min(COLLAPSED_HEIGHT + (valueTextView.getVisibility() == View.VISIBLE ? dp(20) : 0), textHeight());
     }
     private int updateHeight() {
@@ -801,7 +830,7 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
             if (shouldExpand && firstThreeLinesLayout != null) {
                 setShowMoreMarginBottom(
                     fromHeight()
-                    - dp(8)
+                    - textTop()
                     -firstThreeLinesLayout.getLineBottom(firstThreeLinesLayout.getLineCount() - 1)
                     -showMoreTextBackgroundView.getPaddingBottom()
                     -showMoreTextView.getPaddingBottom()
@@ -819,6 +848,9 @@ public class AboutLinkCell extends FrameLayout implements Theme.Colorable {
     }
 
     private int textHeight() {
+        if (alkuLabelAbove()) {
+            return textTop() + (textLayout != null ? textLayout.getHeight() : dp(20)) + dp(15);
+        }
         int height = (textLayout != null ? textLayout.getHeight() : dp(20)) + dp(16);
         if (valueTextView.getVisibility() == VISIBLE) {
             height += dp(23);

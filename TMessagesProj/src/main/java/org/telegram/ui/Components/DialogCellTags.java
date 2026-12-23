@@ -36,13 +36,35 @@ public class DialogCellTags {
     private final ArrayList<Tag> tags = new ArrayList<>();
     private Tag moreTags = null;
 
+    private boolean skin;
+
+    public DialogCellTags setSkin(boolean skin) {
+        if (this.skin != skin) {
+            this.skin = skin;
+            tags.clear();
+            moreTags = null;
+        }
+        return this;
+    }
+
     public DialogCellTags(View view) {
         parentView = view;
     }
 
     private static class Tag {
-        private final static float padDp = 4.66f;
-        private final static float heightDp = 14.66f;
+        /** AlkuGram: sizes of a skin's rows are the iPhone's. */
+        private final boolean skin;
+        private final float padDp, heightDp;
+
+        private Tag(boolean skin) {
+            this.skin = skin;
+            padDp = skin ? 4 : 4.66f;
+            heightDp = height(skin);
+        }
+
+        private static float height(boolean skin) {
+            return skin ? 17 : 14.66f;
+        }
 
         public int filterId;
         public int colorId;
@@ -54,13 +76,13 @@ public class DialogCellTags {
         int width;
         private int textHeight;
 
-        public static Tag asMore(View view, int n) {
-            Tag tag = new Tag();
+        public static Tag asMore(View view, int n, boolean skin) {
+            Tag tag = new Tag(skin);
             tag.filterId = n;
 
             String text = "+" + n;
-            tag.text = new Text(text, 10, AndroidUtilities.bold()).supportAnimatedEmojis(view);
-            tag.width = dp(2 * padDp) + (int) tag.text.getCurrentWidth();
+            tag.text = new Text(text, skin ? 11 : 10, AndroidUtilities.bold()).supportAnimatedEmojis(view);
+            tag.width = dp(2 * tag.padDp) + (int) tag.text.getCurrentWidth();
             tag.textHeight = (int) tag.text.getHeight();
 
             tag.colorKey = Theme.key_avatar_nameInMessageBlue;
@@ -70,18 +92,18 @@ public class DialogCellTags {
             return tag;
         }
 
-        public static Tag fromFilter(View view, int currentAccount, MessagesController.DialogFilter filter) {
-            Tag tag = new Tag();
+        public static Tag fromFilter(View view, int currentAccount, MessagesController.DialogFilter filter, boolean skin) {
+            Tag tag = new Tag(skin);
             tag.filterId = filter.id;
             tag.colorId = filter.color;
 
             CharSequence text = new SpannableStringBuilder((filter.name == null ? "" : filter.name).toUpperCase());
-            tag.text = new Text(text, 10, AndroidUtilities.bold()).supportAnimatedEmojis(view);
+            tag.text = new Text(text, skin ? 11 : 10, AndroidUtilities.bold()).supportAnimatedEmojis(view);
             text = Emoji.replaceEmoji(text, tag.text.getFontMetricsInt(), false);
             text = MessageObject.replaceAnimatedEmoji(text, filter.entities, tag.text.getFontMetricsInt());
             tag.text.setText(text);
             tag.text.setEmojiCacheType(AnimatedEmojiDrawable.CACHE_TYPE_NOANIMATE_FOLDER);
-            tag.width = dp(2 * padDp) + (int) tag.text.getCurrentWidth();
+            tag.width = dp(2 * tag.padDp) + (int) tag.text.getCurrentWidth();
             tag.textHeight = (int) tag.text.getHeight();
 
             tag.colorKey = Theme.keys_avatar_nameInMessage[filter.color % Theme.keys_avatar_nameInMessage.length];
@@ -95,7 +117,7 @@ public class DialogCellTags {
             if (hasColorKey) {
                 color = Theme.getColor(colorKey);
             }
-            Theme.dialogs_tagPaint.setColor(Theme.multAlpha(color, Theme.isCurrentThemeDark() ? .20f : .10f));
+            Theme.dialogs_tagPaint.setColor(Theme.multAlpha(color, Theme.isCurrentThemeDark() ? (skin ? .15f : .20f) : .10f));
 
             AndroidUtilities.rectTmp.set(0, 0, width, dp(heightDp));
             canvas.drawRoundRect(AndroidUtilities.rectTmp, dp(4), dp(4), Theme.dialogs_tagPaint);
@@ -154,7 +176,7 @@ public class DialogCellTags {
                 tags.remove(i);
                 i--;
             } else if (filter.color != tag.colorId || filter.name != null && tag.text != null && filter.name.length() != tag.text.getText().length()) {
-                tags.set(i, Tag.fromFilter(parentView, currentAccount, filter));
+                tags.set(i, Tag.fromFilter(parentView, currentAccount, filter, skin));
                 changed = true;
             }
         }
@@ -172,7 +194,7 @@ public class DialogCellTags {
 
             if (tag == null) {
                 changed = true;
-                tags.add(i, Tag.fromFilter(parentView, currentAccount, filter));
+                tags.add(i, Tag.fromFilter(parentView, currentAccount, filter, skin));
             }
         }
 
@@ -198,8 +220,8 @@ public class DialogCellTags {
 //    }
 
     public void draw(Canvas canvas, int width) {
-        canvas.clipRect(0, 0, width, dp(Tag.heightDp));
-        AndroidUtilities.rectTmp.set(0, 0, width, dp(Tag.heightDp));
+        canvas.clipRect(0, 0, width, dp(Tag.height(skin)));
+        AndroidUtilities.rectTmp.set(0, 0, width, dp(Tag.height(skin)));
         canvas.saveLayerAlpha(AndroidUtilities.rectTmp, 0xFF, Canvas.ALL_SAVE_FLAG);
 //        canvas.save();
         if (LocaleController.isRTL) {
@@ -223,7 +245,7 @@ public class DialogCellTags {
         if (i < tags.size()) {
             final int count = tags.size() - i;
             if (moreTags == null || moreTags.filterId != count) {
-                moreTags = Tag.asMore(parentView, count);
+                moreTags = Tag.asMore(parentView, count, skin);
             }
             if (LocaleController.isRTL) {
                 canvas.translate(-moreTags.width, 0);
@@ -245,7 +267,7 @@ public class DialogCellTags {
 //            ellipsizeMatrix.postTranslate(width - dp(12), 0);
 //        }
 //        ellipsizeGradient.setLocalMatrix(ellipsizeMatrix);
-//        canvas.drawRect(0, 0, width, dp(Tag.heightDp), ellipsizePaint);
+//        canvas.drawRect(0, 0, width, dp(Tag.height(skin)), ellipsizePaint);
 //        canvas.restore();
         canvas.restore();
     }

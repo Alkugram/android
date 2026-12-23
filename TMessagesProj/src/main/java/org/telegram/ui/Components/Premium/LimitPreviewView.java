@@ -396,12 +396,12 @@ public class LimitPreviewView extends LinearLayout implements Theme.Colorable {
     protected void dispatchDraw(Canvas canvas) {
         if (staticGradient == null) {
             if (inc) {
-                progress += 16f / 1000f;
+                progress += AndroidUtilities.frameStep() / 1000f;
                 if (progress > 3) {
                     inc = false;
                 }
             } else {
-                progress -= 16f / 1000f;
+                progress -= AndroidUtilities.frameStep() / 1000f;
                 if (progress < 1) {
                     inc = true;
                 }

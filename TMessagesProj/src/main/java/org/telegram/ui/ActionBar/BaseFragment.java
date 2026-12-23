@@ -880,6 +880,21 @@ public abstract class BaseFragment {
         return true;
     }
 
+    /**
+     * AlkuGram "Дизайн iOS": the finger takes the screen as a card at this point of the layout. True: the fragment moves
+     * itself ({@link #alkuCardSlideMove}) until {@link #alkuCardSlideEnd}, the layout does not slide it.
+     */
+    public boolean alkuCardSlideBegin(float x, float y) {
+        return false;
+    }
+
+    public void alkuCardSlideMove(float dx, float dy, boolean fromRight) {
+    }
+
+    public void alkuCardSlideEnd(boolean commit, Runnable onEnd) {
+        onEnd.run();
+    }
+
     public void onBeginSlide() {
         try {
             if (visibleDialog != null && visibleDialog.isShowing()) {

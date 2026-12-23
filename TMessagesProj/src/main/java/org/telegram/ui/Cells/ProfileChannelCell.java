@@ -48,6 +48,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
 
     private final Theme.ResourcesProvider resourcesProvider;
 
+    private final LinearLayout headerLayout;
     private final TextView headerView;
     private final AnimatedTextView subscribersView;
 
@@ -62,7 +63,7 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
         final Context context = fragment.getContext();
         this.resourcesProvider = resourcesProvider;
 
-        LinearLayout headerLayout = new LinearLayout(context);
+        headerLayout = new LinearLayout(context);
         headerLayout.setOrientation(LinearLayout.HORIZONTAL);
         addView(headerLayout, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.FILL_HORIZONTAL | Gravity.TOP, 16.66f, 11.6f, 16.66f, 0));
 
@@ -234,7 +235,74 @@ public class ProfileChannelCell extends FrameLayout implements Theme.Colorable {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        if (headerLayout.getVisibility() == GONE) {
+            super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+            return;
+        }
         super.onMeasure(MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(dp(102), MeasureSpec.EXACTLY));
+    }
+
+    /** iOS: only the channel's row, the title is a row of its own above the card, see {@link AlkuHeader}. */
+    public void setAlkuIos() {
+        headerLayout.setVisibility(GONE);
+    }
+
+    /** iOS (PeerInfoScreenHeaderItem): "CHANNEL" above the card, the subscribers at the right, 13 grey. */
+    public static class AlkuHeader extends LinearLayout implements Theme.Colorable {
+        private final Theme.ResourcesProvider resourcesProvider;
+        private final TextView titleView;
+        private final TextView subscribersView;
+
+        public AlkuHeader(Context context, Theme.ResourcesProvider resourcesProvider) {
+            super(context);
+            this.resourcesProvider = resourcesProvider;
+            setOrientation(HORIZONTAL);
+            // the card is 12 from the sides, the text 16 from its edges
+            setPadding(dp(12 + 16), dp(7), dp(12 + 16), dp(7));
+            titleView = new TextView(context);
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            titleView.setSingleLine(true);
+            titleView.setEllipsize(TextUtils.TruncateAt.END);
+            titleView.setGravity(LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT);
+            titleView.setText(LocaleController.getString(R.string.ProfileChannel).toUpperCase());
+            subscribersView = new TextView(context);
+            subscribersView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+            subscribersView.setSingleLine(true);
+            final LayoutParams titleParams = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+            final LayoutParams subscribersParams = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            if (LocaleController.isRTL) {
+                subscribersParams.rightMargin = dp(4);
+                addView(subscribersView, subscribersParams);
+                addView(titleView, titleParams);
+            } else {
+                subscribersParams.leftMargin = dp(4);
+                addView(titleView, titleParams);
+                addView(subscribersView, subscribersParams);
+            }
+            updateColors();
+        }
+
+        public void set(TLRPC.Chat channel) {
+            if (channel == null || channel.participants_count <= 0) {
+                subscribersView.setText(null);
+                return;
+            }
+            final int[] result = new int[1];
+            final String number = LocaleController.formatShortNumber(channel.participants_count, result);
+            subscribersView.setText(LocaleController.formatPluralString("Subscribers", result[0]).replace(String.format("%d", result[0]), number));
+        }
+
+        @Override
+        public void updateColors() {
+            final int color = Theme.getColor(Theme.key_windowBackgroundWhiteGrayText, resourcesProvider);
+            titleView.setTextColor(color);
+            subscribersView.setTextColor(color);
+        }
+
+        @Override
+        public void addColorKeys(HashSet<Integer> colors) {
+            colors.add(Theme.key_windowBackgroundWhiteGrayText);
+        }
     }
 
 

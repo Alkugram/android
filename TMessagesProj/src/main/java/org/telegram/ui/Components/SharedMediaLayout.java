@@ -2792,7 +2792,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                     }
                     super.dispatchDraw(canvas);
                     if (mediaPage.highlightAnimation) {
-                        mediaPage.highlightProgress += 16f / 1500f;
+                        mediaPage.highlightProgress += AndroidUtilities.frameStep() / 1500f;
                         if (mediaPage.highlightProgress >= 1) {
                             mediaPage.highlightProgress = 0;
                             mediaPage.highlightAnimation = false;
@@ -3569,8 +3569,12 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
 
             BlurredBackgroundDrawable filterTabsViewBackground = iBlur3FactoryLiquidGlass.create(scrollSlidingTextTabStrip, glassColors);
             filterTabsViewBackground.setRadius(dp(18));
-            filterTabsViewBackground.setPadding(dp(6.666f));
-            scrollSlidingTextTabStrip.setPadding(0, dp(7), 0, dp(7));
+            filterTabsViewBackground.setPadding(dp(tabsGlassPaddingDp()));
+            final int capsuleInset = alkuIosTabs() ? 5 : 7;
+            scrollSlidingTextTabStrip.setPadding(0, dp(capsuleInset), 0, dp(capsuleInset));
+            if (alkuIosTabs()) {
+                scrollSlidingTextTabStrip.setCapsuleInsets(capsuleInset, 3);
+            }
             scrollSlidingTextTabStrip.setClipToPadding(false);
             scrollSlidingTextTabStrip.setBackground(null);
             scrollSlidingTextTabStrip.setBlurredBackground(filterTabsViewBackground);
@@ -5232,7 +5236,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 showActionMode(false);
                 closeHeaderSearchField();
                 cantDeleteMessagesCount = 0;
-            }, null, resourcesProvider);
+            }, null, Theme.getWindowsProvider(resourcesProvider));
         } else if (id == forward) {
             if (userInfo != null) {
                 if (!org.telegram.messenger.AlkuGramConfig.saveProtected && profileActivity.getMessagesController().isUserForwardsRestricted(userInfo)) {
@@ -8828,7 +8832,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                                 TLRPC.TL_inputStickerSetID inputStickerSet = new TLRPC.TL_inputStickerSetID();
                                 inputStickerSet.access_hash = set.access_hash;
                                 inputStickerSet.id = set.id;
-                                StickersAlert alert = new StickersAlert(getContext(), profileActivity, inputStickerSet, null, null, resourcesProvider, false);
+                                StickersAlert alert = new StickersAlert(getContext(), profileActivity, inputStickerSet, null, null, Theme.getWindowsProvider(resourcesProvider), false);
                                 alert.setCalcMandatoryInsets(true);
                                 alert.setClearsInputField(clearsInputField);
                                 alert.show();
@@ -10188,7 +10192,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 ((ProfileActivity) profileActivity).prepareBlurBitmap();
             }
 
-            ActionBarPopupWindow.ActionBarPopupWindowLayout previewMenu = new ActionBarPopupWindow.ActionBarPopupWindowLayout(getContext(), R.drawable.popup_fixed_alert, resourcesProvider, ActionBarPopupWindow.ActionBarPopupWindowLayout.FLAG_SHOWN_FROM_BOTTOM);
+            ActionBarPopupWindow.ActionBarPopupWindowLayout previewMenu = new ActionBarPopupWindow.ActionBarPopupWindowLayout(getContext(), R.drawable.popup_fixed_alert, Theme.getWindowsProvider(resourcesProvider), ActionBarPopupWindow.ActionBarPopupWindowLayout.FLAG_SHOWN_FROM_BOTTOM);
             ThemeBind.backgroundColor(previewMenu, Theme.key_actionBarDefaultSubmenuBackground, SharedMediaLayout.this.resourcesProvider);
 
             if (obj instanceof TLRPC.Chat) {
@@ -11127,7 +11131,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
                 final TLRPC.User user = profileActivity.getMessagesController().getUser(part.user_id);
                 final boolean showAddTag = UserObject.isUserSelf(user) && ChatObject.canManageMyTag(profileActivity.getMessagesController().getChat(-dialog_id));
                 userCell.setAdminRole(role, isAdmin, isOwner, showAddTag, v -> {
-                    TagEditCell.showInfoSheet(getContext(), profileActivity.getCurrentAccount(), dialog_id, user, finalRole, isAdmin, isOwner, canEditAdmin, resourcesProvider);
+                    TagEditCell.showInfoSheet(getContext(), profileActivity.getCurrentAccount(), dialog_id, user, finalRole, isAdmin, isOwner, canEditAdmin, Theme.getWindowsProvider(resourcesProvider));
                 });
                 userCell.setData(user, null, null, 0, position != chatInfo.participants.participants.size() - 1);
             }
@@ -12015,6 +12019,15 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         }
     }
 
+    /** AlkuGram iOS: the capsule is 40 high, the selected tab 3 inside it (PeerInfoPaneContainerNode, HorizontalTabsComponent). */
+    private static boolean alkuIosTabs() {
+        return org.telegram.messenger.AlkuGramConfig.iosDesign;
+    }
+
+    private static float tabsGlassPaddingDp() {
+        return alkuIosTabs() ? 5f : 6.666f;
+    }
+
     /** Another glass under the tabs, e.g. of the colours of a profile's cards. */
     public void setTabsGlass(BlurredBackgroundDrawableViewFactory factory, BlurredBackgroundProvider colors) {
         if (scrollSlidingTextTabStrip == null || customTabs()) {
@@ -12022,7 +12035,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
         }
         final BlurredBackgroundDrawable background = factory.create(scrollSlidingTextTabStrip, colors);
         background.setRadius(dp(18));
-        background.setPadding(dp(6.666f));
+        background.setPadding(dp(tabsGlassPaddingDp()));
         scrollSlidingTextTabStrip.setBlurredBackground(background);
         scrollSlidingTextTabStrip.invalidate();
         if (topPanelLayout != null) {
@@ -12753,7 +12766,7 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
 
         final String link = "https://" + MessagesController.getInstance(fragment.getCurrentAccount()).linkPrefix + "/"+ username + "/a/" + albumId;
         options.add(R.drawable.media_share, getString(R.string.StoriesAlbumMenuShareLink), false, true, () -> {
-            ShareAlert alert = new ShareAlert(getContext(), null, link, false, link, false, resourcesProvider) {
+            ShareAlert alert = new ShareAlert(getContext(), null, link, false, link, false, Theme.getWindowsProvider(resourcesProvider)) {
                 @Override
                 protected void onSend(androidx.collection.LongSparseArray<TLRPC.Dialog> dids, int count, TLRPC.TL_forumTopic topic, boolean showToast) {
                     AndroidUtilities.runOnUIThread(() -> {
@@ -13121,7 +13134,8 @@ public class SharedMediaLayout extends FrameLayout implements Theme.Colorable, N
             public ActionBarMenuSubItem add(int icon, CharSequence text, boolean red, boolean close, Runnable action) {
                 final ActionBarMenuSubItem subItem = simpleOptionsItem.addSubItem(0, icon, text);
                 if (red) {
-                    subItem.setColors(getThemedColor(Theme.key_text_RedRegular), getThemedColor(Theme.key_text_RedRegular));
+                    final int redColor = Theme.getColor(Theme.key_text_RedRegular, Theme.getWindowsProvider(resourcesProvider));
+                    subItem.setColors(redColor, redColor);
                 }
                 subItem.setOnClickListener(v -> {
                     if (close) {

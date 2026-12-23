@@ -210,7 +210,7 @@ public class GroupCallMiniTextureView extends FrameLayout implements GroupCallSt
             protected void dispatchDraw(Canvas canvas) {
                 if (!renderer.isFirstFrameRendered() || (renderer.getAlpha() != 1f && blurRenderer.getAlpha() != 1f) || videoIsPaused) {
                     if (progressToBackground != 1f) {
-                        progressToBackground += 16f / 150f;
+                        progressToBackground += AndroidUtilities.frameStep() / 150f;
                         if (progressToBackground > 1f) {
                             progressToBackground = 1f;
                         } else {
@@ -325,14 +325,14 @@ public class GroupCallMiniTextureView extends FrameLayout implements GroupCallSt
 
                 if (videoIsPaused || videoIsPausedProgress != 0) {
                     if (videoIsPaused && videoIsPausedProgress != 1f) {
-                        videoIsPausedProgress += 16 / 250f;
+                        videoIsPausedProgress += AndroidUtilities.frameStep() / 250f;
                         if (videoIsPausedProgress > 1f) {
                             videoIsPausedProgress = 1f;
                         } else {
                             invalidate();
                         }
                     } else if (!videoIsPaused && videoIsPausedProgress != 0f) {
-                        videoIsPausedProgress -= 16 / 250f;
+                        videoIsPausedProgress -= AndroidUtilities.frameStep() / 250f;
                         if (videoIsPausedProgress < 0f) {
                             videoIsPausedProgress = 0f;
                         } else {
@@ -584,14 +584,14 @@ public class GroupCallMiniTextureView extends FrameLayout implements GroupCallSt
         if (attached) {
             if (statusIcon != null) {
                 if (statusIcon.isSpeaking && progressToSpeaking != 1f) {
-                    progressToSpeaking += 16f / 300f;
+                    progressToSpeaking += AndroidUtilities.frameStep() / 300f;
                     if (progressToSpeaking > 1f) {
                         progressToSpeaking = 1f;
                     } else {
                         invalidate();
                     }
                 } else if (!statusIcon.isSpeaking && progressToSpeaking != 0) {
-                    progressToSpeaking -= 16f / 300f;
+                    progressToSpeaking -= AndroidUtilities.frameStep() / 300f;
                     if (progressToSpeaking < 0) {
                         progressToSpeaking = 0;
                     } else {
@@ -1633,7 +1633,7 @@ public class GroupCallMiniTextureView extends FrameLayout implements GroupCallSt
 
             if (switchProgress != 1f) {
                 if (prevState != null) {
-                    switchProgress += 16 / 220f;
+                    switchProgress += AndroidUtilities.frameStep() / 220f;
                 }
                 if (switchProgress >= 1.0f) {
                     switchProgress = 1f;

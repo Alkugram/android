@@ -132,6 +132,8 @@ dependencies {
     api "androidx.media3:media3-session:$media3Version"
     api project(':TMessagesProj_Modules:jlatexmath')
     api project(':TMessagesProj_Modules:webrtc')
+    // AlkuGram: Loom skins
+    implementation project(':TMessagesProj_Modules:loom')
 
 //    implementation 'com.google.mlkit:translate:17.0.3'
 

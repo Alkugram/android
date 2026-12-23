@@ -465,6 +465,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private boolean callItemVisible;
     private boolean videoCallItemVisible;
     private boolean editItemVisible;
+    private ActionBarMenuItem alkuStoryItem;
     private ImageView callToActionItem;
 
     private ActionBarMenuItem animatingItem;
@@ -652,6 +653,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private final static int send_grams = 48;
     private final static int alku_block_all = 600; // AlkuGram
     private final static int alku_unblock_all = 601; // AlkuGram
+    private final static int alku_add_story = 605; // AlkuGram: iOS header of one's own profile
     private final static int alku_chat_rules = 602; // AlkuGram
     private final static int alku_export_chat = 603; // AlkuGram (iOS 13.2)
     private final static int alku_group_admins = 604; // AlkuGram: admins and their rights for any member
@@ -666,6 +668,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private int setAvatarSectionRow;
     private int channelRow;
     private int channelDividerRow;
+    private int alkuChannelHeaderRow = -1;
     private int numberSectionRow;
     private int numberRow;
     public int birthdayRow;
@@ -858,7 +861,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 return null;
             }
 
-            if (avatarContainer.getScaleX() > 0.96f && closing) {
+            if (avatarContainer.getScaleX() > alkuAvatarDp() / 100f + (org.telegram.messenger.AlkuGramConfig.iosHeader() ? 0.001f : 0f) && closing) {
                 return null;
             }
 
@@ -917,7 +920,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 object.radius = anchorView.getImageReceiver().getRoundRadius(true);
                 object.scale = fromCarousel ? 1f : avatarContainer.getScaleX();
                 object.canEdit = userId == getUserConfig().clientUserId;
-                object.fadeIn = !fromCarousel && avatarContainer.getScaleX() > 0.96f;
+                object.fadeIn = !fromCarousel && avatarContainer.getScaleX() > alkuAvatarDp() / 100f + (org.telegram.messenger.AlkuGramConfig.iosHeader() ? 0.001f : 0f);
                 object.keepImageReceiverVisible = fromCarousel;
                 return object;
             }
@@ -1391,7 +1394,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         @Override
         public Theme.ResourcesProvider getWindowsProvider() {
             // the sheets, dialogs and menus from the rows and the pages have their own backgrounds, the screen's colours
-            return resourcesProvider;
+            return Theme.getWindowsProvider(resourcesProvider);
         }
    }
 
@@ -1542,7 +1545,33 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     /** The long-press menus look as the header's: its menus' glass colours, without the stroke where it has none. */
     @Override
     public BlurredBackgroundColorProvider getItemOptionsGlassColors() {
-        return itemOptionsGlassColors;
+        return alkuDarkMenu != null ? alkuDarkMenuGlass : itemOptionsGlassColors;
+    }
+
+    /** Set only while a long-press menu is being made: {@link #getResourceProvider} gives it to the menu. */
+    private Theme.ResourcesProvider alkuDarkMenu;
+    private Theme.ResourcesProvider alkuDarkMenuColors;
+    private BlurredBackgroundColorProvider alkuDarkMenuGlass;
+
+    /**
+     * iOS: over a coloured profile the rows' menus are dark with light text in both themes, the glass and the text from
+     * one provider. In the main tabs the menu takes the colours of the tabs' screen, so it stays plain there.
+     */
+    private ItemOptions alkuMakeOptions(View view) {
+        final boolean colored = alkuBackdrop != null && alkuBackdrop.isActive() || contentLight > 0.5f;
+        if (!org.telegram.messenger.AlkuGramConfig.iosDesign || hasMainTabs || !colored) {
+            return ItemOptions.makeOptions(this, view);
+        }
+        if (alkuDarkMenuColors == null) {
+            alkuDarkMenuColors = new org.telegram.ui.Stories.DarkThemeResourceProvider();
+            alkuDarkMenuGlass = BlurredBackgroundProviderImpl.simpleActionBar(alkuDarkMenuColors);
+        }
+        alkuDarkMenu = alkuDarkMenuColors;
+        try {
+            return ItemOptions.makeOptions(this, view);
+        } finally {
+            alkuDarkMenu = null;
+        }
     }
 
     private final BlurredBackgroundColorProvider itemOptionsGlassColors = new BlurredBackgroundColorProvider() {
@@ -1819,6 +1848,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
 
             int gradientX = getWidth() / 2;
+            if (alkuBackdrop != null) {
+                if (backgroundGradient == null || backgroundGradientColor1 != color1 || backgroundGradientColor2 != color2) {
+                    // of radius 1, placed by alkuPlaceGradient
+                    backgroundGradient = new RadialGradient(0f, 0f, 1f, backgroundGradientColor2 = color2, backgroundGradientColor1 = color1, Shader.TileMode.CLAMP);
+                    backgroundPaint.setShader(backgroundGradient);
+                }
+                return;
+            }
             if (backgroundGradient == null || backgroundGradientColor1 != color1 || backgroundGradientColor2 != color2 || backgroundGradientX != gradientX) {
                 backgroundGradientRadius = dp(96) * 2;
                 backgroundGradientY = (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0)
@@ -1829,6 +1866,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 backgroundGradient.setLocalMatrix(backgroundGradientMatrix);
                 backgroundPaint.setShader(backgroundGradient);
             }
+        }
+
+        /** AlkuGram iOS: around the avatar, in the page's colour before the header's bottom at any height of it. */
+        private void alkuPlaceGradient(int bottom) {
+            final float centerY = avatarContainer == null ? 0f : avatarContainer.getY() + avatarContainer.getHeight() * avatarContainer.getScaleY() / 2f;
+            backgroundGradientMatrix.setScale(Math.max(1f, getWidth() / 2f), Math.max(1f, Math.min(dp(127), bottom - centerY)));
+            backgroundGradientMatrix.postTranslate(getWidth() / 2f, centerY);
+            backgroundGradient.setLocalMatrix(backgroundGradientMatrix);
         }
 
         @Override
@@ -1880,6 +1925,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         backdrop.draw(canvas, progressToGradient);
                         canvas.restore();
                     } else {
+                        if (alkuBackdrop != null) {
+                            alkuPlaceGradient(y1);
+                        }
                         backgroundPaint.setAlpha((int) (0xFF * progressToGradient));
                         canvas.drawRect(0, 0, getMeasuredWidth(), y1, backgroundPaint);
                     }
@@ -2859,8 +2907,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     /** AlkuGram "Дизайн iOS": the profile grows out of the chat's title capsule and shrinks back into it. */
     private boolean alkuMorph;
 
-    private AnimatorSet alkuMorphTransition(final boolean isOpen, final Runnable callback) {
-        if (fragmentView == null || !(fragmentView.getParent() instanceof View) || !(fragmentView.getParent().getParent() instanceof View)
+    private org.telegram.ui.AlkuGram.AlkuGramProfileMorph alkuCard;
+    /** How much of the profile's background the transition shows (see AlkuGramProfileMorph). */
+    private float alkuBackgroundAlpha = 1f;
+    private boolean alkuNameFlying;
+
+    /** The transition between the chat under this profile and the profile; null when there is no chat's capsule to grow from. */
+    private org.telegram.ui.AlkuGram.AlkuGramProfileMorph alkuCreateMorph() {
+        if (!alkuMorph || hasMainTabs || fragmentView == null || !(fragmentView.getParent() instanceof View) || !(fragmentView.getParent().getParent() instanceof ViewGroup)
                 || parentLayout == null || parentLayout.getFragmentStack().size() < 2) {
             return null;
         }
@@ -2868,194 +2922,179 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (!(prev instanceof ChatActivity)) {
             return null;
         }
-        final ChatActivity chat = (ChatActivity) prev;
         final View card = (View) fragmentView.getParent(); // the layout container: the profile with its header
-        final View stage = (View) card.getParent();       // draws the moving name and avatar, unclipped by the card
-        final ActionBar prevBar = chat.getActionBar();
-        final org.telegram.ui.Components.ChatAvatarContainer title = chat.getAvatarContainer();
-        final View chatAvatar = prevBar != null && prevBar.menu != null ? prevBar.menu.getItem(901) : null; // AlkuGramChatHeaderAvatar
-
-        final int[] at = new int[2], stageAt = new int[2], cardAt = new int[2];
-        stage.getLocationInWindow(stageAt);
-        card.getLocationInWindow(cardAt);
-        final float cardDx = cardAt[0] - stageAt[0], cardDy = cardAt[1] - stageAt[1];
-
-        // the card starts as the title capsule: the name and status with the capsule's 17dp sides
-        final android.graphics.RectF from = new android.graphics.RectF();
-        final android.graphics.RectF textFrom = new android.graphics.RectF();
-        if (title != null && title.isShown() && title.getWidth() > 0) {
-            final View t1 = title.getTitleTextView(), t2 = title.getSubtitleTextView();
-            boundsInStage(t1, stageAt, textFrom);
-            if (t2 != null && t2.getVisibility() == View.VISIBLE) {
-                final android.graphics.RectF r = new android.graphics.RectF();
-                boundsInStage(t2, stageAt, r);
-                textFrom.union(r);
-            }
-            final float w = Math.max(textFrom.width(), title.getVisualWidth() - dp(34));
-            final float cx = textFrom.centerX(), cy = textFrom.centerY();
-            from.set(cx - w / 2f - dp(17), cy - dp(24), cx + w / 2f + dp(17), cy + dp(24));
-        } else {
-            final float w = dp(180), top = AndroidUtilities.statusBarHeight + dp(6);
-            from.set((AndroidUtilities.displaySize.x - w) / 2f, top, (AndroidUtilities.displaySize.x + w) / 2f, top + dp(48));
-            textFrom.set(from);
-        }
-        from.offset(-cardDx, -cardDy); // the clip is in the card's coordinates
-
-        // where they land: the profile's name (with the status) and avatar
-        final android.graphics.RectF nameTo = new android.graphics.RectF(), avatarTo = new android.graphics.RectF(), avatarFrom = new android.graphics.RectF();
-        if (nameTextView != null) boundsInStage(nameTextView, stageAt, nameTo);
-        if (onlineTextView != null && onlineTextView.getVisibility() == View.VISIBLE) {
-            final android.graphics.RectF r = new android.graphics.RectF();
-            boundsInStage(onlineTextView, stageAt, r);
-            if (!nameTo.isEmpty()) nameTo.union(r); else nameTo.set(r);
-        }
-        if (avatarImage != null) boundsInStage(avatarImage, stageAt, avatarTo);
-        if (chatAvatar != null && chatAvatar.isShown()) {
-            boundsInStage(chatAvatar, stageAt, avatarFrom);
-            final float side = dp(36), cx = avatarFrom.centerX(), cy = avatarFrom.centerY();
-            avatarFrom.set(cx - side / 2f, cy - side / 2f, cx + side / 2f, cy + side / 2f);
-        }
-
-        // snapshots of the chat's title and avatar: they travel into the profile while the real ones are hidden
-        final android.graphics.drawable.BitmapDrawable titleShot = title != null && title.isShown() ? snapshot(title, textFrom, stageAt) : null;
-        final android.graphics.drawable.BitmapDrawable avatarShot = chatAvatar != null && chatAvatar.isShown() && !avatarTo.isEmpty() ? snapshot(chatAvatar, avatarFrom, stageAt) : null;
-        if (titleShot != null) stage.getOverlay().add(titleShot);
-        if (avatarShot != null) stage.getOverlay().add(avatarShot);
-        final float titleAlpha0 = title != null ? title.getAlpha() : 1f;
-        if (title != null) title.setAlpha(0f);
-        if (chatAvatar != null) chatAvatar.setAlpha(0f);
-
-        final float fromRadius = from.height() / 2f, toRadius = dp(38);
-        final android.graphics.Rect clip = new android.graphics.Rect();
-        final float[] radius = new float[1];
-        final android.view.ViewOutlineProvider oldProvider = card.getOutlineProvider();
-        final android.graphics.drawable.Drawable oldBackground = card.getBackground();
-        // the capsule's glass that darkens into the profile's background as the card grows
-        final int glass = Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundWhite), 0.55f);
-        final int solid = ColorUtils.setAlphaComponent(getThemedColor(Theme.key_windowBackgroundGray), 255);
-        final android.graphics.drawable.ColorDrawable backdrop = new android.graphics.drawable.ColorDrawable(glass);
-        card.setBackground(backdrop);
-        card.setOutlineProvider(new android.view.ViewOutlineProvider() {
+        final ActionBar chatBar = prev.getActionBar();
+        final View chatAvatar = chatBar != null && chatBar.menu != null ? chatBar.menu.getItem(901) : null; // AlkuGramChatHeaderAvatar
+        return new org.telegram.ui.AlkuGram.AlkuGramProfileMorph((ViewGroup) card.getParent(), card, fragmentView, new org.telegram.ui.AlkuGram.AlkuGramProfileMorph.Host() {
             @Override
-            public void getOutline(View view, android.graphics.Outline outline) {
-                outline.setRoundRect(clip, radius[0]);
-            }
-        });
-        card.setClipToOutline(true);
-
-        final android.graphics.RectF r = new android.graphics.RectF();
-        final Utilities.Callback<Float> apply = t -> {
-            final int w = card.getWidth() > 0 ? card.getWidth() : AndroidUtilities.displaySize.x;
-            final int h = card.getHeight() > 0 ? card.getHeight() : AndroidUtilities.displaySize.y;
-            clip.set(
-                Math.round(AndroidUtilities.lerp(from.left, 0, t)),
-                Math.round(AndroidUtilities.lerp(from.top, 0, t)),
-                Math.round(AndroidUtilities.lerp(from.right, w, t)),
-                Math.round(AndroidUtilities.lerp(from.bottom, h, t)));
-            radius[0] = AndroidUtilities.lerp(fromRadius, toRadius, Math.min(1f, t * 1.6f));
-            card.invalidateOutline();
-            backdrop.setColor(ColorUtils.blendARGB(glass, solid, Math.min(1f, t / 0.6f)));
-            // the profile shows through the glass once the card has grown; the chat's header buttons melt away
-            fragmentView.setAlpha(clamp01((t - 0.3f) / 0.45f));
-            if (prevBar != null) prevBar.setAlpha(Math.max(0f, 1f - t / 0.35f));
-            if (titleShot != null) {
-                // the name grows from the capsule into the profile's name, handing over to it
-                lerpRect(textFrom, nameTo.isEmpty() ? textFrom : fitInto(textFrom, nameTo), Math.min(1f, t / 0.8f), r);
-                titleShot.setBounds(Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom));
-                titleShot.setAlpha((int) (255 * clamp01(1f - (t - 0.35f) / 0.4f)));
-            }
-            if (avatarShot != null) {
-                lerpRect(avatarFrom, avatarTo, Math.min(1f, t / 0.85f), r);
-                avatarShot.setBounds(Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom));
-                avatarShot.setAlpha((int) (255 * clamp01(1f - (t - 0.6f) / 0.3f)));
-            }
-            stage.invalidate();
-        };
-        apply.run(isOpen ? 0f : 1f);
-
-        final ValueAnimator animator = ValueAnimator.ofFloat(isOpen ? 0f : 1f, isOpen ? 1f : 0f);
-        animator.addUpdateListener(a -> apply.run((float) a.getAnimatedValue()));
-        final AnimatorSet set = new AnimatorSet();
-        set.playTogether(animator);
-        set.setDuration(isOpen ? 480 : 420);
-        set.setInterpolator(new CubicBezierInterpolator(0.32, 0.72, 0, 1)); // iOS's sheet / zoom curve
-        set.addListener(new AnimatorListenerAdapter() {
-            @Override
-            public void onAnimationEnd(Animator animation) {
-                card.setClipToOutline(false);
-                card.setOutlineProvider(oldProvider);
-                card.setBackground(oldBackground);
-                fragmentView.setAlpha(1f);
-                if (titleShot != null) stage.getOverlay().remove(titleShot);
-                if (avatarShot != null) stage.getOverlay().remove(avatarShot);
-                if (title != null) title.setAlpha(titleAlpha0);
-                if (chatAvatar != null) chatAvatar.setAlpha(1f);
-                if (prevBar != null) {
-                    if (isOpen) {
-                        prevBar.setAlpha(0f);
-                        alkuHiddenPrevActionBar = prevBar;
-                    } else {
-                        prevBar.setAlpha(1f);
-                        alkuHiddenPrevActionBar = null;
+            public void visitParts(org.telegram.ui.AlkuGram.AlkuGramProfileMorph.PartVisitor visitor) {
+                final ViewGroup page = (ViewGroup) fragmentView;
+                for (int i = 0; i < page.getChildCount(); i++) {
+                    final View child = page.getChildAt(i);
+                    if (child == avatarContainer2) {
+                        continue;
                     }
+                    visitor.part(child, child == topView ? org.telegram.ui.AlkuGram.AlkuGramProfileMorph.PART_BACKGROUND
+                        : child == listView ? org.telegram.ui.AlkuGram.AlkuGramProfileMorph.PART_PAGE
+                        : child == actionBar ? org.telegram.ui.AlkuGram.AlkuGramProfileMorph.PART_BAR
+                        : org.telegram.ui.AlkuGram.AlkuGramProfileMorph.PART_LIST);
                 }
-                callback.run();
+                if (actionBar != null && actionBar.getParent() != page) {
+                    visitor.part(actionBar, org.telegram.ui.AlkuGram.AlkuGramProfileMorph.PART_BAR);
+                }
+                final View giftsFront = giftsView == null ? null : giftsView.getFrontLayer();
+                for (int i = 0; i < avatarContainer2.getChildCount(); i++) {
+                    final View child = avatarContainer2.getChildAt(i);
+                    int part = org.telegram.ui.AlkuGram.AlkuGramProfileMorph.PART_LIST;
+                    if (child == nameTextView || child == onlineTextView) {
+                        part = org.telegram.ui.AlkuGram.AlkuGramProfileMorph.PART_FLYING;
+                    } else if (child == avatarGooey || isPulledDown && child == avatarsViewPager) {
+                        part = org.telegram.ui.AlkuGram.AlkuGramProfileMorph.PART_AVATAR;
+                    } else if (child == giftsView || child == giftsFront || giftsView != null && child == giftsView.orbitFront) {
+                        part = org.telegram.ui.AlkuGram.AlkuGramProfileMorph.PART_PATTERN;
+                    } else if (child == actionsView || child == musicView || child == balanceView) {
+                        part = org.telegram.ui.AlkuGram.AlkuGramProfileMorph.PART_BUTTONS;
+                    } else if (child == avatarsBlurView || child == overlaysView || child == avatarsViewPagerIndicatorView) {
+                        part = org.telegram.ui.AlkuGram.AlkuGramProfileMorph.PART_PHOTO_TAIL;
+                    }
+                    visitor.part(child, part);
+                }
             }
-        });
-        if (isOpen) {
-            // the profile's first frame is heavy: the card starts growing after it is drawn, not jumps over the lost frames
-            card.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
-                @Override
-                public boolean onPreDraw() {
-                    card.getViewTreeObserver().removeOnPreDrawListener(this);
-                    AndroidUtilities.runOnUIThread(set::start, 32);
+
+            @Override
+            public View photoView() {
+                if (isPulledDown) {
+                    return avatarsViewPager;
+                }
+                return avatarContainer != null && avatarContainer.getVisibility() == View.VISIBLE && avatarContainer.getAlpha() > 0.1f ? avatarImage : null;
+            }
+
+            @Override
+            public boolean photoExpanded() {
+                return isPulledDown;
+            }
+
+            @Override
+            public boolean nameBounds(RectF out) {
+                if (nameTextView == null || nameTextView.getWidth() <= 0 || nameTextView.getTextWidth() <= 0) {
+                    return false;
+                }
+                if (alkuNameLinesShown() > 0.5f) {
+                    final float left = alkuNameLinesLeft() + alkuNameIconSpace(nameTextView.getLeftDrawable());
+                    final float top = alkuNameIconY() - alkuNameLinesMiddle() - alkuNameLines.getLineBottom(0) / 2f;
+                    out.set(left, top, left + alkuNameLinesWidth, top + alkuNameLines.getHeight());
                     return true;
                 }
-            });
-            card.invalidate();
-        } else {
-            set.start();
-        }
-        return set;
+                final float left = nameTextView.getTextStartX() - (int) nameTextView.getX();
+                out.set(left, 0, left + nameTextView.getTextWidth(), nameTextView.getHeight());
+                nameTextView.getMatrix().mapRect(out);
+                out.offset(nameTextView.getLeft(), nameTextView.getTop());
+                return true;
+            }
+
+            @Override
+            public void drawName(Canvas canvas) {
+                canvas.save();
+                canvas.translate(nameTextView.getLeft(), nameTextView.getTop());
+                canvas.concat(nameTextView.getMatrix());
+                nameTextView.draw(canvas);
+                canvas.restore();
+                alkuDrawNameLines(canvas);
+            }
+
+            @Override
+            public View statusView() {
+                return onlineTextView;
+            }
+
+            @Override
+            public View labelsParent() {
+                return avatarContainer2;
+            }
+
+            @Override
+            public void setBackgroundAlpha(float alpha) {
+                if (alkuBackgroundAlpha != alpha) {
+                    alkuBackgroundAlpha = alpha;
+                    if (fragmentView != null) {
+                        fragmentView.invalidate();
+                    }
+                }
+            }
+
+            @Override
+            public void setNameFlying(boolean flying) {
+                alkuNameFlying = flying;
+                avatarContainer2.invalidate();
+            }
+
+            @Override
+            public int glassColor() {
+                return Theme.multAlpha(getThemedColor(Theme.key_windowBackgroundWhite), 0.8f);
+            }
+
+            @Override
+            public int profileColor() {
+                return topView != null && topView.hasColorById ? actionBarBackgroundColor : getThemedColor(Theme.key_windowBackgroundGray);
+            }
+        }, chatBar, ((ChatActivity) prev).getAvatarContainer(), chatAvatar);
     }
 
-    private static float clamp01(float v) {
-        return Math.max(0f, Math.min(1f, v));
-    }
-
-    private static void boundsInStage(View v, int[] stageAt, android.graphics.RectF out) {
-        final int[] at = new int[2];
-        v.getLocationInWindow(at);
-        out.set(at[0] - stageAt[0], at[1] - stageAt[1], at[0] - stageAt[0] + v.getWidth() * v.getScaleX(), at[1] - stageAt[1] + v.getHeight() * v.getScaleY());
-    }
-
-    private static void lerpRect(android.graphics.RectF a, android.graphics.RectF b, float t, android.graphics.RectF out) {
-        out.set(AndroidUtilities.lerp(a.left, b.left, t), AndroidUtilities.lerp(a.top, b.top, t), AndroidUtilities.lerp(a.right, b.right, t), AndroidUtilities.lerp(a.bottom, b.bottom, t));
-    }
-
-    /** {@code src}'s shape scaled to {@code dst}'s height, centered on it: the name grows without stretching. */
-    private static android.graphics.RectF fitInto(android.graphics.RectF src, android.graphics.RectF dst) {
-        final float scale = src.height() > 0 ? dst.height() / src.height() : 1f;
-        final float w = src.width() * scale, h = src.height() * scale;
-        return new android.graphics.RectF(dst.centerX() - w / 2f, dst.centerY() - h / 2f, dst.centerX() + w / 2f, dst.centerY() + h / 2f);
-    }
-
-    /** The view as drawn, cut to {@code area} (stage coordinates), placed there. */
-    private android.graphics.drawable.BitmapDrawable snapshot(View v, android.graphics.RectF area, int[] stageAt) {
-        try {
-            final int w = Math.max(1, Math.round(area.width())), h = Math.max(1, Math.round(area.height()));
-            final android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
-            final android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
-            final int[] at = new int[2];
-            v.getLocationInWindow(at);
-            canvas.translate(at[0] - stageAt[0] - area.left, at[1] - stageAt[1] - area.top);
-            v.draw(canvas);
-            final android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(getContext().getResources(), bitmap);
-            d.setBounds(Math.round(area.left), Math.round(area.top), Math.round(area.left) + w, Math.round(area.top) + h);
-            return d;
-        } catch (Throwable e) {
-            FileLog.e(e);
+    private AnimatorSet alkuMorphTransition(final boolean isOpen, final Runnable callback) {
+        final org.telegram.ui.AlkuGram.AlkuGramProfileMorph morph = alkuCreateMorph();
+        if (morph == null) {
             return null;
+        }
+        final ActionBar chatBar = parentLayout.getFragmentStack().get(parentLayout.getFragmentStack().size() - 2).getActionBar();
+        alkuCard = morph;
+        final Runnable onEnd = () -> {
+            alkuCard = null;
+            alkuHiddenPrevActionBar = isOpen ? chatBar : null;
+            callback.run();
+        };
+        if (isOpen) {
+            morph.open(isPulledDown || expandPhoto, onEnd);
+        } else {
+            morph.close(onEnd);
+        }
+        return new AnimatorSet(); // the morph runs its own clock, the layout waits for the callback
+    }
+
+    @Override
+    public boolean alkuCardSlideBegin(float x, float y) {
+        if (alkuCard != null) {
+            return false;
+        }
+        alkuCard = alkuCreateMorph();
+        if (alkuCard == null) {
+            return false;
+        }
+        alkuCard.hold(x, y);
+        return true;
+    }
+
+    @Override
+    public void alkuCardSlideMove(float dx, float dy, boolean fromRight) {
+        if (alkuCard != null) {
+            alkuCard.moveTo(dx, dy, fromRight);
+        }
+    }
+
+    @Override
+    public void alkuCardSlideEnd(boolean commit, Runnable onEnd) {
+        final org.telegram.ui.AlkuGram.AlkuGramProfileMorph morph = alkuCard;
+        if (morph == null) {
+            onEnd.run();
+            return;
+        }
+        final Runnable end = () -> {
+            alkuCard = null;
+            onEnd.run();
+        };
+        if (commit) {
+            morph.close(end);
+        } else {
+            morph.cancel(end);
         }
     }
 
@@ -3227,7 +3266,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
             ImageView backButton = actionBar.getBackButton();
             backButton.setOnLongClickListener(e -> {
-                ActionBarPopupWindow menu = BackButtonMenu.show(this, backButton, getDialogId(), getTopicId(), resourcesProvider);
+                ActionBarPopupWindow menu = BackButtonMenu.show(this, backButton, getDialogId(), getTopicId(), getResourceProvider());
                 if (menu != null) {
                     menu.setOnDismissListener(() -> dimBehindView(false));
                     dimBehindView(backButton, 0.3f);
@@ -3264,12 +3303,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @Override
     public View createView(Context context) {
         Theme.createProfileResources(context);
+        if (org.telegram.messenger.AlkuGramConfig.iosDesign) {
+            // shared by every profile on the stack, and the call above resets it
+            Theme.profile_aboutTextPaint.setTextSize(dp(17));
+        }
         Theme.createChatResources(context, false);
         BaseFragment lastFragment = parentLayout.getLastFragment();
         if (lastFragment instanceof ChatActivity && ((ChatActivity) lastFragment).themeDelegate != null && ((ChatActivity) lastFragment).themeDelegate.getCurrentTheme() != null && !((ChatActivity) lastFragment).themeDelegate.isGiftTheme()) {
             resourcesProvider = lastFragment.getResourceProvider();
         }
         alkuBackdrop = null;
+        alkuNameLinesText = null;
+        alkuNameLines = null;
+        alkuNameExtra = 0;
         if (org.telegram.messenger.AlkuGramConfig.iosHeader() && !isTopic) {
             // Cells are built after this with the backdrop's colours; the edge is known from the cached peer.
             alkuBackdrop = new org.telegram.ui.AlkuGram.AlkuGramProfileBackdrop(resourcesProvider);
@@ -3319,7 +3365,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (user == null || getParentActivity() == null) {
                         return;
                     }
-                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
                     builder.setTitle(LocaleController.getString(R.string.DeleteContact));
                     builder.setMessage(LocaleController.getString(R.string.AreYouSureDeleteContact));
                     builder.setPositiveButton(LocaleController.getString(R.string.Delete), (dialogInterface, i) -> {
@@ -3356,7 +3402,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         return;
                     }
 
-                    AlertsCreator.showDisableSharingInfo(context, resourcesProvider, () -> toggleNoForwards(true));
+                    AlertsCreator.showDisableSharingInfo(context, getResourceProvider(), () -> toggleNoForwards(true));
                 } else if (id == disable_no_forwards) {
                     toggleNoForwards(false);
                 } else if (id == delete_topic) {
@@ -3381,7 +3427,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
                         Context context = getContext();
                         if (context != null) {
-                            BulletinFactory.of(Bulletin.BulletinWindow.make(context), resourcesProvider).createSimpleBulletin(R.raw.ic_delete, LocaleController.getPluralString("TopicsDeleted", 1)).show();
+                            BulletinFactory.of(Bulletin.BulletinWindow.make(context), getResourceProvider()).createSimpleBulletin(R.raw.ic_delete, LocaleController.getPluralString("TopicsDeleted", 1)).show();
                         }
                         dialog.dismiss();
                     });
@@ -3411,6 +3457,12 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             fragment.setInfo(userInfo);
                         }
                         presentFragment(fragment);
+                    }
+                } else if (id == alku_add_story) {
+                    if (getMessagesController().storiesEnabled()) {
+                        alkuOpenStoryRecorder();
+                    } else {
+                        showDialog(new PremiumFeatureBottomSheet(ProfileActivity.this, PremiumPreviewFragment.PREMIUM_FEATURE_STORIES, true));
                     }
                 } else if (id == edit_profile) {
                     presentFragment(new UserInfoActivity());
@@ -3449,7 +3501,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 presentFragment(editRightsActivity);
                             }));
                         } else {
-                            AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+                            AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
                             builder.setTitle(LocaleController.getString(R.string.AddBot));
                             String chatName = chat == null ? "" : chat.title;
                             builder.setMessage(AndroidUtilities.replaceTags(formatString("AddMembersAlertNamesText", R.string.AddMembersAlertNamesText, UserObject.getUserName(user), chatName)));
@@ -3521,7 +3573,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     fragment.setChatInfo(chatInfo);
                     presentFragment(fragment);
                 } else if (id == start_secret_chat) {
-                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
                     builder.setTitle(LocaleController.getString(R.string.AreYouSureSecretChatTitle));
                     builder.setMessage(LocaleController.getString(R.string.AreYouSureSecretChat));
                     builder.setPositiveButton(LocaleController.getString(R.string.Start), (dialogInterface, i) -> {
@@ -3647,7 +3699,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                     imageUpdater.openPhotoForEdit(f.getAbsolutePath(), thumb, 0, isVideo);
                 } else if (id == delete_avatar) {
-                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
                     ImageLocation location = avatarsViewPager.getImageLocation(avatarsViewPager.getRealPosition());
                     if (location == null) {
                         return;
@@ -4083,7 +4135,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             @Override
             protected void dispatchDraw(Canvas canvas) {
-                drawScreenBackground(canvas);
+                if (alkuBackgroundAlpha >= 1f) {
+                    drawScreenBackground(canvas);
+                } else if (alkuBackgroundAlpha > 0f) {
+                    canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (0xFF * alkuBackgroundAlpha), Canvas.ALL_SAVE_FLAG);
+                    drawScreenBackground(canvas);
+                    canvas.restore();
+                }
                 whitePaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
                 if (listView.getVisibility() == VISIBLE) {
                     grayPaint.setColor(getThemedColor(Theme.key_windowBackgroundGray));
@@ -4210,7 +4268,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                 }
 
-                if (!hasMainTabs) {
+                if (!hasMainTabs && alkuBackgroundAlpha >= 1f) {
                     canvas.save();
                     canvas.translate(getInternalTranslationX(), 0);
                     AndroidUtilities.drawNavigationBarProtection(canvas, this, getThemedColor(Theme.key_windowBackgroundWhite), navigationBarHeight, getInternalVisibility());
@@ -4659,7 +4717,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 musicView.setMusicDocument(userInfo.saved_music);
             }
 
-            actionsView = new ProfileActionsView(context, dp(74));
+            actionsView = new ProfileActionsView(context, alkuActionsHeight());
             actionsView.alkuIos = org.telegram.messenger.AlkuGramConfig.iosHeader();
             actionsView.alkuOpenedFromChat = alkuOpenedFromChat();
             setActionsMode();
@@ -4717,17 +4775,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         onCallClicked(true);
                         break;
                     case ProfileActionsView.KEY_STORY:
-                        getMessagesController().getMainSettings().edit().putBoolean("story_keep", true).apply();
-                        final AlertDialog progressDialog = new AlertDialog(getContext(), AlertDialog.ALERT_TYPE_SPINNER, resourcesProvider);
-                        progressDialog.showDelayed(200);
-                        MessagesController.getInstance(currentAccount).getStoriesController().canSendStoryFor(getDialogId(), aBoolean -> {
-                            progressDialog.dismiss();
-                            if (aBoolean) {
-                                StoryRecorder.getInstance(getParentActivity(), getCurrentAccount())
-                                    .selectedPeerId(getDialogId())
-                                    .open(null);
-                            }
-                        }, true, resourcesProvider);
+                        alkuOpenStoryRecorder();
                         break;
                     case ProfileActionsView.KEY_STOP:
                         onBlockContactClicked(true);
@@ -4741,7 +4789,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     case ProfileActionsView.KEY_EDIT_USERNAME:
                         TLRPC.User user = getUserConfig().getCurrentUser();
                         if (user == null) return;
-                        ItemOptions itemOptions = ItemOptions.makeOptions(this, actionsView);
+                        ItemOptions itemOptions = alkuMakeOptions(actionsView);
                         itemOptions.setLongPressSelectionEnabled(false);
                         itemOptions.setGravity(Gravity.LEFT);
                         itemOptions.add(R.drawable.msg_qrcode, getString(R.string.QrCode), () -> {
@@ -4825,6 +4873,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             editItem = menu.addItem(edit_profile, R.drawable.group_edit_profile);
             editItem.setContentDescription(LocaleController.getString(R.string.Edit));
         } else if (org.telegram.messenger.AlkuGramConfig.iosHeader()) {
+            alkuStoryItem = null;
+            if (myProfile) {
+                alkuStoryItem = menu.addItem(alku_add_story, org.telegram.ui.AlkuGram.AlkuGramHeaderButtons.Icon.addStory());
+                alkuStoryItem.setContentDescription(getString(R.string.AddStory));
+            }
             // iOS: "Edit" is a glass text capsule, not a pencil.
             final LocaleController.LocaleInfo alkuLocale = LocaleController.getInstance().getCurrentLocaleInfo();
             editItem = menu.addItem(myProfile ? edit_profile : edit_channel, alkuLocale != null && alkuLocale.shortName != null && alkuLocale.shortName.startsWith("ru") ? "Изм." : LocaleController.getString(R.string.Edit));
@@ -4836,7 +4889,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 t.setAllCaps(false);
                 t.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
                 t.setGravity(Gravity.CENTER);
-                t.setPadding(dp(16), 0, dp(16), 0);
+                // with the pill's own padding, 13 from its edges
+                t.setPadding(dp(3), 0, dp(3), 0);
                 // 13.2 glass header already draws the glass button behind menu items.
                 final ViewGroup.LayoutParams lp = t.getLayoutParams();
                 if (lp instanceof FrameLayout.LayoutParams) {
@@ -5018,6 +5072,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         // the cards: white, or the background through a colour matrix
         listView.setSectionsBackgroundDrawer((canvas, rect, topRadius, bottomRadius, alpha) ->
             drawBackdropCard(canvas, listView, rect, topRadius, bottomRadius, alpha));
+        if (alkuIosRows()) {
+            listView.addItemDecoration(new AlkuInfoRowLines());
+        }
         listView.setVerticalScrollBarEnabled(false);
         final IBlur3Capture listViewCapture = new ViewGroupPartRenderer(listView, (ViewGroup) fragmentView, (canvas, child, drawingTime) -> {
             if (child == sharedMediaLayout) {
@@ -5137,9 +5194,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     final long selfId = getUserConfig().getClientUserId();
                     BotStarsController.getInstance(currentAccount).getConnectedBot(getContext(), selfId, userId, connectedBot -> {
                         if (connectedBot == null) {
-                            ChannelAffiliateProgramsFragment.showConnectAffiliateAlert(context, currentAccount, userInfo.starref_program, getUserConfig().getClientUserId(), resourcesProvider, false);
+                            ChannelAffiliateProgramsFragment.showConnectAffiliateAlert(context, currentAccount, userInfo.starref_program, getUserConfig().getClientUserId(), getResourceProvider(), false);
                         } else {
-                            ChannelAffiliateProgramsFragment.showShareAffiliateAlert(context, currentAccount, connectedBot, selfId, resourcesProvider);
+                            ChannelAffiliateProgramsFragment.showShareAffiliateAlert(context, currentAccount, connectedBot, selfId, getResourceProvider());
                         }
                     });
                 } else if (user != null && user.bot_can_edit) {
@@ -5189,11 +5246,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         reportReactionMessageId = 0;
                         updateListAnimated(false);
 
-                        final Bulletin.LottieLayout layout = new Bulletin.LottieLayout(getContext(), resourcesProvider);
+                        final Bulletin.LottieLayout layout = new Bulletin.LottieLayout(getContext(), getResourceProvider());
                         layout.setAnimation(R.raw.chats_infotip);
                         layout.textView.setText(LocaleController.getString(R.string.ReactionDeleteSent));
                         BulletinFactory.of(ProfileActivity.this).create(layout, Bulletin.DURATION_SHORT).show();
-                    }, resourcesProvider
+                    }, getResourceProvider()
                 );
 
                 TextView button = (TextView) dialog.getButton(DialogInterface.BUTTON_POSITIVE);
@@ -5201,7 +5258,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     ThemeBind.textColor(button, Theme.key_text_RedBold);
                 }
             } else if (position == reportReactionRow) {
-                AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+                AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
                 builder.setTitle(LocaleController.getString(R.string.ReportReaction2));
                 builder.setMessage(LocaleController.getString(R.string.ReportAlertReaction));
 
@@ -5210,7 +5267,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (chat != null && ChatObject.canBlockUsers(chat)) {
                     LinearLayout linearLayout = new LinearLayout(getParentActivity());
                     linearLayout.setOrientation(LinearLayout.VERTICAL);
-                    cells[0] = new CheckBoxCell(getParentActivity(), 1, resourcesProvider);
+                    cells[0] = new CheckBoxCell(getParentActivity(), 1, getResourceProvider());
                     cells[0].setBackgroundDrawable(Theme.getSelectorDrawable(false));
                     cells[0].setText(LocaleController.getString(R.string.BanUser), "", true, false);
                     cells[0].setPadding(LocaleController.isRTL ? AndroidUtilities.dp(16) : AndroidUtilities.dp(8), 0, LocaleController.isRTL ? AndroidUtilities.dp(8) : AndroidUtilities.dp(16), 0);
@@ -5237,7 +5294,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
                     reportReactionMessageId = 0;
                     updateListAnimated(false);
-                    BulletinFactory.of(ProfileActivity.this).createReportSent(resourcesProvider).show();
+                    BulletinFactory.of(ProfileActivity.this).createReportSent(getResourceProvider()).show();
                 });
                 builder.setNegativeButton(LocaleController.getString(R.string.Cancel), (dialog, which) -> {
                     dialog.dismiss();
@@ -5252,7 +5309,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 args.putInt("chat_id", DialogObject.getEncryptedChatId(dialogId));
                 presentFragment(new IdenticonActivity(args));
             } else if (position == settingsTimerRow) {
-                showDialog(AlertsCreator.createTTLAlert(getParentActivity(), currentEncryptedChat, resourcesProvider).create());
+                showDialog(AlertsCreator.createTTLAlert(getParentActivity(), currentEncryptedChat, getResourceProvider()).create());
             } else if (position == notificationsRow) {
                 onNotificationsClicked(false, x, y, view);
 
@@ -5354,7 +5411,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             } else if (position == devicesRow) {
                 presentFragment(new SessionsActivity(0));
             } else if (position == questionRow) {
-                showDialog(AlertsCreator.createSupportAlert(ProfileActivity.this, resourcesProvider));
+                showDialog(AlertsCreator.createSupportAlert(ProfileActivity.this, getResourceProvider()));
             } else if (position == faqRow) {
                 Browser.openUrl(getParentActivity(), LocaleController.getString(R.string.TelegramFaqUrl));
             } else if (position == policyRow) {
@@ -5369,7 +5426,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (getParentActivity() == null) {
                     return;
                 }
-                AlertDialog.Builder builder1 = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+                AlertDialog.Builder builder1 = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
                 builder1.setMessage(LocaleController.getString(R.string.AreYouSure));
                 builder1.setTitle(LocaleController.getString(R.string.AppName));
                 builder1.setPositiveButton(LocaleController.getString(R.string.OK), (dialogInterface, i) -> {
@@ -5492,7 +5549,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (position == versionRow) {
                     pressCount++;
                     if (pressCount >= 2 || BuildVars.DEBUG_PRIVATE_VERSION) {
-                        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+                        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
                         builder.setTitle(getString(R.string.DebugMenu));
                         CharSequence[] items;
                         items = new CharSequence[]{
@@ -5768,7 +5825,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                     }
                                 });
                             } else if (which == 21) {
-                                AlertDialog.Builder builder2 = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+                                AlertDialog.Builder builder2 = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
                                 builder2.setTitle("Force performance class");
                                 int currentClass = SharedConfig.getDevicePerformanceClass();
                                 int trueClass = SharedConfig.measureDevicePerformanceClass();
@@ -5926,7 +5983,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (searchAdapter.isSearchWas() || searchAdapter.recentSearches.isEmpty()) {
                     return false;
                 }
-                AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+                AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
                 builder.setTitle(LocaleController.getString(R.string.ClearSearchAlertTitle));
                 builder.setMessage(LocaleController.getString(R.string.ClearSearchAlert));
                 builder.setPositiveButton(LocaleController.getString(R.string.ClearButton), (dialogInterface, i) -> searchAdapter.clearRecent());
@@ -6117,10 +6174,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     }
                     canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (0xFF * headerTitlesAlpha), Canvas.ALL_SAVE_FLAG);
                     final boolean result = super.drawChild(canvas, child, drawingTime);
+                    if (child == nameTextView && !alkuNameFlying) {
+                        alkuDrawNameLines(canvas);
+                    }
                     canvas.restore();
                     return result;
                 }
-                return super.drawChild(canvas, child, drawingTime);
+                final boolean result = super.drawChild(canvas, child, drawingTime);
+                if (child == nameTextView && !alkuNameFlying) {
+                    alkuDrawNameLines(canvas);
+                }
+                return result;
             }
 
             @Override
@@ -6213,7 +6277,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         Bulletin bulletin = BulletinFactory.of(ProfileActivity.this).createContainsEmojiBulletin(document, BulletinFactory.CONTAINS_EMOJI_IN_TOPIC, set -> {
                             ArrayList<TLRPC.InputStickerSet> inputSets = new ArrayList<>(1);
                             inputSets.add(set);
-                            EmojiPacksAlert alert = new EmojiPacksAlert(ProfileActivity.this, getParentActivity(), resourcesProvider, inputSets);
+                            EmojiPacksAlert alert = new EmojiPacksAlert(ProfileActivity.this, getParentActivity(), getResourceProvider(), inputSets);
                             showDialog(alert);
                         });
                         if (bulletin != null) {
@@ -6336,6 +6400,24 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         nameTextView = new SimpleTextView(context) {
             @Override
+            public void invalidate() {
+                super.invalidate();
+                alkuInvalidateNameLines();
+            }
+
+            @Override
+            public void invalidate(Rect dirty) {
+                super.invalidate(dirty);
+                alkuInvalidateNameLines();
+            }
+
+            @Override
+            public void setAlpha(float alpha) {
+                super.setAlpha(alpha);
+                alkuInvalidateNameLines();
+            }
+
+            @Override
             public void setTextColor(int color) {
                 // the color of the header's state; over the glass of the hidden avatar the simple screens' title
                 nameTextColor = color;
@@ -6360,9 +6442,48 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
 
             @Override
+            public boolean onTouchEvent(MotionEvent event) {
+                if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                    alkuTouchX = alkuTouchY = 0;
+                    if (getRightDrawable() != null && alkuNameLinesShown() > 0.5f) {
+                        // the icon beside the two lines, in the view's coordinates
+                        final float x = getPivotX() + (alkuNameIconX() - getX() - getPivotX()) / getScaleX();
+                        final float y = getPivotY() + (alkuNameIconY() - getY() - getPivotY()) / getScaleY();
+                        if (Math.abs(event.getX() - x) < dp(20) && Math.abs(event.getY() - y) < dp(20)) {
+                            alkuTouchX = getRightDrawableX() - x;
+                            alkuTouchY = getRightDrawableY() - y;
+                        }
+                    }
+                }
+                if (alkuTouchX == 0 && alkuTouchY == 0) {
+                    return super.onTouchEvent(event);
+                }
+                event.offsetLocation(alkuTouchX, alkuTouchY);
+                final boolean result = super.onTouchEvent(event);
+                event.offsetLocation(-alkuTouchX, -alkuTouchY);
+                return result;
+            }
+
+            private float alkuTouchX, alkuTouchY;
+
+            @Override
             protected void onDraw(Canvas canvas) {
                 final int wasRightDrawableX = getRightDrawableX();
-                super.onDraw(canvas);
+                final float lines = alkuNameLinesShown();
+                if (lines <= 0f) {
+                    super.onDraw(canvas);
+                } else {
+                    // the two lines are drawn by the parent: this view's layer clips to its bounds.
+                    // Fully in two lines, the one line is still laid out: it places the icons
+                    if (lines >= 1f) {
+                        canvas.save();
+                        canvas.clipRect(0, 0, 0, 0);
+                    } else {
+                        canvas.saveLayerAlpha(0, 0, getWidth(), getHeight(), (int) (0xFF * (1f - lines)), Canvas.ALL_SAVE_FLAG);
+                    }
+                    super.onDraw(canvas);
+                    canvas.restore();
+                }
                 if (wasRightDrawableX != getRightDrawableX()) {
                     updateCollectibleHint();
                 }
@@ -6428,6 +6549,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         onlineTextView.setGravity(Gravity.LEFT);
         onlineTextView.setPivotX(dp(8));
         onlineTextView.setPivotY(dp(8));
+        onlineTextView.setScaleX(alkuOnlineScale());
+        onlineTextView.setScaleY(alkuOnlineScale());
         onlineTextView.setPadding(AndroidUtilities.dp(4), AndroidUtilities.dp(2), AndroidUtilities.dp(4), AndroidUtilities.dp(2));
         onlineTextView.setFocusable(true);
         avatarContainer2.addView(onlineTextView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.LEFT | Gravity.TOP, 109 - 4, -2, 8 - 4, 0));
@@ -6483,9 +6606,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         giftsView = new ProfileGiftsView(context, currentAccount, getDialogId(), avatarContainer, avatarImage, resourcesProvider);
         giftsView.setBubbles(newDesign);
         avatarContainer2.addView(giftsView, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        if (org.telegram.messenger.AlkuGramConfig.iosHeader()) { // AlkuGram iOS: the gifts' orbit passes in front of the avatar
-            avatarContainer2.addView(giftsView.createOrbitFront(), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
-        }
+        // AlkuGram: the gifts' orbit passes in front of the avatar
+        avatarContainer2.addView(giftsView.createOrbitFront(), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         final View giftsFrontLayer = giftsView.getFrontLayer();
         if (giftsFrontLayer != null) {
             // the bubbles in front of the avatar: right above it, under the name
@@ -6587,7 +6709,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
         });
 
-        undoView = new UndoView(context, null, false, resourcesProvider);
+        undoView = new UndoView(context, null, false, getResourceProvider());
         frameLayout.addView(undoView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.BOTTOM | Gravity.LEFT, 8, 0, 8, 8));
 
         expandAnimator = ValueAnimator.ofFloat(0f, 1f);
@@ -7113,12 +7235,244 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
     }
 
+    // region AlkuGram: the iOS header's sizes (PeerInfoHeaderNode); collapsed, its texts are as large as Telegram's
+
+    private static float alkuAvatarDp() {
+        return org.telegram.messenger.AlkuGramConfig.iosHeader() ? 100f : 96f;
+    }
+
+    /** The status is 17 on the iPhone, its view's text 13.5. */
+    private static float alkuOnlineScale() {
+        return org.telegram.messenger.AlkuGramConfig.iosHeader() ? 17f / 13.5f : 1f;
+    }
+
+    private static float alkuOnlineScale(float diff) {
+        return 1f + (alkuOnlineScale() - 1f) * diff;
+    }
+
+    private CharSequence alkuNameScaleText;
+    private int alkuNameScaleSide, alkuNameScaleWidth;
+    private float alkuNameScaleValue = 1.12f;
+
+    /** The name is 28 on the iPhone, its view's text 17.5. A long one, two lines there, is shrunk to fit its line here. */
+    private float alkuNameScale() {
+        if (!org.telegram.messenger.AlkuGramConfig.iosHeader() || nameTextView == null) {
+            return 1.12f;
+        }
+        final CharSequence text = nameTextView.getText();
+        final int side = nameTextView.getSideDrawablesSize();
+        final int available = (AndroidUtilities.isTablet() ? dp(490) : AndroidUtilities.displaySize.x) - dp(18) * 2;
+        if (text != alkuNameScaleText || side != alkuNameScaleSide || available != alkuNameScaleWidth) {
+            alkuNameScaleText = text;
+            alkuNameScaleSide = side;
+            alkuNameScaleWidth = available;
+            final float width = side + dp(4) + (text == null ? 0 : android.text.Layout.getDesiredWidth(text, nameTextView.getPaint()));
+            alkuNameScaleValue = MathUtils.clamp(available / Math.max(1f, width), 1.12f, 28f / 17.5f);
+        }
+        return alkuNameScaleValue;
+    }
+
+    /** From under the avatar to the expanded name, beside its place in the collapsed header. */
+    private float alkuNameOffset() {
+        if (!org.telegram.messenger.AlkuGramConfig.iosHeader()) {
+            return dp(7);
+        }
+        // the middle of the iPhone's line (9 under the avatar, 33 high), whatever the scale
+        return dpf2(16.2f - 16.25f * alkuNameScale());
+    }
+
+    /** The avatar is 22 under the status bar on the iPhone, 35 here. */
+    private static int alkuAvatarLift() {
+        return org.telegram.messenger.AlkuGramConfig.iosHeader() ? dp(13) : 0;
+    }
+
+    /** The row of the buttons with its insets, 8 above and 12 below: the buttons are 58 on the iPhone. */
+    private static int alkuActionsHeight() {
+        return dp(org.telegram.messenger.AlkuGramConfig.iosHeader() ? 78 : 74);
+    }
+
+    // A long name is in two lines of 28 under the avatar. The view keeps its one line for the collapsed header and the
+    // photo; the two lines are drawn over it and cross-fade into it, so all its sizes and places stay as they are.
+
+    private static final float ALKU_NAME_ICON_SCALE = 1.25f;
+    private final android.text.TextPaint alkuNameLinesPaint = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private android.text.StaticLayout alkuNameLines;
+    private CharSequence alkuNameLinesText;
+    private int alkuNameLinesSide, alkuNameLinesAvailable;
+    private float alkuNameLinesWidth;
+    private float alkuNameLinesDiff;
+    /** What the second line adds to the header. */
+    private int alkuNameExtra;
+
+    private void alkuUpdateNameLines() {
+        if (!org.telegram.messenger.AlkuGramConfig.iosHeader() || nameTextView == null) {
+            return;
+        }
+        final CharSequence text = nameTextView.getText();
+        final int side = nameTextView.getSideDrawablesSize();
+        // PeerInfoHeaderNode: 36 at the sides, 20 more with a badge
+        final int available = (AndroidUtilities.isTablet() ? dp(490) : AndroidUtilities.displaySize.x) - dp(36) * 2 - (side > 0 ? dp(20) : 0);
+        if (text == alkuNameLinesText && side == alkuNameLinesSide && available == alkuNameLinesAvailable) {
+            return;
+        }
+        alkuNameLinesText = text;
+        alkuNameLinesSide = side;
+        alkuNameLinesAvailable = available;
+        alkuNameLines = null;
+        if (!TextUtils.isEmpty(text) && available > 0) {
+            alkuNameLinesPaint.setTextSize(dp(28));
+            alkuNameLinesPaint.setTypeface(AndroidUtilities.bold());
+            final CharSequence source = Emoji.replaceEmoji(text.toString(), alkuNameLinesPaint.getFontMetricsInt(), false);
+            if (android.text.Layout.getDesiredWidth(source, alkuNameLinesPaint) > available) {
+                final android.text.StaticLayout layout = org.telegram.ui.Components.StaticLayoutEx.createStaticLayout(source, alkuNameLinesPaint, available, android.text.Layout.Alignment.ALIGN_CENTER, 1f, 0f, false, TextUtils.TruncateAt.END, available, 2);
+                if (layout != null && layout.getLineCount() > 1) {
+                    alkuNameLines = layout;
+                    alkuNameLinesWidth = Math.max(layout.getLineWidth(0), layout.getLineWidth(1));
+                }
+            }
+        }
+        nameTextView.invalidate();
+
+        final int extra = alkuNameLines != null ? dp(33) : 0;
+        if (extra == alkuNameExtra) {
+            return;
+        }
+        final int oldHeight = getHeaderExtraHeight();
+        final boolean atRest = !isPulledDown && Math.abs(extraHeight - oldHeight) < 1f;
+        alkuNameExtra = extra;
+        if (listView == null) {
+            return;
+        }
+        if (!fragmentOpened) {
+            if (atRest && !openAnimationInProgress) {
+                extraHeight = getHeaderExtraHeight();
+            }
+            if (listView.getPaddingTop() == oldHeight) {
+                listView.setPadding(0, getHeaderExtraHeight(), 0, listView.getPaddingBottom());
+            }
+            return;
+        }
+        // renamed while open: the list's insets are measured again, and a header at rest gets its new height
+        lastMeasuredContentWidth = 0;
+        if (fragmentView != null) {
+            fragmentView.requestLayout();
+        }
+        if (atRest) {
+            listView.post(() -> {
+                final View first = layoutManager == null ? null : layoutManager.findViewByPosition(0);
+                if (first != null && !isPulledDown) {
+                    listView.scrollBy(0, first.getTop() - getHeaderExtraHeight());
+                }
+            });
+        }
+    }
+
+    private void alkuSetNameLinesDiff(float diff) {
+        alkuNameLinesDiff = diff;
+        if (alkuNameLines != null && nameTextView != null) {
+            // they are placed in the header, not in the view: any move of the view moves them in it
+            nameTextView.invalidate();
+        }
+    }
+
+    /** 1: two lines, 0: the view's own line (collapsed, or over the photo). */
+    private float alkuNameLinesShown() {
+        if (alkuNameLines == null || nameTextView == null || nameTextView.getScaleX() <= 0f) {
+            return 0f;
+        }
+        if (isPulledDown && (expandAnimator == null || !expandAnimator.isRunning())) {
+            return 0f;
+        }
+        return Utilities.clamp01((alkuNameLinesDiff - 0.7f) / 0.3f) * (1f - Utilities.clamp01(currentExpandAnimatorValue * 3f));
+    }
+
+    private static float alkuNameIconSpace(Drawable icon) {
+        return icon == null ? 0f : icon.getIntrinsicWidth() * ALKU_NAME_ICON_SCALE + dp(4);
+    }
+
+    /** The left of the name with its icons, centred in the header. */
+    private float alkuNameLinesLeft() {
+        return (listView.getMeasuredWidth() - alkuNameLinesWidth - alkuNameIconSpace(nameTextView.getLeftDrawable())
+            - alkuNameIconSpace(nameTextView.getRightDrawable()) - alkuNameIconSpace(nameTextView.getRightDrawable2())) / 2f;
+    }
+
+    /** From the middle of the first line to the middle of the two. */
+    private float alkuNameLinesMiddle() {
+        return (alkuNameLines.getHeight() - alkuNameLines.getLineBottom(0)) / 2f;
+    }
+
+    private float alkuNameIconX() {
+        return alkuNameLinesLeft() + alkuNameIconSpace(nameTextView.getLeftDrawable()) + alkuNameLinesWidth
+            + (alkuNameIconSpace(nameTextView.getRightDrawable()) + dp(4)) / 2f;
+    }
+
+    private float alkuNameIconY() {
+        final float line = nameTextView.getPaddingTop() + nameTextView.getTextHeight() / 2f;
+        return nameTextView.getY() + nameTextView.getPivotY() + (line - nameTextView.getPivotY()) * nameTextView.getScaleY() + alkuNameLinesMiddle();
+    }
+
+    private void alkuInvalidateNameLines() {
+        if (alkuNameLines != null && avatarContainer2 != null) {
+            avatarContainer2.invalidate();
+        }
+    }
+
+    /** In the coordinates of avatarContainer2, after the name's view. */
+    private void alkuDrawNameLines(Canvas canvas) {
+        final float alpha = alkuNameLinesShown() * (nameTextView == null ? 0f : nameTextView.getAlpha());
+        if (alpha <= 0f) {
+            return;
+        }
+        canvas.save();
+        // from the left of the block, the middle of its first line where the one line has its own
+        canvas.translate(alkuNameLinesLeft(), alkuNameIconY() - alkuNameLinesMiddle());
+        if (alpha < 1f) {
+            canvas.saveLayerAlpha(-dp(8), -dp(24), listView.getMeasuredWidth(), alkuNameLines.getHeight() + dp(8), (int) (0xFF * alpha), Canvas.ALL_SAVE_FLAG);
+        }
+        final float middle = alkuNameLinesMiddle();
+        float x = alkuDrawNameIcon(canvas, nameTextView.getLeftDrawable(), 0f, middle);
+        canvas.save();
+        canvas.translate(x - (alkuNameLines.getWidth() - alkuNameLinesWidth) / 2f, -alkuNameLines.getLineBottom(0) / 2f);
+        alkuNameLinesPaint.setColor(nameTextView.getTextPaint().getColor());
+        alkuNameLines.draw(canvas);
+        canvas.restore();
+        x += alkuNameLinesWidth + dp(4);
+        x = alkuDrawNameIcon(canvas, nameTextView.getRightDrawable(), x, middle);
+        alkuDrawNameIcon(canvas, nameTextView.getRightDrawable2(), x, middle);
+        if (alpha < 1f) {
+            canvas.restore();
+        }
+        canvas.restore();
+    }
+
+    private float alkuDrawNameIcon(Canvas canvas, Drawable icon, float x, float y) {
+        if (icon == null) {
+            return x;
+        }
+        // its bounds are the one line's: setting others would redraw the view again and again
+        final Rect bounds = icon.getBounds();
+        canvas.save();
+        canvas.translate(x, y - bounds.height() * ALKU_NAME_ICON_SCALE / 2f);
+        canvas.scale(ALKU_NAME_ICON_SCALE, ALKU_NAME_ICON_SCALE);
+        canvas.translate(-bounds.left, -bounds.top);
+        icon.draw(canvas);
+        canvas.restore();
+        return x + alkuNameIconSpace(icon);
+    }
+
+    /** The middle of the status text from its view's left, with the scale's pivot at 8. */
+    private static float alkuOnlineCenter(float center, float scale) {
+        return dp(8) * (1f - scale) + center * scale;
+    }
+
+    // endregion
+
     private int getHeaderOnlyExtraHeight() {
         // AlkuGram: without the actions row (iOS own profile) the song adds to the header instead of replacing space.
         if (getActionsExtraHeight(false) == 0) {
-            return dp(168f);
+            return dp(168f) - alkuAvatarLift() + alkuNameExtra;
         }
-        return dp(152f);
+        return dp(152f) - alkuAvatarLift() + alkuNameExtra;
     }
 
     private int getActionsExtraHeight() {
@@ -7129,7 +7483,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return 0;
         if (myProfile && org.telegram.messenger.AlkuGramConfig.iosHeader()) // AlkuGram iOS
             return withPills && (hasMusic || hasBalance) ? dp(25) : 0;
-        return dp(74 + (withPills && (hasMusic || hasBalance) ? 25 : 0));
+        return alkuActionsHeight() + dp(withPills && (hasMusic || hasBalance) ? 25 : 0);
     }
 
     private int getHeaderExtraHeight() {
@@ -7184,7 +7538,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         StoriesController storiesController = getMessagesController().getStoriesController();
-        storiesController.canSendStoryFor(getDialogId(), canSend -> {}, false, resourcesProvider);
+        storiesController.canSendStoryFor(getDialogId(), canSend -> {}, false, getResourceProvider());
     }
 
     private void updateAvatarRoundRadius() {
@@ -7243,9 +7597,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         } else {
                             getNotificationCenter().postNotificationName(NotificationCenter.peerSettingsDidLoad, userId);
                         }
-                    }, resourcesProvider);
+                    }, getResourceProvider());
                 } else {
-                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), resourcesProvider);
+                    AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
                     builder.setTitle(LocaleController.getString(R.string.BlockUser));
                     builder.setMessage(AndroidUtilities.replaceTags(formatString("AreYouSureBlockContact2", R.string.AreYouSureBlockContact2, ContactsController.formatName(user.first_name, user.last_name))));
                     builder.setPositiveButton(LocaleController.getString(R.string.BlockContact), (dialogInterface, i) -> {
@@ -7368,6 +7722,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         final int newTop = ActionBar.getCurrentActionBarHeight() + (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0);
         final float value = currentExpandAnimatorValue = AndroidUtilities.lerp(expandAnimatorValues, currentExpanAnimatorFracture = animatedFracture);
         checkPhotoDescriptionAlpha();
+        alkuSetNameLinesDiff(alkuNameLinesDiff);
 
         avatarContainer.setScaleX(avatarScale);
         avatarContainer.setScaleY(avatarScale);
@@ -7475,8 +7830,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         onlineTextView.setTextColor(ColorUtils.blendARGB(applyPeerColor(statusColor, true, online), 0xB3FFFFFF, value));
         if (extraHeight > getHeaderOnlyExtraHeight()) {
             nameTextView.setPivotY(AndroidUtilities.lerp(0, nameTextView.getMeasuredHeight(), value));
-            nameTextView.setScaleX(AndroidUtilities.lerp(1f + 0.12f * diff, 1.38f, value));
-            nameTextView.setScaleY(AndroidUtilities.lerp(1f + 0.12f * diff, 1.38f, value));
+            nameTextView.setScaleX(AndroidUtilities.lerp(1f + (alkuNameScale() - 1f) * diff, 1.38f, value));
+            nameTextView.setScaleY(AndroidUtilities.lerp(1f + (alkuNameScale() - 1f) * diff, 1.38f, value));
         }
         needLayoutText(Math.min(1f, diff));
 
@@ -7566,9 +7921,28 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             rect.set(nameTextView.getWidth() - 1, nameTextView.getHeight() / 2 - 1, nameTextView.getWidth() + 1, nameTextView.getHeight() / 2 + 1);
             return;
         }
+        if (alkuNameLinesShown() > 0.5f) {
+            final int half = dp(15), x = (int) alkuNameIconX(), y = (int) alkuNameIconY();
+            rect.set(x - half, y - half, x + half, y + half);
+            return;
+        }
         rect.set(nameTextView.getRightDrawable().getBounds());
         rect.offset((int) (rect.centerX() * (nameTextView.getScaleX() - 1f)), 0);
         rect.offset((int) nameTextView.getX(), (int) nameTextView.getY());
+    }
+
+    private void alkuOpenStoryRecorder() {
+        getMessagesController().getMainSettings().edit().putBoolean("story_keep", true).apply();
+        final AlertDialog progressDialog = new AlertDialog(getContext(), AlertDialog.ALERT_TYPE_SPINNER, getResourceProvider());
+        progressDialog.showDelayed(200);
+        MessagesController.getInstance(currentAccount).getStoriesController().canSendStoryFor(getDialogId(), aBoolean -> {
+            progressDialog.dismiss();
+            if (aBoolean) {
+                StoryRecorder.getInstance(getParentActivity(), getCurrentAccount())
+                    .selectedPeerId(getDialogId())
+                    .open(null);
+            }
+        }, true, getResourceProvider());
     }
 
     private void onNotificationsClicked(boolean fromActions, float x, float y, View view) {
@@ -7815,7 +8189,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         int ecenter = AndroidUtilities.rectTmp2.centerX();
         xoff = MathUtils.clamp(ecenter - popupWidth / 2, 0, AndroidUtilities.displaySize.x - popupWidth);
         ecenter -= xoff;
-        SelectAnimatedEmojiDialog popupLayout = new SelectAnimatedEmojiDialog(this, getContext(), true, Math.max(0, ecenter), currentChat == null ? SelectAnimatedEmojiDialog.TYPE_EMOJI_STATUS : SelectAnimatedEmojiDialog.TYPE_EMOJI_STATUS_CHANNEL, true, resourcesProvider, topMarginDp) {
+        SelectAnimatedEmojiDialog popupLayout = new SelectAnimatedEmojiDialog(this, getContext(), true, Math.max(0, ecenter), currentChat == null ? SelectAnimatedEmojiDialog.TYPE_EMOJI_STATUS : SelectAnimatedEmojiDialog.TYPE_EMOJI_STATUS_CHANNEL, true, getResourceProvider(), topMarginDp) {
             @Override
             protected boolean willApplyEmoji(View view, Long documentId, TLRPC.Document document, TL_stars.TL_starGiftUnique gift, Integer until) {
                 if (gift != null) {
@@ -7837,7 +8211,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     final TL_stars.SavedStarGift savedStarGift = StarsController.getInstance(currentAccount).findUserStarGift(gift.id);
                     if (savedStarGift != null && MessagesController.getGlobalMainSettings().getInt("statusgiftpage", 0) < 2) {
                         MessagesController.getGlobalMainSettings().edit().putInt("statusgiftpage", MessagesController.getGlobalMainSettings().getInt("statusgiftpage", 0) + 1).apply();
-                        new StarGiftSheet(getContext(), currentAccount, UserConfig.getInstance(currentAccount).getClientUserId(), resourcesProvider)
+                        new StarGiftSheet(getContext(), currentAccount, UserConfig.getInstance(currentAccount).getClientUserId(), getResourceProvider())
                                 .set(savedStarGift, null)
                                 .setupWearPage()
                                 .show();
@@ -8313,7 +8687,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 bg = ((RecyclerListView) view.getParent()).getClipBackground(view);
             }
 
-            ItemOptions.makeOptions(this, view)
+            alkuMakeOptions(view)
                     .setScrimViewBackground(bg)
                     .setLongPressSelectionEnabled(false)
                     .addIf(!self, R.drawable.msg_discussion, getString(R.string.SendMessage), () -> {
@@ -8321,13 +8695,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     })
                     .addGapIf(!self && (canEditAdmin || canEditTag || canRestrict || allowKick))
                     .addIf(canEditTag, !isAdmin && TextUtils.isEmpty(rank) ? R.drawable.menu_tag_plus : R.drawable.menu_tag_edit, getString(isAdmin ? R.string.EditAdminTag : TextUtils.isEmpty(rank) ? R.string.AddMemberTag : R.string.EditMemberTag), () -> {
-                        TagEditCell.showSheet(getContext(), currentAccount, getDialogId(), user, rank, isAdmin, isOwner, resourcesProvider);
+                        TagEditCell.showSheet(getContext(), currentAccount, getDialogId(), user, rank, isAdmin, isOwner, getResourceProvider());
                     })
                     .addIf(canEditAdmin, R.drawable.msg_admins, editingAdmin ? LocaleController.getString(R.string.EditAdminRights) : LocaleController.getString(R.string.SetAsAdmin), () -> openRightsEdit.run(0))
                     .addIf(canRestrict, R.drawable.msg_permissions, LocaleController.getString(R.string.ChangePermissions), () -> {
                         if (channelParticipant instanceof TLRPC.TL_channelParticipantAdmin || participant instanceof TLRPC.TL_chatParticipantAdmin) {
                             showDialog(
-                                    new AlertDialog.Builder(getParentActivity(), resourcesProvider)
+                                    new AlertDialog.Builder(getParentActivity(), getResourceProvider())
                                             .setTitle(LocaleController.getString(R.string.AppName))
                                             .setMessage(formatString(R.string.AdminWillBeRemoved, ContactsController.formatName(user.first_name, user.last_name)))
                                             .setPositiveButton(LocaleController.getString(R.string.OK), (dialog, which) -> openRightsEdit.run(1))
@@ -8513,7 +8887,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             final CharSequence[] alkuCardTextRef = {alkuCardTextFor.run(alkuRateSupported ? org.telegram.messenger.AlkuGramPurchaseRate.cached(info.purchase_date) : null)};
                             final String[] alkuNoteRef = new String[1];
                             final CharSequence alkuCardText = alkuCardTextRef[0];
-                            final Bulletin alkuCard = BulletinFactory.of(shareAlert.bulletinContainer2, resourcesProvider)
+                            final Bulletin alkuCard = BulletinFactory.of(shareAlert.bulletinContainer2, getResourceProvider())
                                     .createImageBulletin(R.drawable.filled_username, alkuCardText)
                                     .setOnClickListener(v -> {
                                         Bulletin.hideVisible();
@@ -8586,7 +8960,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 try {
                     android.content.ClipboardManager clipboard = (android.content.ClipboardManager) ApplicationLoader.applicationContext.getSystemService(Context.CLIPBOARD_SERVICE);
                     String text = "@" + username;
-                    BulletinFactory.of(this).createCopyBulletin(LocaleController.getString(R.string.UsernameCopied), resourcesProvider).show();
+                    BulletinFactory.of(this).createCopyBulletin(LocaleController.getString(R.string.UsernameCopied), getResourceProvider()).show();
                     android.content.ClipData clip = android.content.ClipData.newPlainText("label", text);
                     clipboard.setPrimaryClip(clip);
                 } catch (Exception e) {
@@ -8620,7 +8994,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 return true;
             }
 
-            final ItemOptions o = ItemOptions.makeOptions(this, view);
+            final ItemOptions o = alkuMakeOptions(view);
             o.setScrimViewBackground(listView.getClipBackground(view));
             o.setLongPressSelectionEnabled(false);
             if (position == phoneRow) {
@@ -8668,7 +9042,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     spanned.replace(lastIndex, lastIndex + 1, "");
                     spanned.replace(startIndex, startIndex + 1, "");
                     spanned.setSpan(new TypefaceSpan(AndroidUtilities.bold()), startIndex, lastIndex - 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    spanned.setSpan(new ForegroundColorSpanThemable(Theme.key_windowBackgroundWhiteValueText, resourcesProvider), startIndex, lastIndex - 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    spanned.setSpan(new ForegroundColorSpanThemable(Theme.key_windowBackgroundWhiteValueText, getResourceProvider()), startIndex, lastIndex - 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 }
                 o.addGap().addText(spanned, 13, dp(200));
                 if (o.getLastView() instanceof TextView) {
@@ -8716,7 +9090,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     return;
                 }
 
-                ItemOptions.makeOptions(this, view)
+                alkuMakeOptions(view)
                     .setScrimViewBackground(listView.getClipBackground(view))
                     .setLongPressSelectionEnabled(false)
                     .add(R.drawable.msg_copy, getString(R.string.Copy), () -> {
@@ -8777,7 +9151,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             } else return true;
 
             AtomicReference<ActionBarPopupWindow> popupWindowRef = new AtomicReference<>();
-            ActionBarPopupWindow.ActionBarPopupWindowLayout popupLayout = new ActionBarPopupWindow.ActionBarPopupWindowLayout(getContext(), R.drawable.popup_fixed_alert, resourcesProvider) {
+            ActionBarPopupWindow.ActionBarPopupWindowLayout popupLayout = new ActionBarPopupWindow.ActionBarPopupWindowLayout(getContext(), R.drawable.popup_fixed_alert, getResourceProvider()) {
                 Path path = new Path();
 
                 @Override
@@ -9015,7 +9389,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             simpleActionBar.setBackButtonImage(R.drawable.outline_header_qr_24);
             simpleActionBar.setBackButtonContentDescription(getString(R.string.QrCode));
         } else {
-            simpleActionBar.setBackButtonImage(R.drawable.ic_ab_back);
+            simpleActionBar.setBackButtonImage(org.telegram.messenger.AlkuGramConfig.iosDesign ? R.drawable.alkugram_ios_back : R.drawable.ic_ab_back);
         }
         simpleActionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
@@ -9055,7 +9429,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (!hasMainTabs) {
             final View backButton = simpleActionBar.getBackButton();
             backButton.setOnLongClickListener(e -> {
-                ActionBarPopupWindow menu = BackButtonMenu.show(this, backButton, getDialogId(), getTopicId(), resourcesProvider);
+                ActionBarPopupWindow menu = BackButtonMenu.show(this, backButton, getDialogId(), getTopicId(), getResourceProvider());
                 if (menu != null) {
                     menu.setOnDismissListener(() -> dimBehindView(false));
                     dimBehindView(backButton, 0.3f);
@@ -9102,6 +9476,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         setHeaderItemShown(videoCallItem, profile && !photo && videoCallItemVisible, animated);
         // the edit stays: nothing else over the photo opens it (a bot, a channel, a group)
         setHeaderItemShown(editItem, profile && editItemVisible, animated);
+        setHeaderItemShown(alkuStoryItem, profile && editItemVisible, animated);
         // the media's ⋮ takes the place of the profile's ⋮ (both the last in the pill): the same button, nothing to animate
         final boolean optionsSwap = sharedMediaLayout != null && sharedMediaLayout.hasSimpleOptions() && !sharedMediaLayout.isReordering();
         setHeaderItemShown(otherItem, profile, animated && !optionsSwap);
@@ -9160,6 +9535,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         simpleActionBar.setButtonsGlass(buttonsGlass.headerFactory);
         simpleActionBar.setMenuGlassStroke(false);
         glass.setViews(contentView, simpleActionBar, resourcesProvider);
+        // AlkuGram: the menus' text is the theme's, so their glass is too
+        simpleActionBar.setMenuGlassColorProvider(BlurredBackgroundProviderImpl.simpleActionBar(getResourceProvider()));
         simpleActionBar.setMenuGlass(buttonsGlass.menuFactory, buttonsGlass.menuSource);
         simpleActionBar.setBackground(null);
         headerMenuGlassColors = BlurredBackgroundProviderImpl.simpleActionBar(resourcesProvider);
@@ -9595,6 +9972,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             backwardInitialValues[6] = showStatusButton.getAlpha();
         }
         backwardInitialValues[7] = nameTextView.getScaleX();
+        alkuBackwardOnlineScale = onlineTextView.getScaleX();
         backwardInitialValues[8] = nameTextView.getTranslationY();
         backwardInitialValues[9] = onlineTextView.getTranslationY();
         backwardInitialValues[10] = nameTextView.getLayoutParams().width;
@@ -9604,6 +9982,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         backwardInitialValues[12] = nameTextView.getTranslationX();
         backwardInitialValues[13] = onlineTextView.getTranslationX();
     }
+
+    private float alkuBackwardOnlineScale = 1f;
 
     private void backwardAnimationLayout() {
         if (backwardInitialValues == null) return;
@@ -9691,7 +10071,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         this.onlineX = onlineX;
         nameTextView.setScaleX(nameScale);
         nameTextView.setScaleY(nameScale);
-        final float onlineScale = AndroidUtilities.lerp(getPreviousHeaderTextScale(PREVIOUS_HEADER_SUBTITLE), 1f, backwardDiff);
+        final float onlineScale = AndroidUtilities.lerp(getPreviousHeaderTextScale(PREVIOUS_HEADER_SUBTITLE), alkuBackwardOnlineScale, backwardDiff);
         onlineTextView.setScaleX(onlineScale);
         onlineTextView.setScaleY(onlineScale);
         updateCollectibleHint();
@@ -9782,6 +10162,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private void needLayout(boolean animated) {
         // the capture records the header's images where they are
         glassEngine.invalidate();
+        alkuUpdateNameLines();
         final int newTop = (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0) + ActionBar.getCurrentActionBarHeight();
         final float diff = calculateHeaderExtraDiff();
         boolean textMeasured = false;
@@ -9805,8 +10186,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         if (avatarContainer != null && !isFragmentOpened && openAnimationInProgress) {
             backwardAnimationLayout();
+            alkuSetNameLinesDiff(Math.min(alkuNameLinesDiff, Utilities.clamp01(extraHeight / backwardTransitionFromExtraHeight)));
             return;
         }
+        alkuSetNameLinesDiff(openAnimationInProgress ? playProfileAnimation == 2 ? 0f : Math.min(diff, avatarAnimationProgress) : diff);
 
         final int headerExtraHeight = getHeaderExtraHeight();
 
@@ -9823,7 +10206,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             float endNameY =
                 (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0)
                 + ActionBar.getCurrentActionBarHeight() / 2f * (1f + diff)
-                - dp(21)
+                - dp(21) - alkuAvatarLift() * diff
                 + actionBar.getTranslationY();
 
             if (!openAnimationInProgress) {
@@ -9831,7 +10214,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 float startY =
                     (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0)
                         + ActionBar.getCurrentActionBarHeight()
-                        - dp(21)
+                        - dp(21) - alkuAvatarLift()
                         + actionBar.getTranslationY();
                 avatarY = lerp(endY, startY, diff);
             } else {
@@ -9841,7 +10224,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             float h = openAnimationInProgress ? initialAnimationExtraHeight : extraHeight;
             if (h > headerExtraHeight || isPulledDown) {
                 expandProgress = Math.max(0f, Math.min(1f, (h - headerExtraHeight) / (listView.getMeasuredWidth() - newTop - getHeaderOnlyExtraHeight())));
-                avatarScale = lerp(96 / 42f, 138 / 42f, Math.min(1f, expandProgress * 3f)) / 100f * 42f;
+                avatarScale = lerp(alkuAvatarDp() / 42f, 138 / 42f, Math.min(1f, expandProgress * 3f)) / 100f * 42f;
                 pullUpProgress = 0.0f;
 
                 if (storyView != null) {
@@ -10096,11 +10479,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 updateCollectibleHint();
             } else if (h <= headerExtraHeight) {
                 if (openAnimationInProgress) {
-                    avatarScale = lerp(42, 96, diff) / 100f;
+                    avatarScale = lerp(42f, alkuAvatarDp(), diff) / 100f;
                     pullUpProgress = 0.0f;
                 } else {
                     final float intoSize = avatarGooey != null ? avatarGooey.getHiddenAvatarSizeDp() : 24f;
-                    avatarScale = lerp(intoSize, 96, diff) / 100f;
+                    avatarScale = lerp(intoSize, alkuAvatarDp(), diff) / 100f;
                     pullUpProgress = 1.0f - diff;
                 }
 
@@ -10118,7 +10501,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (giftsView != null) {
                     giftsView.setCollapseProgress(diff, openAnimationInProgress);
                 }
-                final float nameScale = openAnimationInProgress ? AndroidUtilities.lerp(getPreviousHeaderTextScale(PREVIOUS_HEADER_TITLE), 1.12f, diff) : 1.0f + 0.12f * diff;
+                final float nameScale = openAnimationInProgress ? AndroidUtilities.lerp(getPreviousHeaderTextScale(PREVIOUS_HEADER_TITLE), alkuNameScale(), diff) : 1.0f + (alkuNameScale() - 1f) * diff;
                 if (expandAnimator == null || !expandAnimator.isRunning()) {
                     avatarContainer.setScaleX(avatarScale);
                     avatarContainer.setScaleY(avatarScale);
@@ -10142,8 +10525,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     expandAnimator.addListener(resetListener);
                 }
                 final float avatarBottom = (float) Math.floor(endNameY) + (avatarContainer.getHeight() * avatarContainer.getScaleY() + dpf2(8)) * (openAnimationInProgress ? avatarAnimationProgress : diff);
-                nameY = avatarBottom + dp(1.3f) + dp(7) * diff + titleAnimationsYDiff * (1f - avatarAnimationProgress);
-                onlineY = avatarBottom + dp(24) + (float) Math.floor(11 * AndroidUtilities.density) * diff;
+                nameY = avatarBottom + dp(1.3f) + alkuNameOffset() * diff + titleAnimationsYDiff * (1f - avatarAnimationProgress);
+                onlineY = avatarBottom + dp(24) + ((float) Math.floor(11 * AndroidUtilities.density) + alkuNameExtra) * diff;
                 final float minimizedX = openAnimationInProgress ? (prevAvatarTranslation - dp(109) + dp(48)) : -dpf2(42 + 4);
 
                 if (showStatusButton != null) {
@@ -10153,7 +10536,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 int viewportWidth = listView.getMeasuredWidth();
                 nameTextView.setScaleX(nameScale);
                 nameTextView.setScaleY(nameScale);
-                final float onlineScale = openAnimationInProgress ? AndroidUtilities.lerp(getPreviousHeaderTextScale(PREVIOUS_HEADER_SUBTITLE), 1f, diff) : 1f;
+                final float onlineScale = openAnimationInProgress ? AndroidUtilities.lerp(getPreviousHeaderTextScale(PREVIOUS_HEADER_SUBTITLE), alkuOnlineScale(), diff) : alkuOnlineScale(diff);
                 onlineTextView.setScaleX(onlineScale);
                 onlineTextView.setScaleY(onlineScale);
                 textMeasured = true;
@@ -10164,7 +10547,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 final FrameLayout.LayoutParams params2 = (FrameLayout.LayoutParams) onlineTextView.getLayoutParams();
                 final float onlineMaxWidth = params2.width;
                 final float onlinePadding = !hasFallbackPhoto && onlineTextView.getExactWidth() <= onlineMaxWidth - onlineTextView.getPaddingLeft() - onlineTextView.getPaddingRight() ? onlineTextView.getPaddingLeft() : 0;
-                float onlineX = viewportWidth / 2f - (params2.leftMargin + onlinePadding + Math.min(onlineTextView.getExactWidth(), onlineMaxWidth) * 0.5f);
+                float onlineX = viewportWidth / 2f - (params2.leftMargin + alkuOnlineCenter(onlinePadding + Math.min(onlineTextView.getExactWidth(), onlineMaxWidth) * 0.5f, onlineScale));
 
                 this.nameX = nameX;
                 this.onlineX = onlineX;
@@ -10205,7 +10588,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         }
         if (topView != null) {
             topView.backgroundGradientMatrix.setTranslate(0f, avatarY - topView.backgroundGradientY);
-            if (topView.backgroundGradient != null) {
+            if (topView.backgroundGradient != null && alkuBackdrop == null) {
                 topView.backgroundGradient.setLocalMatrix(topView.backgroundGradientMatrix);
             }
             topView.invalidate();
@@ -10219,7 +10602,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         float endNameY =
             (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0)
                 + ActionBar.getCurrentActionBarHeight()
-                - dp(21)
+                - dp(21) - alkuAvatarLift()
                 + actionBar.getTranslationY();
 
         avatarY = endNameY;
@@ -10231,11 +10614,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
         needLayoutText(1f);
 
-        float nameScale = 1.0f + 0.12f;
+        float nameScale = alkuNameScale();
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) nameTextView.getLayoutParams();
         nameX = listView.getMeasuredWidth() / 2f - (params.leftMargin + nameTextView.getExactWidth() * nameScale * 0.5f);
         params = (FrameLayout.LayoutParams) onlineTextView.getLayoutParams();
-        onlineX = listView.getMeasuredWidth() / 2f - (params.leftMargin + (hasFallbackPhoto ? 0 : onlineTextView.getPaddingLeft()) + onlineTextView.getExactWidth() * 0.5f);
+        onlineX = listView.getMeasuredWidth() / 2f - (params.leftMargin + alkuOnlineCenter((hasFallbackPhoto ? 0 : onlineTextView.getPaddingLeft()) + onlineTextView.getExactWidth() * 0.5f, alkuOnlineScale()));
         onlineTextRatingPadding = hasFallbackPhoto ? 0 : onlineTextView.getPaddingLeft();
 
         if (playProfileAnimation != 2)
@@ -10286,19 +10669,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         float scale;
         float expand = Math.max(0f, Math.min(1f, (extraHeight - getHeaderExtraHeight()) / (listView.getMeasuredWidth() - newTop - getHeaderOnlyExtraHeight())));
         if (extraHeight < getHeaderExtraHeight() && expand < 0.33f) {
-            scale = (24 + (54f + (42 - 24)) * diff) / 42.0f;
+            scale = (24 + (alkuAvatarDp() - 24) * diff) / 42.0f;
         } else {
-            scale = AndroidUtilities.lerp((42f + 54f) / 42f, (42f + 42f + 54f) / 42f, Math.min(1f, expand * 3f));
+            scale = AndroidUtilities.lerp(alkuAvatarDp() / 42f, (42f + 42f + 54f) / 42f, Math.min(1f, expand * 3f));
         }
 
         float endNameY = (actionBar.getOccupyStatusBar() ? AndroidUtilities.statusBarHeight : 0)
                 + ActionBar.getCurrentActionBarHeight() / 2f * (1f + diff)
-                - 21 * AndroidUtilities.density
+                - 21 * AndroidUtilities.density - alkuAvatarLift() * diff
                 + actionBar.getTranslationY();
 
         float avatarBottom = (float) Math.floor(endNameY) + (AndroidUtilities.dp(42) * scale + dpf2(8)) * diff;
-        nameY = avatarBottom + AndroidUtilities.dp(1.3f) + AndroidUtilities.dp(7) * diff;
-        onlineY = avatarBottom + AndroidUtilities.dp(24) + (float) Math.floor(11 * AndroidUtilities.density) * diff;
+        nameY = avatarBottom + AndroidUtilities.dp(1.3f) + alkuNameOffset() * diff;
+        onlineY = avatarBottom + AndroidUtilities.dp(24) + ((float) Math.floor(11 * AndroidUtilities.density) + alkuNameExtra) * diff;
     }
 
     public RecyclerListView getListView() {
@@ -10326,16 +10709,17 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (extraHeight > getHeaderExtraHeight() || expandAnimator != null && expandAnimator.isRunning()) {
             minScale = maxScale = nameTextView.getScaleX();
         } else if (diff >= 1f){
-            minScale = maxScale = Math.max(nameTextView.getScaleX(), 1.12f);
+            minScale = maxScale = Math.max(nameTextView.getScaleX(), alkuNameScale());
         } else {
             minScale = 1f;
-            maxScale = 1.12f;
+            maxScale = alkuNameScale();
         }
 
         int viewWidth = AndroidUtilities.isTablet() ? AndroidUtilities.dp(490) : AndroidUtilities.displaySize.x;
         // centered between the buttons of the header, as the title of a simple header
         final float pillWidth = simpleActionBar != null ? simpleActionBar.createMenu().getTargetPillWidth() : dp(46);
-        final int titleSide = (int) Math.max(dp(64), pillWidth + dp(6 + 12));
+        final int barSide = org.telegram.messenger.AlkuGramConfig.iosDesign ? 16 : 6; // SimpleActionBar.SIDE_INSET_DP
+        final int titleSide = (int) Math.max(dp(barSide + 58), pillWidth + dp(barSide + 12));
         int minOnlineWidth = viewWidth - titleSide * 2;
         int minWidth = (int) (minOnlineWidth / (startWidth != 0 ? 1f : minScale));
         int maxOnlineWidth = startWidth != 0 ? startWidth : viewWidth - AndroidUtilities.dp(18) * 2;
@@ -10354,7 +10738,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             nameTextView.requestLayout();
         }
 
-        width = AndroidUtilities.lerp(minOnlineWidth, maxOnlineWidth, CubicBezierInterpolator.EASE_IN.getInterpolation(diff));
+        width = AndroidUtilities.lerp(minOnlineWidth, startWidth != 0 ? maxOnlineWidth : (int) (maxOnlineWidth / alkuOnlineScale()), CubicBezierInterpolator.EASE_IN.getInterpolation(diff));
         layoutParams = (FrameLayout.LayoutParams) onlineTextView.getLayoutParams();
         prevWidth = layoutParams.width;
         layoutParams.width = (int) Math.ceil(width);
@@ -11088,7 +11472,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (getParentActivity() == null || visibleDialog != null) {
             return;
         }
-        final AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), resourcesProvider)
+        final AlertDialog dialog = new AlertDialog.Builder(getParentActivity(), getResourceProvider())
             .setTitle(getString(R.string.ReorderDiscardTitle))
             .setMessage(getString(R.string.ReorderDiscardText))
             .setPositiveButton(getString(R.string.Discard), (di, w) -> {
@@ -11128,6 +11512,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 // AlkuGram "Дизайн iOS": the profile opens as a card growing out of the chat's title capsule (iOS 26),
                 // not Telegram's avatar flying out of the header: the profile is laid out finished from the start
                 alkuMorph = true;
+                // a tap on the avatar opens it on the photo, as on iPhone
+                expandPhoto = expandPhoto || type == 2;
             } else if (preferences.getBoolean("view_animations", true)) {
                 playProfileAnimation = type;
             } else if (type == 2) {
@@ -11197,6 +11583,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public void onTransitionAnimationEnd(boolean isOpen, boolean backward) {
+        if (alkuCard != null) {
+            // ended by the layout, not by the card
+            alkuCard.stop();
+            alkuCard = null;
+            if (isOpen && parentLayout != null && parentLayout.getFragmentStack().size() > 1) {
+                alkuHiddenPrevActionBar = parentLayout.getFragmentStack().get(parentLayout.getFragmentStack().size() - 2).getActionBar();
+            }
+        }
         if (isOpen && simpleActionBar != null) {
             simpleActionBar.setAlpha(1f);
         }
@@ -11357,7 +11751,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (hasMainTabs) {
             return null;
         }
-        if (alkuMorph && allowProfileAnimation && !isPulledDown && !disableProfileAnimation) {
+        if (alkuMorph && allowProfileAnimation && !disableProfileAnimation) {
             final AnimatorSet morph = alkuMorphTransition(isOpen, callback);
             if (morph != null) return morph;
         }
@@ -11430,10 +11824,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
             if (playProfileAnimation != 2) {
                 int width = (int) Math.ceil(AndroidUtilities.displaySize.x - AndroidUtilities.dp(109 + 8) + 21 * AndroidUtilities.density);
-                float width2 = nameTextView.getPaint().measureText(nameTextView.getText().toString()) * 1.12f + nameTextView.getSideDrawablesSize();
+                float width2 = nameTextView.getPaint().measureText(nameTextView.getText().toString()) * alkuNameScale() + nameTextView.getSideDrawablesSize();
                 FrameLayout.LayoutParams layoutParams = (FrameLayout.LayoutParams) nameTextView.getLayoutParams();
                 if (width < width2) {
-                    layoutParams.width = (int) Math.ceil(width / 1.12f);
+                    layoutParams.width = (int) Math.ceil(width / alkuNameScale());
                 } else {
                     layoutParams.width = LayoutHelper.WRAP_CONTENT;
                 }
@@ -12037,6 +12431,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         bioRow = -1;
         channelRow = -1;
         channelDividerRow = -1;
+        alkuChannelHeaderRow = -1;
         phoneSuggestionSectionRow = -1;
         phoneSuggestionRow = -1;
         passwordSuggestionSectionRow = -1;
@@ -12282,6 +12677,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (userInfo != null && (userInfo.flags2 & 64) != 0 && (profileChannelMessageFetcher == null || !profileChannelMessageFetcher.loaded || !profileChannelMessageFetcher.messageObjects.isEmpty())) {
                     final TLRPC.Chat channel = getMessagesController().getChat(userInfo.personal_channel_id);
                     if (channel != null && (ChatObject.isPublic(channel) || !ChatObject.isNotInChat(channel))) {
+                        if (org.telegram.messenger.AlkuGramConfig.iosDesign) {
+                            alkuChannelHeaderRow = rowCount++;
+                        }
                         channelRow = rowCount++;
                         channelDividerRow = rowCount++;
                     }
@@ -12300,7 +12698,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         alkuPhoneOwnerRow = rowCount++;
                     }
                 }
-                if (userInfo != null && !TextUtils.isEmpty(userInfo.about)) {
+                final boolean alkuIos = org.telegram.messenger.AlkuGramConfig.iosDesign; // its order: birthday, bio, notes, business
+                if (!alkuIos && userInfo != null && !TextUtils.isEmpty(userInfo.about)) {
                     userInfoRow = rowCount++;
                 }
                 if (user != null && username != null) {
@@ -12318,13 +12717,19 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     if (userInfo.birthday != null) {
                         birthdayRow = rowCount++;
                     }
+                    if (alkuIos && !TextUtils.isEmpty(userInfo.about)) {
+                        userInfoRow = rowCount++;
+                    }
+                    if (alkuIos && userInfo.note != null) {
+                        noteRow = rowCount++;
+                    }
                     if (userInfo.business_work_hours != null) {
                         bizHoursRow = rowCount++;
                     }
                     if (userInfo.business_location != null) {
                         bizLocationRow = rowCount++;
                     }
-                    if (userInfo.note != null) {
+                    if (!alkuIos && userInfo.note != null) {
                         noteRow = rowCount++;
                     }
                 }
@@ -12469,6 +12874,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (actionsView == null) {
                     infoHeaderRow = rowCount++;
                 }
+                final boolean alkuIos = org.telegram.messenger.AlkuGramConfig.iosDesign; // the link is above the description
+                if (alkuIos && ChatObject.isPublic(currentChat)) {
+                    usernameRow = rowCount++;
+                }
                 if (chatInfo != null) {
                     if (!TextUtils.isEmpty(chatInfo.about)) {
                         channelInfoRow = rowCount++;
@@ -12477,7 +12886,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         locationRow = rowCount++;
                     }
                 }
-                if (ChatObject.isPublic(currentChat)) {
+                if (!alkuIos && ChatObject.isPublic(currentChat)) {
                     usernameRow = rowCount++;
                 }
             }
@@ -12801,6 +13210,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private void updateEmojiStatusEffectPosition() {
         animatedStatusView.setScaleX(nameTextView.getScaleX());
         animatedStatusView.setScaleY(nameTextView.getScaleY());
+        if (alkuNameLinesShown() > 0.5f) {
+            animatedStatusView.translate(alkuNameIconX(), alkuNameIconY());
+            return;
+        }
         animatedStatusView.translate(
                 nameTextView.getX() + nameTextView.getRightDrawableX() * nameTextView.getScaleX(),
                 nameTextView.getY() + (nameTextView.getHeight() - (nameTextView.getHeight() - nameTextView.getRightDrawableY()) * nameTextView.getScaleY())
@@ -12818,11 +13231,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             float vh = avatarContainer.getHeight() * avatarContainer.getScaleY();
             actionsView.clipHeight = avatarContainer.getY() + vh;
             actionsView.setAlpha(avatarAnimationProgress);
-            actionsView.updatePosition(listView.getMeasuredWidth(), dp(74));
+            actionsView.updatePosition(listView.getMeasuredWidth(), alkuActionsHeight());
         } else {
             actionsView.clipHeight = -1;
             float bottom = extraHeight + newTop - dp(hasMusic || hasBalance ? 25 : 0);
-            float height = Math.min(dp(74), bottom - newTop);
+            float height = Math.min(alkuActionsHeight(), bottom - newTop);
             actionsView.updatePosition(bottom - height, height);
         }
 
@@ -12848,7 +13261,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 //            float vh = avatarContainer.getHeight() * avatarContainer.getScaleY();
 //            musicView.clipHeight = avatarContainer.getY() + vh;
             musicView.setAlpha(avatarAnimationProgress);
-            musicView.updatePosition(listView.getMeasuredWidth() + dp(74), getActionsExtraHeight() - dp(74));
+            musicView.updatePosition(listView.getMeasuredWidth() + alkuActionsHeight(), getActionsExtraHeight() - alkuActionsHeight());
         } else {
             if (openAnimationInProgress) {
                 musicView.setAlpha(avatarAnimationProgress);
@@ -12858,12 +13271,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (myProfile && org.telegram.messenger.AlkuGramConfig.iosHeader()) {
                 // AlkuGram: the iOS header of one's own profile has no actions row; the song sits at its bottom edge.
                 final float height = Math.min(getActionsExtraHeight(), extraHeight);
-                musicView.updatePosition(extraHeight + newTop - height, height);
+                // 8 under the status, as on the iPhone; the header under it ends lower
+                musicView.updatePosition(extraHeight + newTop - height - dp(14) * calculateHeaderExtraDiff(), height);
                 return;
             }
-            float bottom = extraHeight + newTop + dp(74);
+            float bottom = extraHeight + newTop + alkuActionsHeight();
             float height = Math.min(getActionsExtraHeight(), bottom - newTop);
-            musicView.updatePosition(bottom - height, height - dp(74));
+            musicView.updatePosition(bottom - height, height - alkuActionsHeight());
         }
     }
 
@@ -13031,7 +13445,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 onlineTextView.setRightDrawableOnClick(hiddenStatusButton ? v -> {
                     MessagePrivateSeenView.showSheet(getContext(), currentAccount, getDialogId(), true, null, () -> {
                         getMessagesController().reloadUser(getDialogId());
-                    }, resourcesProvider);
+                    }, getResourceProvider());
                 } : null);
                 Drawable leftIcon = currentEncryptedChat != null ? getLockIconDrawable() : null;
                 boolean rightIconIsPremium = false, rightIconIsStatus = false;
@@ -13083,7 +13497,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             }
                             return;
                         }
-                        PremiumPreviewBottomSheet premiumPreviewBottomSheet = new PremiumPreviewBottomSheet(ProfileActivity.this, currentAccount, user, resourcesProvider);
+                        PremiumPreviewBottomSheet premiumPreviewBottomSheet = new PremiumPreviewBottomSheet(ProfileActivity.this, currentAccount, user, getResourceProvider());
                         int[] coords = new int[2];
                         textView.getLocationOnScreen(coords);
                         premiumPreviewBottomSheet.startEnterFromX = textView.rightDrawableX;
@@ -13525,6 +13939,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 ((ProfileHoursCell) view).updateColors();
             } else if (view instanceof ProfileChannelCell) {
                 ((ProfileChannelCell) view).updateColors();
+            } else if (view instanceof ProfileChannelCell.AlkuHeader) {
+                ((ProfileChannelCell.AlkuHeader) view).updateColors();
             }
             final int viewType = listAdapter.getItemViewType(listView.getChildAdapterPosition(view));
             listAdapter.setBackground(view, viewType);
@@ -13960,9 +14376,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 presentFragment(new AutoDeleteMessagesActivity());
                 dismiss();
             }
-        }, false, 0, resourcesProvider);
+        }, false, 0, getResourceProvider());
         if (dialogId > 0 || userId > 0) {
-            int linkColor = dontApplyPeerColor(getThemedColor(Theme.key_windowBackgroundWhiteBlueText), false);
+            int linkColor = dontApplyPeerColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText, getResourceProvider()), false);
             autoDeletePopupWrapper.allowExtendedHint(linkColor);
         }
         int ttl = 0;
@@ -13977,7 +14393,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     @Override
     public Theme.ResourcesProvider getResourceProvider() {
-        return resourcesProvider;
+        if (alkuDarkMenu != null) {
+            return alkuDarkMenu;
+        }
+        // AlkuGram: outside the profile this colours windows, which are not over its backdrop
+        return Theme.getWindowsProvider(resourcesProvider);
     }
 
     public int getThemedColor(int key) {
@@ -14579,7 +14999,61 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         });
     }
 
+    /** iOS: the QR code of the username row has the accent of the row's text, also on a tinted page. */
+    private int alkuQrRowColor() {
+        return alkuIosRows() ? getContentColor(Theme.key_windowBackgroundWhiteBlueText) : dontApplyPeerColor(getContentColor(Theme.key_actionBarDefaultIcon), false);
+    }
+
+    private boolean alkuIosRows() {
+        return org.telegram.messenger.AlkuGramConfig.iosDesign && !isSettings();
+    }
+
+    /** AlkuGram iOS: a line between every two rows of the info card, inset on both sides. */
+    private class AlkuInfoRowLines extends RecyclerView.ItemDecoration {
+        private final Paint paint = new Paint();
+
+        @Override
+        public void onDrawOver(@NonNull Canvas canvas, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
+            if (listAdapter == null || parent.getAdapter() != listAdapter) {
+                return;
+            }
+            final int color = Theme.getColor(Theme.key_divider, contentResourcesProvider);
+            for (int i = 0, count = parent.getChildCount(); i < count; i++) {
+                final View child = parent.getChildAt(i);
+                if (!(child instanceof TextDetailCell || child instanceof AboutLinkCell)) {
+                    continue;
+                }
+                final int position = parent.getChildAdapterPosition(child);
+                if (position < 0 || !listAdapter.alkuContinuesCard(position + 1)) {
+                    continue;
+                }
+                paint.setColor(Theme.multAlpha(color, child.getAlpha()));
+                final float bottom = child.getY() + child.getHeight();
+                canvas.drawRect(child.getX() + dp(18), bottom - 1, child.getX() + child.getWidth() - dp(18), bottom, paint);
+            }
+        }
+    }
+
     private class ListAdapter extends RecyclerListView.SelectionAdapter {
+        private boolean alkuContinuesCard(int position) {
+            if (position >= rowCount) {
+                return false;
+            }
+            switch (getItemViewType(position)) {
+                case VIEW_TYPE_TEXT_DETAIL:
+                case VIEW_TYPE_TEXT_DETAIL_MULTILINE:
+                case VIEW_TYPE_TEXT_DETAIL_MULTILINE_2:
+                case VIEW_TYPE_ABOUT_LINK:
+                case VIEW_TYPE_TEXT:
+                case VIEW_TYPE_NOTIFICATIONS_CHECK:
+                case VIEW_TYPE_LOCATION:
+                case VIEW_TYPE_HOURS:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         /** The rows take the content's colours: light over the profile's colours, see {@link #getContentColor}. */
         private final Theme.ResourcesProvider resourcesProvider = contentResourcesProvider;
 
@@ -14616,7 +15090,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 VIEW_TYPE_TEXT_DETAIL_MULTILINE_2 = 30,
                 VIEW_TYPE_EMPTY2 = 31,
                 VIEW_TYPE_TEXT2 = 32,
-                VIEW_TYPE_LINKED_COMMUNITY = 33
+                VIEW_TYPE_LINKED_COMMUNITY = 33,
+                VIEW_TYPE_ALKU_CHANNEL_HEADER = 34
                         ;
 
         private Context mContext;
@@ -14643,6 +15118,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         }
                     };
                     textDetailCell.setContentDescriptionValueFirst(true);
+                    if (alkuIosRows()) {
+                        textDetailCell.setAlkuIos();
+                    }
                     view = textDetailCell;
                     break;
                 case VIEW_TYPE_LINKED_COMMUNITY:
@@ -14674,6 +15152,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             return dontApplyPeerColor(color, false);
                         }
                     };
+                    if (alkuIosRows()) {
+                        aboutLinkCell.setAlkuIos();
+                    }
                     break;
                 }
                 case VIEW_TYPE_TEXT: {
@@ -14856,6 +15337,13 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             return dontApplyPeerColor(color, false);
                         }
                     };
+                    if (org.telegram.messenger.AlkuGramConfig.iosDesign) {
+                        ((ProfileChannelCell) view).setAlkuIos();
+                    }
+                    break;
+                case VIEW_TYPE_ALKU_CHANNEL_HEADER:
+                    view = new ProfileChannelCell.AlkuHeader(mContext, resourcesProvider);
+                    view.setTag(RecyclerListView.TAG_NOT_SECTION);
                     break;
                 case VIEW_TYPE_BOT_APP:
                     FrameLayout frameLayout = new FrameLayout(mContext);
@@ -14913,6 +15401,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (holder.itemView instanceof TextDetailCell) {
                 ((TextDetailCell) holder.itemView).textView.setLoading(loadingSpan);
                 ((TextDetailCell) holder.itemView).valueTextView.setLoading(loadingSpan);
+                ((TextDetailCell) holder.itemView).rightValueTextView.setLoading(loadingSpan);
             }
         }
 
@@ -15083,7 +15572,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             } else {
                                 text = "—";
                             }
-                            containsQr = !myProfile;
+                            containsQr = !myProfile || alkuIosRows();
                         } else if (currentChat != null) {
                             TLRPC.Chat chat = getMessagesController().getChat(chatId);
                             username = ChatObject.getPublicUsername(chat);
@@ -15091,7 +15580,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                                 usernames.addAll(chat.usernames);
                             }
                             if (ChatObject.isPublic(chat)) {
-                                containsQr = !myProfile;
+                                containsQr = !myProfile || alkuIosRows();
                                 text = getMessagesController().linkPrefix + "/" + username + (topicId != 0 ? "/" + topicId : "");
                                 value = LocaleController.getString(R.string.InviteLink);
                             } else {
@@ -15103,7 +15592,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             value = "";
                             usernames = new ArrayList<>();
                         }
-                        detailCell.setTextAndValue(text, alsoUsernamesString(username, usernames, value), infoEndRowEmpty == -1 && (isTopic || bizHoursRow != -1 || bizLocationRow != -1) && birthdayRow < 0);
+                        final boolean alkuIos = alkuIosRows();
+                        detailCell.setTextAndValue(text, alkuIos ? value : alsoUsernamesString(username, usernames, value), infoEndRowEmpty == -1 && (isTopic || bizHoursRow != -1 || bizLocationRow != -1) && birthdayRow < 0);
+                        if (alkuIos) {
+                            detailCell.setAlkuAdditional(alsoUsernamesString(username, usernames, null));
+                        }
                     } else if (position == locationRow) {
                         if (chatInfo != null && chatInfo.location instanceof TLRPC.TL_channelLocation) {
                             TLRPC.TL_channelLocation location = (TLRPC.TL_channelLocation) chatInfo.location;
@@ -15170,7 +15663,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         detailCell.setImageClickListener(v -> alkuSendGrams());
                     } else if (containsQr) {
                         Drawable drawable = ContextCompat.getDrawable(detailCell.getContext(), R.drawable.header_qr_24);
-                        drawable.setColorFilter(new PorterDuffColorFilter(dontApplyPeerColor(getContentColor(Theme.key_actionBarDefaultIcon), false), PorterDuff.Mode.MULTIPLY));
+                        drawable.setColorFilter(new PorterDuffColorFilter(alkuQrRowColor(), PorterDuff.Mode.MULTIPLY));
                         qrRowIconDrawable = drawable;
                         detailCell.setImage(drawable, LocaleController.getString(R.string.GetQRCode));
                         detailCell.setImageClickListener(ProfileActivity.this::onTextDetailCellImageClicked);
@@ -15178,7 +15671,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         detailCell.setImage(null);
                         detailCell.setImageClickListener(null);
                     }
+                    if (alkuIosRows()) {
+                        if (position == noteRow) {
+                            detailCell.rightValueTextView.setGravity(LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT);
+                        }
+                        detailCell.setAlkuAccent(position == phoneRow || position == usernameRow || position == alkuPhoneOwnerRow);
+                    }
                     detailCell.setTag(position);
+                    detailCell.rightValueTextView.setLoading(loadingSpan);
                     detailCell.textView.setLoading(loadingSpan);
                     detailCell.valueTextView.setLoading(loadingSpan);
                     break;
@@ -15733,7 +16233,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             layoutManager.scrollToPositionWithOffset(savedScrollPosition, savedScrollOffset - listView.getPaddingTop());
                         }
                     });
-                    hoursCell.set(userInfo != null ? userInfo.business_work_hours : null, hoursExpanded, hoursShownMine, notificationsDividerRow < 0 && !myProfile || bizLocationRow >= 0);
+                    hoursCell.set(userInfo != null ? userInfo.business_work_hours : null, hoursExpanded, hoursShownMine, alkuIosRows() ? alkuContinuesCard(position + 1) : notificationsDividerRow < 0 && !myProfile || bizLocationRow >= 0);
+                    break;
+                case VIEW_TYPE_ALKU_CHANNEL_HEADER:
+                    ((ProfileChannelCell.AlkuHeader) holder.itemView).set(userInfo == null ? null : getMessagesController().getChat(userInfo.personal_channel_id));
                     break;
                 case VIEW_TYPE_CHANNEL:
                     ((ProfileChannelCell) holder.itemView).set(
@@ -15875,7 +16378,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             int type = holder.getItemViewType();
             return type != VIEW_TYPE_HEADER && type != VIEW_TYPE_DIVIDER && type != VIEW_TYPE_SHADOW &&
                     type != VIEW_TYPE_EMPTY && type != VIEW_TYPE_EMPTY2 && type != VIEW_TYPE_HEADER_EMPTY && type != VIEW_TYPE_BOTTOM_PADDING && type != VIEW_TYPE_SHARED_MEDIA &&
-                    type != 9 && type != 10 && type != VIEW_TYPE_BOT_APP && type != VIEW_TYPE_TEXT2; // These are legacy ones, left for compatibility
+                    type != 9 && type != 10 && type != VIEW_TYPE_BOT_APP && type != VIEW_TYPE_TEXT2 && type != VIEW_TYPE_ALKU_CHANNEL_HEADER; // These are legacy ones, left for compatibility
         }
 
         @Override
@@ -15949,6 +16452,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 return VIEW_TYPE_HOURS;
             } else if (position == channelRow) {
                 return VIEW_TYPE_CHANNEL;
+            } else if (position == alkuChannelHeaderRow) {
+                return VIEW_TYPE_ALKU_CHANNEL_HEADER;
             } else if (position == botAppRow) {
                 return VIEW_TYPE_BOT_APP;
             } else if (position == infoSectionRow || position == infoAffiliateRow) {
@@ -17214,7 +17719,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         for (int i = 0; i < iconsArray.length; ++i) {
             iconsArray[i] = icons.get(i);
         }
-        final BottomSheet.Builder builder = new BottomSheet.Builder(getParentActivity(), false, resourcesProvider);
+        final BottomSheet.Builder builder = new BottomSheet.Builder(getParentActivity(), false, getResourceProvider());
         builder.setTitle(address, true);
         builder.setItems(items.toArray(new CharSequence[0]), iconsArray, (dialog, which) -> actions.get(which).run());
         showDialog(builder.create());
@@ -17596,6 +18101,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             put(++pointer, alkuPaidConfirmRow, sparseIntArray);
             put(++pointer, alkuPhoneOwnerRow, sparseIntArray);
             put(++pointer, alkuUsernameOriginRow, sparseIntArray);
+            put(++pointer, alkuChannelHeaderRow, sparseIntArray);
             put(++pointer, channelRow, sparseIntArray);
             put(++pointer, botStarsBalanceRow, sparseIntArray);
             put(++pointer, botTonBalanceRow, sparseIntArray);
@@ -18016,6 +18522,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             if (view instanceof TextDetailCell) {
                 ((TextDetailCell) view).textView.setLoading(loadingSpan);
                 ((TextDetailCell) view).valueTextView.setLoading(loadingSpan);
+                ((TextDetailCell) view).rightValueTextView.setLoading(loadingSpan);
             }
         });
     }
@@ -18045,7 +18552,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     return true;
                 }
             };
-            fragment.setResourceProvider(resourcesProvider);
+            fragment.setResourceProvider(getResourceProvider());
             TLRPC.TL_message message = new TLRPC.TL_message();
             message.local_id = -1;
             message.peer_id = getMessagesController().getPeer(getDialogId());
@@ -18083,7 +18590,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private boolean editNotes(View view, int position) {
-        final ItemOptions o = ItemOptions.makeOptions(this, view);
+        final ItemOptions o = alkuMakeOptions(view);
         o.setScrimViewBackground(listView.getClipBackground(view));
         o.setLongPressSelectionEnabled(false);
         o.addIf(userInfo != null, R.drawable.msg_copy, getString(R.string.Copy), () -> {
@@ -18101,7 +18608,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             presentFragment(new ContactAddActivity(args, resourcesProvider));
         });
         o.add(R.drawable.msg_delete, getString(R.string.Remove), true, () -> {
-            new AlertDialog.Builder(getContext(), resourcesProvider)
+            new AlertDialog.Builder(getContext(), getResourceProvider())
                 .setTitle(getString(R.string.ProfileNotesRemoveTitle))
                 .setMessage(getString(R.string.ProfileNotesRemoveText))
                 .setPositiveButton(getString(R.string.Delete), (di, w) -> {
@@ -18168,7 +18675,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             copiedText = getString(R.string.BirthdayCopied);
         }
 
-        final ItemOptions itemOptions = ItemOptions.makeOptions(this, cell);
+        final ItemOptions itemOptions = alkuMakeOptions(cell);
         itemOptions.setScrimViewBackground(listView.getClipBackground(cell));
         itemOptions.setLongPressSelectionEnabled(false);
         itemOptions.setGravity(Gravity.LEFT);
@@ -18472,7 +18979,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
 
     public void updateCollectibleHint() {
         if (collectibleHint == null) return;
-        collectibleHint.setJointPx(0, -collectibleHint.getPaddingLeft() + nameTextView.getX() + nameTextView.getRightDrawableX() * nameTextView.getScaleX());
+        collectibleHint.setJointPx(0, -collectibleHint.getPaddingLeft() + (alkuNameLinesShown() > 0.5f ? alkuNameIconX() : nameTextView.getX() + nameTextView.getRightDrawableX() * nameTextView.getScaleX()));
         final float expanded = AndroidUtilities.lerp(expandAnimatorValues, currentExpanAnimatorFracture);
         collectibleHint.setTranslationY(-collectibleHint.getPaddingBottom() + nameTextView.getY() - dp(24) + lerp(dp(6), -dp(12), expanded));
         collectibleHint.setBgColor(ColorUtils.blendARGB(collectibleHintBackgroundColor, 0x50000000, expanded));
@@ -18514,7 +19021,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return;
         }
 
-        BottomSheet.Builder b = new BottomSheet.Builder(getContext());
+        // the sheet has the theme's background, not the profile's backdrop
+        final Theme.ResourcesProvider resourcesProvider = getResourceProvider();
+        BottomSheet.Builder b = new BottomSheet.Builder(getContext(), false, resourcesProvider);
         Runnable dismiss = b.getDismissRunnable();
 
         final LinearLayout linearLayout = new LinearLayout(context);
@@ -18875,7 +19384,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 lastExtraColors[3] = setFilterIfChanged(giftRowIconDrawable, dontApplyPeerColor(getContentColor(Theme.key_switch2TrackChecked), false), lastExtraColors[3], PorterDuff.Mode.MULTIPLY);
             }
             if (qrRowIconDrawable != null) {
-                lastExtraColors[4] = setFilterIfChanged(qrRowIconDrawable, dontApplyPeerColor(getContentColor(Theme.key_actionBarDefaultIcon), false), lastExtraColors[4], PorterDuff.Mode.MULTIPLY);
+                lastExtraColors[4] = setFilterIfChanged(qrRowIconDrawable, alkuQrRowColor(), lastExtraColors[4], PorterDuff.Mode.MULTIPLY);
             }
             if (editColorLockedIcon != null) {
                 lastExtraColors[5] = setFilterIfChanged(editColorLockedIcon, getThemedColor(Theme.key_actionBarDefaultSubmenuItemIcon), lastExtraColors[5], PorterDuff.Mode.SRC_IN);

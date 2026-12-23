@@ -1733,7 +1733,7 @@ public class UndoView extends FrameLayout implements Theme.Colorable {
             }
 
             if (timeReplaceProgress < 1f) {
-                timeReplaceProgress += 16f / 150f;
+                timeReplaceProgress += AndroidUtilities.frameStep() / 150f;
                 if (timeReplaceProgress > 1f) {
                     timeReplaceProgress = 1f;
                 } else {

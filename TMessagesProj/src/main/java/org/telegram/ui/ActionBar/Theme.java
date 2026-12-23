@@ -7572,11 +7572,12 @@ public class Theme {
         if (dialogs_namePaint == null) {
             Resources resources = context.getResources();
 
-            dialogs_namePaint = new TextPaint[2];
-            dialogs_nameEncryptedPaint = new TextPaint[2];
-            dialogs_messagePaint = new TextPaint[2];
-            dialogs_messagePrintingPaint = new TextPaint[2];
-            for (int a = 0; a < 2; a++) {
+            // AlkuGram: the third is for the rows of a skin (AlkuGramSkinRow.PAINT)
+            dialogs_namePaint = new TextPaint[3];
+            dialogs_nameEncryptedPaint = new TextPaint[3];
+            dialogs_messagePaint = new TextPaint[3];
+            dialogs_messagePrintingPaint = new TextPaint[3];
+            for (int a = 0; a < 3; a++) {
                 dialogs_namePaint[a] = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
                 dialogs_namePaint[a].setTypeface(AndroidUtilities.bold());
                 dialogs_nameEncryptedPaint[a] = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
@@ -8178,7 +8179,7 @@ public class Theme {
             chat_adminPaint.setTextSize(dp(smallerDp - 1));
             chat_ephemeralPaint.setTextSize(dp(12));
             float timeDp = 2 * (SharedConfig.fontSize - 16) / 3f + 12;
-            chat_timePaint.setTextSize(dp(12));
+            chat_timePaint.setTextSize(dp(org.telegram.messenger.AlkuGramConfig.iosDesign ? 11 : 12));
             chat_gamePaint.setTextSize(dp(13));
             chat_shipmentPaint.setTextSize(dp(13));
             chat_instantViewPaint.setTextSize(dp(13));

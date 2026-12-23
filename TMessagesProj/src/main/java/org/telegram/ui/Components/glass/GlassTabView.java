@@ -26,6 +26,7 @@ import androidx.annotation.StringRes;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.math.MathUtils;
 
+import org.telegram.messenger.AlkuGramIosDesign;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ContactsController;
 import org.telegram.messenger.DocumentObject;
@@ -155,7 +156,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         if (selectedFactor > 0 && !skipDrawSelector) {
             final float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
 
-            paintCounterBackground.setColor(Theme.multAlpha(colorSelected, 0.09f * alpha));
+            paintCounterBackground.setColor(iosBar ? Theme.multAlpha(iosSelectionColor(resourcesProvider), alpha) : Theme.multAlpha(colorSelected, 0.09f * alpha));
             tmpRectF.set(0, 0, viewWidth, getHeight());
             final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
             final float s = lerp(0.6f, 1, selectedFactor) * MathUtils.clamp(attachScale, 0, 1);
@@ -166,7 +167,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         }
 
         final float hasCounter = (usePremiumCounter ? 1f : isHasCounterAnimator.getFloatValue()) * attachScale;
-        final boolean saveLayer = hasCounter > 0;
+        final boolean saveLayer = hasCounter > 0 && !iosBar; // iOS's badge has no gap cut around it
         if (saveLayer) {
             canvas.saveLayer(0, 0, viewWidth, getHeight(), null);
         }
@@ -177,12 +178,13 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             canvas.save();
 
             final float gap = dpf2(1.33f);
-            final float cx = viewWidth / 2f + dpf2(11);
-            final float cy = dpf2(10);
-            final float height = dpf2(16);
+            final float height = dpf2(iosBar ? 18.33f : 16);
             final float width = Math.max(height, counter.getCurrentWidth() + dp(8));
+            // iOS: the left edge stays 5 inside the icon's right one, 2 below the item's top
+            final float cx = viewWidth / 2f + (iosBar ? dpf2(backupImageView != null ? 10.5f : 11.5f) + width / 2f : dpf2(11));
+            final float cy = iosBar ? dpf2(2) + height / 2f : dpf2(10);
             final float rOuter = dpf2(9.333f);
-            final float rInner = dpf2(8f);
+            final float rInner = iosBar ? height / 2f : dpf2(8f);
             tmpRectF.set(
                     cx - width / 2f - gap,
                     cy - height / 2f - gap,
@@ -191,7 +193,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             );
 
             canvas.scale(hasCounter, hasCounter, cx, cy);
-            canvas.drawRoundRect(tmpRectF, rOuter, rOuter, Theme.PAINT_CLEAR);
+            if (!iosBar) {
+                canvas.drawRoundRect(tmpRectF, rOuter, rOuter, Theme.PAINT_CLEAR);
+            }
             tmpRectF.inset(gap, gap);
 
             if (usePremiumCounter) {
@@ -206,7 +210,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
                 premiumStarDrawable.setBounds(x, y, x + dp(14), y + dp(14));
                 premiumStarDrawable.draw(canvas);
             } else {
-                paintCounterBackground.setColor(ColorUtils.blendARGB(Theme.getColor(Theme.key_telegram_color), Theme.getColor(Theme.key_fill_RedNormal), isHasCounterErrorAnimator.getFloatValue()));
+                paintCounterBackground.setColor(ColorUtils.blendARGB(iosBar ? (iosDark(resourcesProvider) ? 0xFFFF4245 : 0xFFFF383C) : org.telegram.ui.AlkuGram.AlkuGramSkinRow.active() ? 0xffff3b30 : Theme.getColor(Theme.key_telegram_color), Theme.getColor(Theme.key_fill_RedNormal), isHasCounterErrorAnimator.getFloatValue()));
                 canvas.drawRoundRect(tmpRectF, rInner, rInner, paintCounterBackground);
                 counter.setBounds(tmpRectF);
                 counter.draw(canvas);
@@ -235,6 +239,10 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         isSelectedAnimator.setValue(selected, animated);
         checkPlayAnimation(animated);
 
+        if (iosBar) {
+            textView.setTypeface(selected ? AlkuGramIosDesign.semibold() : AlkuGramIosDesign.medium());
+            return;
+        }
         textView.setTypeface(selected ? AndroidUtilities.getTypeface(AndroidUtilities.TYPEFACE_ROBOTO_EXTRA_BOLD) : AndroidUtilities.bold());
     }
 
@@ -268,7 +276,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     @Override
     public void updateColors() {
         // every theme frame: applyColors allocates a color filter, so only when a color changed
-        if (colorDefault != Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider) ||
+        if (colorDefault != unselectedColor() ||
             colorSelected != Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider) ||
             colorSelectedText != Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider)) {
             updateColorsLottie();
@@ -282,8 +290,12 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         colors.add(Theme.key_glass_tabSelectedText);
     }
 
+    private int unselectedColor() {
+        return iosBar ? iosUnselectedColor(resourcesProvider) : Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
+    }
+
     public void updateColorsLottie() {
-        colorDefault = Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
+        colorDefault = unselectedColor();
         colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
         colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
         applyColors();
@@ -342,6 +354,11 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             return;
         }
 
+        if (iosBar && tabAnimation.iconToFilled == tabAnimation.iconToOutline && tabAnimation.endFrameMid == -1) {
+            playIosIcon(isSelected, animated);
+            return;
+        }
+
         if (!animated && iconJumpsWithoutAnimation) {
             showIconStateNow(isSelected);
             return;
@@ -355,7 +372,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             boolean update = lastIsSelected != isSelected;
             if (lastIconAnimationRaw != animationToSet) {
                 lastIconAnimationRaw = animationToSet;
-                imageView.setAnimation(animationToSet, 24, 24);
+                imageView.setAnimation(animationToSet, iconSize, iconSize);
                 update = true;
             }
 
@@ -393,7 +410,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             if (lastIconAnimationRaw != animationToSet) {
                 lastIconAnimationRaw = animationToSet;
 
-                imageView.setAnimation(animationToSet, 24, 24);
+                imageView.setAnimation(animationToSet, iconSize, iconSize);
                 imageView.getAnimatedDrawable().setPlayInDirectionOfCustomEndFrame(false);
                 if (animated) {
                     imageView.getAnimatedDrawable().setCurrentFrame(0);
@@ -406,7 +423,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         }
 
         if (imageView.getAnimatedDrawable() == null) {
-            imageView.setAnimation(tabAnimation.iconToFilled, 24, 24);
+            imageView.setAnimation(tabAnimation.iconToFilled, iconSize, iconSize);
         }
 
         final RLottieDrawable drawable = imageView.getAnimatedDrawable();
@@ -442,7 +459,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         final int res = selected ? tabAnimation.iconToFilled : tabAnimation.iconToOutline;
         // a new drawable: no frame of an animation that ran on the old one can land after this
         imageView.clearAnimationDrawable();
-        imageView.setAnimation(res, 24, 24);
+        imageView.setAnimation(res, iconSize, iconSize);
         imageView.stopAnimation();
         final RLottieDrawable drawable = imageView.getAnimatedDrawable();
         if (drawable != null) {
@@ -469,6 +486,97 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         applyColors();
     }
 
+    /** iOS: the icon rests at its last, filled frame whether selected or not, and plays once when its tab gets selected. */
+    private void playIosIcon(boolean selected, boolean animated) {
+        RLottieDrawable drawable = imageView.getAnimatedDrawable();
+        final boolean created = drawable == null;
+        if (created) {
+            imageView.setAnimation(tabAnimation.iconToFilled, iconSize, iconSize);
+            drawable = imageView.getAnimatedDrawable();
+            if (drawable == null) {
+                return;
+            }
+        }
+        drawable.setPlayInDirectionOfCustomEndFrame(false);
+        if (selected && !lastIsSelected && animated) {
+            drawable.setCustomEndFrame(drawable.getFramesCount());
+            drawable.setCurrentFrame(0);
+            imageView.playAnimation();
+        } else if (created) {
+            final int end = Math.max(0, drawable.getFramesCount() - 1);
+            drawable.setCustomEndFrame(end);
+            drawable.setCurrentFrame(end, false);
+        }
+        lastIsSelected = selected;
+    }
+
+    /** AlkuGram: a tab of the iOS design's bottom bar, with the metrics of TabBarComponent.swift's 54pt system item. */
+    private boolean iosBar;
+    private int iconSize = 24;
+    private String peerTitle;
+
+    private static final float IOS_TEXT_SIZE = 10f;
+    private static final float IOS_MIN_TEXT_WIDTH = 42f; // a 54 wide item less its 12 of padding
+    private static final float IOS_MIN_TEXT_SCALE = 0.8f;
+
+    private static boolean iosDark(Theme.ResourcesProvider resourcesProvider) {
+        return resourcesProvider != null ? resourcesProvider.isDark() : Theme.isCurrentThemeDark();
+    }
+
+    /** iOS: plain white or black, whatever the theme's text color. */
+    public static int iosUnselectedColor(Theme.ResourcesProvider resourcesProvider) {
+        return iosDark(resourcesProvider) ? Color.WHITE : Color.BLACK;
+    }
+
+    /** The fill of the selected tab's capsule: iOS darkens the glass there (LiquidLensView's resting color matrix). */
+    public static int iosSelectionColor(Theme.ResourcesProvider resourcesProvider) {
+        return iosDark(resourcesProvider) ? 0x80000000 : 0x13000000;
+    }
+
+    public GlassTabView setIosBar() {
+        iosBar = true;
+        iconSize = 28;
+        final boolean selected = isSelectedAnimator.getValue();
+
+        textView.setIncludeFontPadding(false);
+        textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, IOS_TEXT_SIZE);
+        textView.setTypeface(selected ? AlkuGramIosDesign.semibold() : AlkuGramIosDesign.medium());
+        textView.setLayoutParams(LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 35, 0, 0));
+        // measured at the wider selected weight, so selecting a tab never cuts its name
+        defaultTextPaint.setTypeface(AlkuGramIosDesign.semibold());
+        defaultTextPaint.setTextSize(dpf2(IOS_TEXT_SIZE));
+        if (peerTitle != null) {
+            textView.setText(alkuFittedTitle(peerTitle, defaultTextPaint, dp(68)));
+        }
+
+        counter.setTypeface(AlkuGramIosDesign.medium());
+        counter.setTextSize(dp(12));
+
+        // icons are centered 20 below the item's top
+        if (backupImageView != null) {
+            backupImageView.setLayoutParams(LayoutHelper.createFrame(25, 25, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 7.5f, 0, 0));
+            backupImageView.setRoundRadius(dp(12.5f));
+        } else {
+            imageView.setLayoutParams(LayoutHelper.createFrame(iconSize, iconSize, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 6, 0, 0));
+        }
+        if (tabAnimation != null) {
+            lastIconAnimationRaw = 0;
+            imageView.clearAnimationDrawable();
+            checkPlayAnimation(false);
+        }
+        updateColorsLottie();
+        return this;
+    }
+
+    /** Many tabs: a name wider than its tab is narrowed a little before it is cut. */
+    private void fitIosText(int width) {
+        final float textWidth = defaultTextPaint.measureText(textView.getText().toString());
+        final float scale = width > 0 && textWidth > width - dp(2) ? Math.max(IOS_MIN_TEXT_SCALE, (width - dp(2)) / textWidth) : 1f;
+        if (Math.abs(textView.getTextScaleX() - scale) > 0.005f) {
+            textView.setTextScaleX(scale);
+        }
+    }
+
     public static GlassTabView createMainTab(Context context, Theme.ResourcesProvider resourcesProvider, TabAnimation tabAnimation, @StringRes int stringRes) {
         GlassTabView tab = new GlassTabView(context);
         tab.resourcesProvider = resourcesProvider;
@@ -490,11 +598,11 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         textView.setText(text);
         if (animation.iconToFilled == animation.iconToOutline && animation.endFrameMid == -1) {
             // single-file animations keep their drawable: load the new one at the frame of the current state
-            imageView.setAnimation(animation.iconToFilled, 24, 24);
+            imageView.setAnimation(animation.iconToFilled, iconSize, iconSize);
             final RLottieDrawable drawable = imageView.getAnimatedDrawable();
             if (drawable != null) {
                 final boolean selected = isSelectedAnimator.getValue();
-                drawable.setCurrentFrame(selected ? drawable.getFramesCount() - 1 : 0, false);
+                drawable.setCurrentFrame(selected || iosBar ? drawable.getFramesCount() - 1 : 0, false);
                 lastIsSelected = selected;
             }
             updateColors();
@@ -593,6 +701,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             avatarDrawable.setInfo(currentAccount, (TLRPC.Chat) peer);
             title = ((TLRPC.Chat) peer).title;
         }
+        tab.peerTitle = title == null ? "" : title;
         tab.textView.setText(alkuFittedTitle(title, tab.textView.getPaint(), dp(68)));
         BackupImageView backupImageView = new BackupImageView(context);
         if (peer instanceof TLRPC.User && UserObject.isUserSelf((TLRPC.User) peer)) {
@@ -687,12 +796,18 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             final int width = (int) (measureAttachTabWidth()) + additionalWidth;
             super.onMeasure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), heightMeasureSpec);
         } else {
+            if (iosBar) {
+                fitIosText(MeasureSpec.getSize(widthMeasureSpec));
+            }
             super.onMeasure(widthMeasureSpec, heightMeasureSpec);
         }
     }
 
     @Override
     public float measureTextWidth() {
+        if (iosBar) {
+            return Math.max(dpf2(IOS_MIN_TEXT_WIDTH), defaultTextPaint.measureText(textView.getText().toString()));
+        }
         return defaultTextPaint.measureText(textView.getText().toString());
     }
 
@@ -700,6 +815,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     @Override
     public float measureTextWidth(float textSizeDp) {
+        if (iosBar) {
+            return measureTextWidth(); // one text size on iOS, whatever pass the bar tries
+        }
         if (scaledTextPaint == null) {
             scaledTextPaint = new TextPaint(defaultTextPaint);
         }
@@ -709,6 +827,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
 
     @Override
     public void setTextSizeDp(float textSizeDp) {
+        if (iosBar) {
+            return;
+        }
         final float px = dp(textSizeDp);
         if (textView.getTextSize() != px) {
             textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, textSizeDp);

@@ -110,7 +110,7 @@ public class SharedMediaFastScrollTooltip extends FrameLayout {
             AndroidUtilities.rectTmp.set(cx - AndroidUtilities.dp(8), cy - AndroidUtilities.dp(3), cx + AndroidUtilities.dp(8), cy + AndroidUtilities.dp(3));
             canvas.drawRoundRect(AndroidUtilities.rectTmp, AndroidUtilities.dp(3), AndroidUtilities.dp(3), paint2);
 
-            this.progress += 16 / 1000f;
+            this.progress += AndroidUtilities.frameStep() / 1000f;
             if (this.progress > 1f) {
                 fromProgress = toProgress;
                 toProgress = Math.abs(random.nextInt() % 1001) / 1000f;

@@ -1,0 +1,11 @@
+{
+  "name": "alku",
+  "summary": "AlkuGram for skins: the account, the settings rows, the kind of a chat row and opening the app's screens. Nothing here writes data or reaches the network.",
+  "functions": [
+    { "name": "alku.window", "parameters": [], "optional": 0, "kind": "source", "access": "app", "summary": "Room the system bars and the tab bar take: top and bottom in points; tabs is whether the screen is one of the main tabs." },
+    { "name": "alku.profile", "parameters": [], "optional": 0, "kind": "source", "access": "user", "summary": "The signed-in account: name, line (phone and username) and status, whether it has an emoji status." },
+    { "name": "alku.settings", "parameters": [], "optional": 0, "kind": "source", "access": "user", "summary": "The settings list: sections with id, title and rows. A row has id, kind (row, action, account, notice), title, value, icon, top, bottom and plain." },
+    { "name": "alku.row", "parameters": [], "optional": 0, "kind": "source", "access": "app", "summary": "For chats.loom, the layout of one row of the chat list: tags is whether the row shows folder tags, author whether the sender has a line of its own. The page never sees the chats." },
+    { "name": "alku.open", "parameters": ["screen", "id"], "optional": 1, "kind": "action", "access": "app", "summary": "Opens a row of the settings list by its id, or one of: edit, qr, search, photo, status, version." }
+  ]
+}

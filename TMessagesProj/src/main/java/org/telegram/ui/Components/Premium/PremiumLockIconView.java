@@ -180,7 +180,7 @@ public class PremiumLockIconView extends ImageView {
                     paint.setAlpha((int) (255 * shaderCrossfadeProgress));
                     canvas.drawCircle(cx, cy, cx, oldShaderPaint);
                     canvas.drawCircle(cx, cy, cx, paint);
-                    shaderCrossfadeProgress += 16 / 150f;
+                    shaderCrossfadeProgress += AndroidUtilities.frameStep() / 150f;
                     if (shaderCrossfadeProgress > 1f) {
                         shaderCrossfadeProgress = 1f;
                         oldShaderPaint = null;

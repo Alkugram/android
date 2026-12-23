@@ -354,19 +354,19 @@ public class PremiumStickersPreviewRecycler extends RecyclerListView implements 
                     }
 
                     if (animateImage && animateImageProgress != 1f) {
-                        animateImageProgress += 16f / 150f;
+                        animateImageProgress += AndroidUtilities.frameStep() / 150f;
                         invalidate();
                     } else if (!animateImage && animateImageProgress != 0) {
-                        animateImageProgress -= 16f / 150f;
+                        animateImageProgress -= AndroidUtilities.frameStep() / 150f;
                         invalidate();
                     }
                     animateImageProgress = Utilities.clamp(animateImageProgress, 1f, 0f);
 
                     if (drawEffect && effectProgress != 1f) {
-                        effectProgress += 16f / 150f;
+                        effectProgress += AndroidUtilities.frameStep() / 150f;
                         invalidate();
                     } else if (!drawEffect && effectProgress != 0) {
-                        effectProgress -= 16f / 150f;
+                        effectProgress -= AndroidUtilities.frameStep() / 150f;
                         invalidate();
                     }
                     effectProgress = Utilities.clamp(effectProgress, 1f, 0f);

@@ -307,7 +307,7 @@ public class VoIPTextureView extends FrameLayout {
         }
 
         if (imageView.getVisibility() == View.VISIBLE && renderer.isFirstFrameRendered()) {
-            stubVisibleProgress -= 16f / 150f;
+            stubVisibleProgress -= AndroidUtilities.frameStep() / 150f;
             if (stubVisibleProgress <= 0) {
                 stubVisibleProgress = 0;
                 imageView.setVisibility(View.GONE);

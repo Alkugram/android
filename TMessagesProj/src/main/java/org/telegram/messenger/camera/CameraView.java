@@ -1151,7 +1151,7 @@ public class CameraView extends FrameLayout implements TextureView.SurfaceTextur
         }
         super.dispatchDraw(canvas);
         if (takePictureProgress != 1f) {
-            takePictureProgress += 16 / 250f;
+            takePictureProgress += AndroidUtilities.frameStep() / 250f;
             if (takePictureProgress > 1f) {
                 takePictureProgress = 1f;
             } else {

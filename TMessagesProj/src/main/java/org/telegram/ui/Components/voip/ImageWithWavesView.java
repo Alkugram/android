@@ -177,12 +177,12 @@ public class ImageWithWavesView extends FrameLayout {
             }
 
             if (showWaves && wavesEnter != 1f) {
-                wavesEnter += 16 / 350f;
+                wavesEnter += AndroidUtilities.frameStep() / 350f;
                 if (wavesEnter > 1f) {
                     wavesEnter = 1f;
                 }
             } else if (!showWaves && wavesEnter != 0) {
-                wavesEnter -= 16 / 350f;
+                wavesEnter -= AndroidUtilities.frameStep() / 350f;
                 if (wavesEnter < 0f) {
                     wavesEnter = 0f;
                 }

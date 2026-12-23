@@ -202,7 +202,7 @@ public class AvatarConstructorPreviewCell extends FrameLayout {
             nextBackgroundDrawable.paint.setAlpha((int) (255 * progressInternal));
             canvas.drawRect(0, 0, getMeasuredWidth(), getMeasuredHeight(), nextBackgroundDrawable.paint);
 
-            progressToNext += 16 / 250f;
+            progressToNext += AndroidUtilities.frameStep() / 250f;
 
             currentImage.setAlpha(1f - progressInternal);
             currentImage.setScaleX(1f - progressInternal);

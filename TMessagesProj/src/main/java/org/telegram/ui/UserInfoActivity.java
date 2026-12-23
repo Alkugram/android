@@ -308,7 +308,21 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
     private android.widget.LinearLayout alkuPhotoHeader;
     private org.telegram.ui.Components.BackupImageView alkuAvatarView;
     private final org.telegram.ui.Components.AvatarDrawable alkuAvatarDrawable = new org.telegram.ui.Components.AvatarDrawable();
-    private ImageUpdater alkuImageUpdater;
+    private final org.telegram.ui.AlkuGram.AlkuGramAvatarChanger alkuAvatarChanger = new org.telegram.ui.AlkuGram.AlkuGramAvatarChanger(this, new org.telegram.ui.AlkuGram.AlkuGramAvatarChanger.Delegate() {
+        @Override
+        public void onAvatarPicked(TLRPC.PhotoSize small) {
+            if (alkuAvatarView != null) {
+                alkuAvatarView.setImage(ImageLocation.getForLocal(small.location), "100_100", alkuAvatarDrawable, null);
+            }
+        }
+
+        @Override
+        public void onAvatarChanged() {
+            if (listView != null) {
+                listView.adapter.update(true);
+            }
+        }
+    });
 
     private static String alkuL(String ru, String en) {
         return org.telegram.messenger.AlkuGramLang.alkuL(ru, en);
@@ -341,94 +355,12 @@ public class UserInfoActivity extends UniversalFragment implements NotificationC
         final TLRPC.User user = getUserConfig().getCurrentUser();
         alkuAvatarDrawable.setInfo(user);
         alkuAvatarView.setForUserOrChat(user, alkuAvatarDrawable);
-        final boolean hasPhoto = user != null && user.photo != null && !(user.photo instanceof TLRPC.TL_userProfilePhotoEmpty);
-        ((TextView) alkuPhotoHeader.getTag()).setText(hasPhoto ? alkuL("Изменить фотографию", "Change Profile Photo", "更换头像", "تغيير صورة الملف الشخصي") : alkuL("Выбрать фотографию", "Set Profile Photo", "设置头像", "تعيين صورة الملف الشخصي"));
+        ((TextView) alkuPhotoHeader.getTag()).setText(org.telegram.ui.AlkuGram.AlkuGramAvatarChanger.title(user));
         return alkuPhotoHeader;
     }
 
     private void alkuOpenPhotoMenu() {
-        final TLRPC.User user = getUserConfig().getCurrentUser();
-        if (user == null || getParentActivity() == null) {
-            return;
-        }
-        if (alkuImageUpdater == null) {
-            alkuImageUpdater = new ImageUpdater(true, ImageUpdater.FOR_TYPE_USER, true);
-            alkuImageUpdater.setOpenWithFrontfaceCamera(true);
-            alkuImageUpdater.parentFragment = this;
-            alkuImageUpdater.setDelegate(new ImageUpdater.ImageUpdaterDelegate() {
-                @Override
-                public void didUploadPhoto(TLRPC.InputFile photo, TLRPC.InputFile video, double videoStartTimestamp, String videoPath, TLRPC.PhotoSize bigSize, TLRPC.PhotoSize smallSize, boolean isVideo, TLRPC.VideoSize emojiMarkup) {
-                    AndroidUtilities.runOnUIThread(() -> alkuDidUploadPhoto(photo, video, videoStartTimestamp, smallSize, emojiMarkup));
-                }
-            });
-        }
-        final boolean hasPhoto = user.photo != null && user.photo.photo_big != null && !(user.photo instanceof TLRPC.TL_userProfilePhotoEmpty);
-        alkuImageUpdater.openMenu(hasPhoto, () -> getMessagesController().deleteUserPhoto(null), dialog -> {}, 0);
-    }
-
-    private void alkuDidUploadPhoto(TLRPC.InputFile photo, TLRPC.InputFile video, double videoStartTimestamp, TLRPC.PhotoSize smallSize, TLRPC.VideoSize emojiMarkup) {
-        if (photo == null && video == null && emojiMarkup == null) {
-            if (smallSize != null && alkuAvatarView != null) {
-                alkuAvatarView.setImage(ImageLocation.getForLocal(smallSize.location), "100_100", alkuAvatarDrawable, null);
-            }
-            return;
-        }
-        final TLRPC.TL_photos_uploadProfilePhoto req = new TLRPC.TL_photos_uploadProfilePhoto();
-        if (photo != null) {
-            req.file = photo;
-            req.flags |= 1;
-        }
-        if (video != null) {
-            req.video = video;
-            req.flags |= 2;
-            req.video_start_ts = videoStartTimestamp;
-            req.flags |= 4;
-        }
-        if (emojiMarkup != null) {
-            req.video_emoji_markup = emojiMarkup;
-            req.flags |= 16;
-        }
-        getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (error != null || !(response instanceof TLRPC.TL_photos_photo)) {
-                return;
-            }
-            TLRPC.User user = getMessagesController().getUser(getUserConfig().getClientUserId());
-            if (user == null) {
-                user = getUserConfig().getCurrentUser();
-                if (user == null) {
-                    return;
-                }
-                getMessagesController().putUser(user, false);
-            } else {
-                getUserConfig().setCurrentUser(user);
-            }
-            final TLRPC.TL_photos_photo photos = (TLRPC.TL_photos_photo) response;
-            final TLRPC.PhotoSize small = FileLoader.getClosestPhotoSizeWithSize(photos.photo.sizes, 150);
-            final TLRPC.PhotoSize big = FileLoader.getClosestPhotoSizeWithSize(photos.photo.sizes, 800);
-            user.photo = new TLRPC.TL_userProfilePhoto();
-            user.photo.photo_id = photos.photo.id;
-            if (small != null) {
-                user.photo.photo_small = small.location;
-            }
-            if (big != null) {
-                user.photo.photo_big = big.location;
-            }
-            getMessagesController().getDialogPhotos(user.id).addPhotoAtStart(photos.photo);
-            final ArrayList<TLRPC.User> users = new ArrayList<>();
-            users.add(user);
-            getMessagesStorage().putUsersAndChats(users, null, false, true);
-            final TLRPC.UserFull userFull = getMessagesController().getUserFull(getUserConfig().getClientUserId());
-            if (userFull != null) {
-                userFull.profile_photo = photos.photo;
-                getMessagesStorage().updateUserInfo(userFull, false);
-            }
-            getNotificationCenter().postNotificationName(NotificationCenter.updateInterfaces, MessagesController.UPDATE_MASK_ALL);
-            getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged);
-            getUserConfig().saveConfig(true);
-            if (listView != null) {
-                listView.adapter.update(true);
-            }
-        }));
+        alkuAvatarChanger.open();
     }
 
     private void alkuFillIos(ArrayList<UItem> items) {

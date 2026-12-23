@@ -193,7 +193,11 @@ public class FilterTabsView extends FrameLayout {
     }
 
     private static final float TAB_PADDING_WIDTH = 24;
-    private static final float TAB_INTERNAL_PADDING = 12.5f;
+    /** AlkuGram "Дизайн iOS": HorizontalTabsComponent, 40 high with a 3 inset around the lens. */
+    private static final boolean IOS = org.telegram.messenger.AlkuGramConfig.iosDesign;
+    private final Paint iosSelectorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF iosSelectorRect = new RectF();
+    private static final float TAB_INTERNAL_PADDING = IOS ? 14f : 12.5f;
     private static final float TAB_COUNTER_HEIGHT = 17.333f;
 
     public class TabView extends View {
@@ -374,6 +378,10 @@ public class FilterTabsView extends FrameLayout {
                 } else {
                     textPaint.setColor(ColorUtils.blendARGB(color1, color2, animationValue));
                 }
+            }
+            if (IOS) {
+                // iOS: every title in the panel's control colour, the lens alone shows the selection
+                textPaint.setColor(org.telegram.ui.Components.glass.GlassTabView.iosUnselectedColor(resourcesProvider));
             }
             emojiColorFilter = new PorterDuffColorFilter(textPaint.getColor(), PorterDuff.Mode.SRC_IN);
 
@@ -588,9 +596,9 @@ public class FilterTabsView extends FrameLayout {
                     lockDrawable = ContextCompat.getDrawable(getContext(), R.drawable.other_lockedfolders);
                 }
                 if (currentTab.isLocked && progressToLocked != 1f) {
-                    progressToLocked += 16 / 150f;
+                    progressToLocked += AndroidUtilities.frameStep() / 150f;
                 } else if (!currentTab.isLocked){
-                    progressToLocked -= 16 / 150f;
+                    progressToLocked -= AndroidUtilities.frameStep() / 150f;
                 }
                 progressToLocked = Utilities.clamp(progressToLocked, 1f, 0);
                 int unactiveColor = Theme.getColor(unactiveTextColorKey, resourcesProvider);
@@ -934,8 +942,8 @@ public class FilterTabsView extends FrameLayout {
         this.resourcesProvider = resourcesProvider;
         textCounterPaint.setTextSize(dpf2(11f));
         textCounterPaint.setTypeface(AndroidUtilities.bold());
-        textPaint.setTextSize(dpf2(14f));
-        textPaint.setTypeface(AndroidUtilities.bold());
+        textPaint.setTextSize(dpf2(IOS ? 15f : 14f));
+        textPaint.setTypeface(IOS ? org.telegram.messenger.AlkuGramIosDesign.medium() : AndroidUtilities.bold());
         deletePaint.setStyle(Paint.Style.STROKE);
         deletePaint.setStrokeCap(Paint.Cap.ROUND);
         deletePaint.setStrokeWidth(dp(1.5f));
@@ -1173,7 +1181,7 @@ public class FilterTabsView extends FrameLayout {
     }
 
     // "Show All Chats" banner under the tabs, in the same glass pill, while a tab shows only unread chats
-    public static final int TABS_HEIGHT_DP = 36;
+    public static final int TABS_HEIGHT_DP = org.telegram.messenger.AlkuGramConfig.iosDesign ? 40 : 36;
     public static final int UNREAD_ONLY_BANNER_HEIGHT_DP = 48;
 
     private UnreadOnlyBanner unreadOnlyBanner;
@@ -1660,6 +1668,15 @@ public class FilterTabsView extends FrameLayout {
 
             final float add = additionalTabWidth / 2f;
 
+            if (IOS) {
+                final float cy = listView.getTop() + listView.getMeasuredHeight() / 2f, r = dp(17);
+                iosSelectorRect.set(indicatorX - dp(TAB_INTERNAL_PADDING) - add, cy - r, indicatorX + indicatorWidth + dp(TAB_INTERNAL_PADDING) + add, cy + r);
+                iosSelectorPaint.setColor(org.telegram.ui.Components.glass.GlassTabView.iosSelectionColor(resourcesProvider));
+                iosSelectorPaint.setAlpha((int) (iosSelectorPaint.getAlpha() * listView.getAlpha()));
+                canvas.drawRoundRect(iosSelectorRect, r, r, iosSelectorPaint);
+                canvas.restore();
+                return;
+            }
             final int y = listView.getTop() + listView.getMeasuredHeight() / 2 - dp(14);
             selectorDrawable.setBounds((int) (indicatorX - dp(TAB_INTERNAL_PADDING) - add), y, (int) (indicatorX + indicatorWidth + dp(TAB_INTERNAL_PADDING) + add), y + dp(28));
             selectorDrawable.setAlpha(31);
@@ -1675,7 +1692,7 @@ public class FilterTabsView extends FrameLayout {
         super.onSizeChanged(w, h, oldw, oldh);
         clipPath.rewind();
         clipPath.addRoundRect(dp(9), dp(9), w - dp(9), h - dp(9),
-            dp(16), dp(16), Path.Direction.CW);
+            dp(IOS ? 18 : 16), dp(IOS ? 18 : 16), Path.Direction.CW);
     }
 
     @Override

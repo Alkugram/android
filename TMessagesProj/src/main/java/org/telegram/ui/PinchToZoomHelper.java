@@ -471,7 +471,7 @@ public class PinchToZoomHelper {
         @Override
         protected void dispatchDraw(Canvas canvas) {
             if (finishTransition == null && enterProgress != 1f) {
-                enterProgress += 16f / 220;
+                enterProgress += AndroidUtilities.frameStep() / 220;
                 if (enterProgress > 1f) {
                     enterProgress = 1f;
                 } else {
@@ -518,7 +518,7 @@ public class PinchToZoomHelper {
             canvas.translate(parentOffsetX + pinchTranslationX * finishProgress, parentOffsetY + pinchTranslationY * finishProgress);
             if (fullImage != null && fullImage.hasNotThumb()) {
                 if (progressToFullView != 1) {
-                    progressToFullView += 16f / 150f;
+                    progressToFullView += AndroidUtilities.frameStep() / 150f;
                     if (progressToFullView > 1) {
                         progressToFullView = 1f;
                     } else {

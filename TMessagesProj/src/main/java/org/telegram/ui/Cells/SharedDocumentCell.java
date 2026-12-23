@@ -731,10 +731,10 @@ public class SharedDocumentCell extends FrameLayout implements Theme.Colorable, 
 
         if (showReorderIcon || showReorderIconProgress != 0) {
             if (showReorderIcon && showReorderIconProgress != 1f) {
-                showReorderIconProgress += 16 / 150f;
+                showReorderIconProgress += AndroidUtilities.frameStep() / 150f;
                 invalidate();
             } else if (!showReorderIcon && showReorderIconProgress != 0) {
-                showReorderIconProgress -= 16 / 150f;
+                showReorderIconProgress -= AndroidUtilities.frameStep() / 150f;
                 invalidate();
             }
             showReorderIconProgress = Utilities.clamp(showReorderIconProgress, 1f, 0);

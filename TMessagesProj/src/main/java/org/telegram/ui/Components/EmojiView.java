@@ -6190,6 +6190,13 @@ public class EmojiView extends FrameLayout implements
         forseMultiwindowLayout = value;
     }
 
+    /** AlkuGram iOS: the sticker icon was tapped; call before onOpen. */
+    public void alkuOpenStickers() {
+        if (!stickersBanned && currentTabs.size() > 1) {
+            currentPage = 1;
+        }
+    }
+
     public void onOpen(boolean forceEmoji, boolean groupEmojiHintWasVisible) {
         if (currentPage != 0 && stickersBanned) {
             currentPage = 0;
