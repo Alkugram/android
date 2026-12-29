@@ -17,6 +17,7 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.DrawableRes;
@@ -127,6 +128,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             final float offset = (visualWidth - getMeasuredWidth()) / 2f;
             imageView.setTranslationX(offset);
             textView.setTranslationX(offset);
+            if (skinIcon != null) {
+                skinIcon.setTranslationX(offset);
+            }
         }
     }
 
@@ -156,7 +160,7 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         if (selectedFactor > 0 && !skipDrawSelector) {
             final float alpha = AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(selectedFactor);
 
-            paintCounterBackground.setColor(iosBar ? Theme.multAlpha(iosSelectionColor(resourcesProvider), alpha) : Theme.multAlpha(colorSelected, 0.09f * alpha));
+            paintCounterBackground.setColor(iosBar ? Theme.multAlpha(iosSelectionColor(), alpha) : Theme.multAlpha(colorSelected, 0.09f * alpha));
             tmpRectF.set(0, 0, viewWidth, getHeight());
             final float r = Math.min(tmpRectF.width(), tmpRectF.height()) / 2f;
             final float s = lerp(0.6f, 1, selectedFactor) * MathUtils.clamp(attachScale, 0, 1);
@@ -270,6 +274,9 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
             backupImageView.invalidate();
         }
         imageView.setColorFilter(filter);
+        if (skinIcon != null) {
+            skinIcon.setColorFilter(skinIconTinted ? filter : null);
+        }
         textView.setTextColor(colorText);
     }
 
@@ -277,8 +284,8 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
     public void updateColors() {
         // every theme frame: applyColors allocates a color filter, so only when a color changed
         if (colorDefault != unselectedColor() ||
-            colorSelected != Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider) ||
-            colorSelectedText != Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider)) {
+            colorSelected != selectedColor(Theme.key_glass_tabSelected) ||
+            colorSelectedText != selectedColor(Theme.key_glass_tabSelectedText)) {
             updateColorsLottie();
         }
     }
@@ -290,14 +297,37 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         colors.add(Theme.key_glass_tabSelectedText);
     }
 
+    private int iosTintSelection;
+    private float iosTintAmount;
+
+    /** Over a page of a profile's colour (`amount` of 1) the selected tab is white on a capsule of `selection`. */
+    public void setIosTint(int selection, float amount) {
+        if (!iosBar || iosTintSelection == selection && iosTintAmount == amount) {
+            return;
+        }
+        iosTintSelection = selection;
+        iosTintAmount = amount;
+        updateColors();
+        invalidate();
+    }
+
+    private int iosSelectionColor() {
+        return ColorUtils.blendARGB(iosSelectionColor(resourcesProvider), iosTintSelection, iosTintAmount);
+    }
+
+    private int selectedColor(int key) {
+        final int color = Theme.getColor(key, resourcesProvider);
+        return iosBar && iosTintAmount > 0 ? ColorUtils.blendARGB(color, Color.WHITE, iosTintAmount) : color;
+    }
+
     private int unselectedColor() {
         return iosBar ? iosUnselectedColor(resourcesProvider) : Theme.getColor(Theme.key_glass_tabUnselected, resourcesProvider);
     }
 
     public void updateColorsLottie() {
         colorDefault = unselectedColor();
-        colorSelected = Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider);
-        colorSelectedText = Theme.getColor(Theme.key_glass_tabSelectedText, resourcesProvider);
+        colorSelected = selectedColor(Theme.key_glass_tabSelected);
+        colorSelectedText = selectedColor(Theme.key_glass_tabSelectedText);
         applyColors();
         invalidate();
     }
@@ -566,6 +596,29 @@ public class GlassTabView extends FrameLayout implements MainTabsLayout.Tab, Fac
         }
         updateColorsLottie();
         return this;
+    }
+
+    private ImageView skinIcon;
+    private boolean skinIconTinted;
+
+    /** AlkuGram: a skin's own picture instead of the tab's icon; {@code tinted} draws it in the bar's colors. */
+    public void setSkinIcon(android.graphics.Bitmap icon, boolean tinted) {
+        if (icon == null) {
+            return;
+        }
+        if (skinIcon == null) {
+            skinIcon = new ImageView(getContext());
+            skinIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            addView(skinIcon, LayoutHelper.createFrame(iosBar ? 28 : 24, iosBar ? 28 : 24, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, iosBar ? 6 : 4, 0, 0));
+        }
+        skinIcon.setImageBitmap(icon);
+        skinIconTinted = tinted;
+        imageView.setVisibility(GONE);
+        if (backupImageView != null) {
+            backupImageView.setVisibility(GONE);
+        }
+        checkVisualWidth();
+        applyColors();
     }
 
     /** Many tabs: a name wider than its tab is narrowed a little before it is cut. */

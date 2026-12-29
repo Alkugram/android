@@ -27,6 +27,7 @@ import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.animation.AnimationUtils;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
@@ -34,7 +35,6 @@ import android.widget.FrameLayout;
 import android.widget.OverScroller;
 
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -99,6 +99,9 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
     private boolean frameQueued;
     private double now;
     private boolean ownsUpdate;
+    /** The engine has something new to tell; without it a frame only moves a list. */
+    private boolean updateDue;
+    private final int[] status = new int[1];
 
     public LoomView(Context context) {
         super(context);
@@ -128,6 +131,7 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
     public LoomHost open(LoomHost.Page page, LoomHost.App app) throws LoomHost.LoomException {
         close();
         host = new LoomHost(page, app, this);
+        frame = new LoomFrame();
         applyTheme();
         if (getWidth() > 0) {
             host.check(LoomHost.nativeResize(host.handle, getWidth() / density, getHeight() / density, density), "resize");
@@ -146,6 +150,13 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             host = null;
         }
         frame = null;
+        stopFrames();
+        updateDue = false;
+        flinging = gliding = 0;
+        scroller.forceFinished(true);
+        activePointer = NO_POINTER;
+        scrolling = false;
+        grip = null;
         byId.clear();
         scrolls.clear();
         for (int i = 0; i < fields.size(); i++) {
@@ -163,8 +174,21 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        stopFrames();
+    }
+
+    private void stopFrames() {
         Choreographer.getInstance().removeFrameCallback(frameCallback);
         frameQueued = false;
+        removeCallbacks(delayedWake);
+    }
+
+    @Override
+    protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility == VISIBLE) {
+            wake(); // a page's clocks stand still while its window can't be seen
+        }
     }
 
     @Override
@@ -190,7 +214,19 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
         Integer t = named.get("text");
         text.defaultColor = t != null ? t : (dark ? Color.WHITE : Color.BLACK);
         text.forgetAll();
+        for (int i = 0; i < fields.size(); i++) {
+            fields.valueAt(i).setTag(null); // its colors are set again
+        }
         applyTheme();
+        if (frame != null) {
+            for (int i = 0; i < fields.size(); i++) {
+                LoomFrame.Item it = byId.get(fields.keyAt(i));
+                if (it != null && it.field != null) {
+                    updateField(fields.valueAt(i), it);
+                }
+            }
+        }
+        invalidate();
     }
 
     private void applyTheme() {
@@ -230,9 +266,18 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
         runFrame(frameTimeNanos / 1e9);
     };
 
+    /** The page needs an update on the next frame. */
     @Override
     public void wake() {
-        if (!frameQueued && host != null && !ownsUpdate) {
+        if (host == null || ownsUpdate) {
+            return;
+        }
+        updateDue = true;
+        queueFrame();
+    }
+
+    private void queueFrame() {
+        if (!frameQueued) {
             frameQueued = true;
             Choreographer.getInstance().postFrameCallback(frameCallback);
         }
@@ -240,39 +285,78 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
 
     private final Runnable delayedWake = this::wake;
 
+    // Animations need no frames from here: onDraw asks for the next one while something it drew still moves.
     private void runFrame(double time) {
         if (host == null || host.handle == 0) {
             return;
         }
         stepScroll(time);
-        ownsUpdate = true;
-        ByteBuffer buffer = LoomHost.nativeUpdate(host.handle, time, System.currentTimeMillis() / 1000.0);
-        ownsUpdate = false;
+        if (host != null && (updateDue || time >= frame.next)) {
+            update(time);
+        }
+        if (host != null && (updateDue || flinging != 0 || gliding != 0)) {
+            queueFrame();
+        }
+    }
+
+    private void update(double time) {
+        updateDue = false;
+        ByteBuffer buffer = nativeUpdate(time, false);
+        if (buffer != null && !frame.update(buffer, byId)) {
+            byId.clear();
+            buffer = nativeUpdate(time, true);
+            if (buffer != null) {
+                frame.update(buffer, byId);
+            }
+        }
         if (buffer == null) {
+            if (status[0] == LoomHost.NOT_READY && host.app.setsStates()) {
+                return; // the engine wakes this view when the app has set them
+            }
             fail("update");
             return;
         }
-        now = time;
-        frame = LoomFrame.read(buffer);
-        byId.clear();
-        for (LoomFrame.Item item : frame.items) {
-            byId.put(item.id, item);
+        now = Math.max(now, time);
+        if (frame.changed) {
+            if (frame.restructured) {
+                forgetScrolls();
+            }
+            syncChildren();
+            invalidate();
+        }
+        if (frame.keepsPointer && activePointer == frame.keptPointer && !scrolling) {
+            keeps = true; // a held row or menu took the finger: no list scrolls with it now
+            keepGesture();
         }
         takeEvents();
-        syncChildren();
-        invalidate();
-        boolean moving = frame.movingUntil >= time || flinging != 0 || hasSpinner;
-        if (moving || (frame.next != Double.POSITIVE_INFINITY && frame.next <= time + 0.020)) {
+        if (host == null) {
+            return; // the app closed the page from an event
+        }
+        if (frame.changed) {
+            keepScrollsInside();
+        }
+        removeCallbacks(delayedWake);
+        if (host == null || frame.next == Double.POSITIVE_INFINITY || getWindowVisibility() != VISIBLE) {
+            return;
+        }
+        if (frame.next <= time + 0.020) {
             wake();
-        } else if (frame.next != Double.POSITIVE_INFINITY) {
-            long delay = (long) ((frame.next - LoomHost.now()) * 1000);
-            removeCallbacks(delayedWake);
-            postDelayed(delayedWake, Math.max(0, delay));
+        } else {
+            postDelayed(delayedWake, Math.max(0, (long) ((frame.next - LoomHost.now()) * 1000)));
+        }
+    }
+
+    private ByteBuffer nativeUpdate(double time, boolean full) {
+        ownsUpdate = true;
+        try {
+            return LoomHost.nativeUpdate(host.handle, time, System.currentTimeMillis() / 1000.0, full, status);
+        } finally {
+            ownsUpdate = false;
         }
     }
 
     private void fail(String what) {
-        String error = LoomHost.nativeError();
+        String error = LoomHost.error();
         Log.e(TAG, "page failed in " + what + ": " + error);
         LoomHost failed = host;
         close();
@@ -283,9 +367,15 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
         }
     }
 
+    private boolean takingEvents, moreEvents;
+
     /** Takes every waiting event. Called after each call that can run the page. */
     public void takeEvents() {
         if (host == null || host.handle == 0) {
+            return;
+        }
+        if (takingEvents) {
+            moreEvents = true;
             return;
         }
         ByteBuffer buffer = LoomHost.nativeEvents(host.handle);
@@ -293,33 +383,48 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             return;
         }
         List<LoomFrame.Event> events = LoomFrame.Event.readAll(buffer);
-        for (LoomFrame.Event event : events) {
-            switch (event.kind) {
-                case LoomFrame.Event.SCROLL:
-                    scrollTo(event.item, event.to, event.duration);
-                    break;
-                case LoomFrame.Event.FOCUS:
-                    focusField(event.item);
-                    break;
-                case LoomFrame.Event.FAILED:
-                    Log.e(TAG, "page await failed: " + event.arguments);
-                    break;
-                default:
-                    break;
+        takingEvents = true;
+        try {
+            for (LoomFrame.Event event : events) {
+                switch (event.kind) {
+                    case LoomFrame.Event.SCROLL:
+                        scrollTo(event.item, event.to, event.duration);
+                        break;
+                    case LoomFrame.Event.GLIDE:
+                        glide(event.item, event.to, event.until);
+                        break;
+                    case LoomFrame.Event.FOCUS:
+                        focusField(event.item);
+                        break;
+                    case LoomFrame.Event.FAILED:
+                        Log.e(TAG, "page await failed: " + event.arguments);
+                        break;
+                    default:
+                        break;
+                }
+                if (host == null) {
+                    return;
+                }
+                host.app.onEvent(host, event);
+                if (host == null) {
+                    return; // the app closed the page from an event
+                }
             }
-            if (host == null) {
-                return;
-            }
-            host.app.onEvent(host, event);
-            if (host == null) {
-                return; // the app closed the page from an event
+        } finally {
+            takingEvents = false;
+            if (moreEvents) {
+                moreEvents = false;
+                wake(); // what the page did about these events is taken with the next update
             }
         }
     }
 
     // ---- Animations: the item always has its final value, the keys say how to get there ----
 
-    private static double[] play(LoomFrame.Animation a, double time) {
+    private final double[] played = new double[4];
+
+    // The value now, in `played` until the next call; null when the animation is over.
+    private double[] play(LoomFrame.Animation a, double time) {
         if (a.at.length == 0 || a.duration <= 0) {
             return null;
         }
@@ -342,13 +447,13 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             k++;
         }
         if (k + 1 >= a.at.length) {
-            return a.values[a.at.length - 1].clone();
+            return a.values[a.at.length - 1];
         }
         double span = a.at[k + 1] - a.at[k];
         double x = span <= 0 ? 1 : (part - a.at[k]) / span;
         double[] c = a.curve[k];
         double y = a.curveKind[k] == 0 ? x : LoomHost.nativeCurveAt(a.curveKind[k], c[0], c[1], c[2], c[3], x);
-        double[] out = new double[4];
+        double[] out = played;
         for (int i = 0; i < 4; i++) {
             out[i] = a.values[k][i] + (a.values[k + 1][i] - a.values[k][i]) * y;
         }
@@ -363,6 +468,9 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
         int background;
         final double[] corners = new double[4];
         double value = Double.NaN;
+        double shadowOpacity, shadowRadius, shadowX, shadowY;
+        /** An animation runs, and one that changes where the item is drawn. */
+        boolean runs, moves;
     }
 
     private final Now nowItem = new Now();
@@ -388,6 +496,10 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             n.rotation = s.rotation;
             n.background = s.background;
             System.arraycopy(s.corners, 0, n.corners, 0, 4);
+            n.shadowOpacity = s.shadowOpacity;
+            n.shadowRadius = s.shadowRadius;
+            n.shadowX = s.shadowX;
+            n.shadowY = s.shadowY;
         } else {
             n.opacity = n.fade = n.scaleX = n.scaleY = n.growX = n.growY = 1;
             n.offsetX = n.offsetY = n.shiftX = n.shiftY = n.rotation = 0;
@@ -395,11 +507,16 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             n.corners[0] = n.corners[1] = n.corners[2] = n.corners[3] = 0;
         }
         n.value = Double.NaN;
+        n.runs = n.moves = false;
         for (LoomFrame.Animation a : it.animations) {
             double[] v = play(a, now);
             if (v == null) {
                 continue;
             }
+            n.runs = true;
+            n.moves |= a.property == LoomFrame.P_FRAME || a.property >= LoomFrame.P_OFFSET
+                    && a.property <= LoomFrame.P_ROTATION || a.property == LoomFrame.P_SHIFT
+                    || a.property == LoomFrame.P_GROW;
             int m = a.components;
             switch (a.property) {
                 case LoomFrame.P_FRAME:
@@ -441,6 +558,12 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
                 case LoomFrame.P_BACKGROUND:
                     n.background = Color.argb(clamp255(v[0]), clamp255(v[1]), clamp255(v[2]), clamp255(v[3]));
                     break;
+                case LoomFrame.P_SHADOW:
+                    if ((m & 1) != 0) n.shadowOpacity = v[0];
+                    if ((m & 2) != 0) n.shadowRadius = v[1];
+                    if ((m & 4) != 0) n.shadowX = v[2];
+                    if ((m & 8) != 0) n.shadowY = v[3];
+                    break;
                 case LoomFrame.P_VALUE:
                     n.value = v[0];
                     break;
@@ -457,39 +580,68 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
 
     // ---- Drawing ----
 
-    private boolean hasSpinner;
+    /** Something drawn in this frame looks different in the next. */
+    private boolean drawsAgain;
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        hasSpinner = false;
         if (frame == null || frame.items.length == 0) {
             return;
         }
+        // the time of this frame, on the clock of the updates
+        now = Math.max(now, AnimationUtils.currentAnimationTimeMillis() / 1000.0);
+        drawsAgain = false;
         drawRange(canvas, 0, frame.items.length, 1);
+        if (drawsAgain) {
+            postInvalidateOnAnimation();
+        }
     }
 
     private void drawRange(Canvas canvas, int from, int to, float alpha) {
-        int i = from;
-        while (i < to) {
+        int later = 0;
+        for (int i = from; i < to; i = Math.max(i + 1, frame.items[i].end)) {
             LoomFrame.Item it = frame.items[i];
-            drawItem(canvas, i, it, alpha);
-            i = Math.max(i + 1, it.end);
+            int layer = frame.layered ? it.layer() : 0;
+            if (layer == 0) {
+                drawItem(canvas, i, it, alpha, false);
+            } else {
+                later |= 1 << layer;
+            }
+        }
+        // sticky items over the others, then a dropped row on its way to its place, then the one in hand
+        for (int layer = 1; layer <= 3; layer++) {
+            if ((later & 1 << layer) == 0) {
+                continue;
+            }
+            for (int i = from; i < to; i = Math.max(i + 1, frame.items[i].end)) {
+                if (frame.items[i].layer() == layer) {
+                    drawItem(canvas, i, frame.items[i], alpha, layer == 3);
+                }
+            }
         }
     }
 
-    private void drawItem(Canvas canvas, int index, LoomFrame.Item it, float parentAlpha) {
-        Now n = animated(it);
-        float x = px(n.x), y = px(n.y), w = px(n.w), h = px(n.h);
-        if (it.stickyScroll != 0) {
-            Double at = scrolls.get(it.stickyScroll);
-            if (at != null) {
-                float stuck = px(Math.min(Math.max(n.y, at + it.stickyInset), it.stickyLimit));
-                y = Math.max(y, stuck);
+    // The rows in hand of a list: over everything in it, and still while it scrolls.
+    private void drawLifted(Canvas canvas, LoomFrame.Item list, float alpha) {
+        for (int i = list.index + 1; i < list.end; i++) {
+            LoomFrame.Item it = frame.items[i];
+            if (it.lifted && it.liftScroll == list.id) {
+                drawItem(canvas, i, it, alpha, true);
             }
         }
+    }
+
+    private void drawItem(Canvas canvas, int index, LoomFrame.Item it, float parentAlpha, boolean lifted) {
+        Now n = animated(it);
+        float x = px(lifted ? it.liftX : n.x), y = px(lifted ? it.liftY : n.y), w = px(n.w), h = px(n.h);
+        if (it.stickyScroll != 0 && !lifted) {
+            y = px(stuck(it, n.y));
+        }
+        boolean moves = n.moves;
         double opacity = n.opacity * n.fade;
         if (opacity <= 0.001) {
+            drawsAgain |= n.runs;
             return;
         }
         float alpha = (float) (parentAlpha * opacity);
@@ -510,14 +662,19 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             canvas.scale((float) sx, (float) sy);
             canvas.translate(-ax, -ay);
         }
-        if (it.end == index + 1 && it.kind != LoomFrame.CONTROL) {
-            // a leaf off the screen; the margin is for shadows and glyphs that stick out of their box
-            float margin = px(24 + (s != null && s.hasShadow ? s.shadowRadius * 2 + Math.abs(s.shadowX) + Math.abs(s.shadowY) : 0));
+        if (s != null && s.mirrored) {
+            canvas.scale(-1, 1, w / 2, 0);
+        }
+        if (it.end == index + 1 || s != null && s.clips) {
+            // nothing of it on the screen; the margin is for shadows and glyphs that stick out of their box
+            float margin = px(24 + (s != null && s.hasShadow ? n.shadowRadius * 2 + Math.abs(n.shadowX) + Math.abs(n.shadowY) : 0));
             if (canvas.quickReject(-margin, -margin, w + margin, h + margin, Canvas.EdgeType.AA)) {
+                drawsAgain |= moves; // it may come into sight
                 canvas.restoreToCount(save);
                 return;
             }
         }
+        drawsAgain |= n.runs;
         boolean layer = alpha < 0.999f && it.end > index + 1;
         if (layer) {
             canvas.saveLayerAlpha(0, 0, Math.max(1, w), Math.max(1, h), Math.round(alpha * 255));
@@ -539,28 +696,46 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             case LoomFrame.CONTROL:
                 drawControl(canvas, it, n, own);
                 break;
-            case LoomFrame.FIELD:
-                drawFieldPlaceholder(canvas, it, own);
-                break;
-            default:
+            default: // a field and content are views of their own
                 break;
         }
         if (s != null && s.clips) {
-            roundRect(0, 0, w, h, n.corners);
-            canvas.clipPath(path);
+            if (square(n.corners)) {
+                canvas.clipRect(0, 0, w, h);
+            } else {
+                roundRect(0, 0, w, h, n.corners);
+                canvas.clipPath(path);
+            }
         }
         if (it.kind == LoomFrame.SCROLL) {
             canvas.clipRect(0, 0, w, h);
-            Double at = scrolls.get(it.id);
-            double offset = at != null ? at : 0;
+            double offset = scrolled(it.id);
+            int content = canvas.save();
             if ((it.scroll.flags & LoomFrame.SCROLL_ACROSS) != 0) {
                 canvas.translate(-px(offset), 0);
             } else {
                 canvas.translate(0, -px(offset));
             }
+            drawRange(canvas, index + 1, it.end, own);
+            canvas.restoreToCount(content);
+            if (frame.layered) {
+                drawLifted(canvas, it, own);
+            }
+        } else {
+            drawRange(canvas, index + 1, it.end, own);
         }
-        drawRange(canvas, index + 1, it.end, layer ? 1 : alpha);
         canvas.restoreToCount(save);
+    }
+
+    /** Where the app has a list. */
+    private double scrolled(long list) {
+        Double at = scrolls.get(list);
+        return at != null ? at : 0;
+    }
+
+    // Where a sticky item is along its list, `along` being its place there.
+    private double stuck(LoomFrame.Item it, double along) {
+        return Math.max(along, Math.min(Math.max(along, scrolled(it.stickyScroll) + it.stickyInset), it.stickyLimit));
     }
 
     private float px(double points) {
@@ -586,60 +761,119 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
         path.addRoundRect(rect, radii, Path.Direction.CW);
     }
 
-    private void drawStyle(Canvas canvas, LoomFrame.Style s, Now n, float w, float h, float alpha) {
-        boolean hasFill = Color.alpha(n.background) != 0 || s.gradientKind >= 0;
-        if (s.hasShadow && hasFill && s.shadowOpacity > 0) {
-            roundRect(0, 0, w, h, n.corners);
-            fill.setShader(null);
-            fill.setColor(withAlpha(n.background != 0 ? n.background : 0xff000000, alpha));
-            int shadow = withAlpha(s.shadowColor, (float) (s.shadowOpacity * alpha));
-            fill.setShadowLayer(Math.max(0.1f, px(s.shadowRadius)), px(s.shadowX), px(s.shadowY), shadow);
+    private static boolean square(double[] corners) {
+        return corners[0] <= 0 && corners[1] <= 0 && corners[2] <= 0 && corners[3] <= 0;
+    }
+
+    // A path is new to the renderer in every frame, so plain shapes don't go through one.
+    private void fillRect(Canvas canvas, float w, float h, double[] corners) {
+        if (square(corners)) {
+            canvas.drawRect(0, 0, w, h, fill);
+        } else if (corners[0] == corners[1] && corners[0] == corners[2] && corners[0] == corners[3]) {
+            float c = Math.min(Math.min(w, h) / 2, px(corners[0]));
+            canvas.drawRoundRect(0, 0, w, h, c, c, fill);
+        } else {
+            roundRect(0, 0, w, h, corners);
             canvas.drawPath(path, fill);
+        }
+    }
+
+    private void drawStyle(Canvas canvas, LoomFrame.Style s, Now n, float w, float h, float alpha) {
+        boolean hasColor = Color.alpha(n.background) != 0, hasGradient = s.gradientKind >= 0 && s.stopsColor.length >= 2;
+        fill.setShader(null);
+        if (s.hasShadow && (hasColor || s.gradientKind >= 0) && n.shadowOpacity > 0) {
+            fill.setColor(withAlpha(n.background != 0 ? n.background : 0xff000000, alpha));
+            int shadow = withAlpha(s.shadowColor, (float) (n.shadowOpacity * alpha));
+            fill.setShadowLayer(Math.max(0.1f, px(n.shadowRadius)), px(n.shadowX), px(n.shadowY), shadow);
+            fillRect(canvas, w, h, n.corners);
             fill.clearShadowLayer();
         }
-        if (hasFill) {
-            roundRect(0, 0, w, h, n.corners);
+        if (hasColor) {
+            fill.setColor(withAlpha(n.background, alpha));
+            fillRect(canvas, w, h, n.corners);
+        }
+        if (hasGradient) {
+            if (s.shader == null || s.shaderWidth != w || s.shaderHeight != h) {
+                s.shader = gradient(s, w, h);
+                s.shaderWidth = w;
+                s.shaderHeight = h;
+            }
+            fill.setShader(s.shader);
+            fill.setColor(withAlpha(0xff000000, alpha));
+            fillRect(canvas, w, h, n.corners);
             fill.setShader(null);
-            if (Color.alpha(n.background) != 0) {
-                fill.setColor(withAlpha(n.background, alpha));
-                canvas.drawPath(path, fill);
-            }
-            if (s.gradientKind >= 0 && s.stopsColor.length >= 2) {
-                int[] cs = new int[s.stopsColor.length];
-                float[] at = new float[cs.length];
-                for (int i = 0; i < cs.length; i++) {
-                    cs[i] = withAlpha(s.stopsColor[i], alpha);
-                    at[i] = (float) s.stopsAt[i];
-                }
-                Shader shader;
-                if (s.gradientKind == 1) {
-                    float r = (float) Math.max(1, Math.hypot((s.gex - s.gsx) * w, (s.gey - s.gsy) * h));
-                    shader = new RadialGradient((float) s.gsx * w, (float) s.gsy * h, r, cs, at, Shader.TileMode.CLAMP);
-                } else if (s.gradientKind == 2) {
-                    shader = new SweepGradient((float) s.gsx * w, (float) s.gsy * h, cs, at);
-                } else {
-                    shader = new LinearGradient((float) s.gsx * w, (float) s.gsy * h, (float) s.gex * w,
-                            (float) s.gey * h, cs, at, Shader.TileMode.CLAMP);
-                }
-                fill.setShader(shader);
-                fill.setColor(0xff000000);
-                canvas.drawPath(path, fill);
-                fill.setShader(null);
-            }
         }
         if (s.hasBorder && Color.alpha(s.borderColor) != 0) {
-            float bw = px(Math.max(Math.max(s.borderLeft, s.borderRight), Math.max(s.borderTop, s.borderBottom)));
-            if (bw > 0) {
-                float half = bw / 2;
-                roundRect(half, half, w - half, h - half, n.corners);
-                stroke.setStyle(Paint.Style.STROKE);
-                stroke.setStrokeWidth(bw);
-                stroke.setColor(withAlpha(s.borderColor, alpha));
-                stroke.setPathEffect(s.dash > 0 ? new DashPathEffect(new float[]{px(s.dash), px(s.gap)}, 0) : null);
-                canvas.drawPath(path, stroke);
-                stroke.setPathEffect(null);
-            }
+            drawBorder(canvas, s, n.corners, w, h, withAlpha(s.borderColor, alpha));
         }
+    }
+
+    private static Shader gradient(LoomFrame.Style s, float w, float h) {
+        float[] at = new float[s.stopsAt.length];
+        for (int i = 0; i < at.length; i++) {
+            at[i] = (float) s.stopsAt[i];
+        }
+        float x = (float) s.gsx * w, y = (float) s.gsy * h;
+        if (s.gradientKind == 1) {
+            float r = (float) Math.max(1, Math.hypot((s.gex - s.gsx) * w, (s.gey - s.gsy) * h));
+            return new RadialGradient(x, y, r, s.stopsColor, at, Shader.TileMode.CLAMP);
+        }
+        if (s.gradientKind == 2) {
+            return new SweepGradient(x, y, s.stopsColor, at);
+        }
+        return new LinearGradient(x, y, (float) s.gex * w, (float) s.gey * h, s.stopsColor, at, Shader.TileMode.CLAMP);
+    }
+
+    private void drawBorder(Canvas canvas, LoomFrame.Style s, double[] corners, float w, float h, int color) {
+        if (!s.evenBorder()) { // lines along some of the sides, which are never dashed
+            fill.setColor(color);
+            float l = px(s.borderLeft), t = px(s.borderTop), r = w - px(s.borderRight), b = h - px(s.borderBottom);
+            canvas.save();
+            if (!square(corners)) {
+                roundRect(0, 0, w, h, corners);
+                canvas.clipPath(path);
+            }
+            canvas.drawRect(0, 0, w, t, fill);
+            canvas.drawRect(0, b, w, h, fill);
+            canvas.drawRect(0, t, l, b, fill);
+            canvas.drawRect(r, t, w, b, fill);
+            canvas.restore();
+            return;
+        }
+        float width = px(s.borderLeft), half = width / 2;
+        if (width <= 0) {
+            return;
+        }
+        roundRect(half, half, w - half, h - half, corners);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(width);
+        stroke.setColor(color);
+        if (s.dash > 0 && s.gap > 0) {
+            if (s.dashes == null) {
+                s.dashes = new DashPathEffect(new float[]{px(s.dash), px(s.gap)}, px(s.dashStart));
+            }
+            fromTopLeft(half, half, w - half, h - half);
+            stroke.setStrokeCap(Paint.Cap.BUTT);
+            stroke.setPathEffect(s.dashes);
+        }
+        canvas.drawPath(path, stroke);
+        stroke.setPathEffect(null);
+    }
+
+    // The rectangle of the last roundRect, begun after its top left corner and clockwise, as dashes run.
+    private void fromTopLeft(float l, float t, float r, float b) {
+        float tl = Math.max(0, radii[0]), tr = Math.max(0, radii[2]), br = Math.max(0, radii[4]), bl = Math.max(0, radii[6]);
+        path.reset();
+        path.moveTo(l + tl, t);
+        path.lineTo(r - tr, t);
+        path.arcTo(r - 2 * tr, t, r, t + 2 * tr, -90, 90, false);
+        path.lineTo(r, b - br);
+        path.arcTo(r - 2 * br, b - 2 * br, r, b, 0, 90, false);
+        path.lineTo(l + bl, b);
+        path.arcTo(l, b - 2 * bl, l + 2 * bl, b, 90, 90, false);
+        path.lineTo(l, t + tl);
+        path.arcTo(l, t, l + 2 * tl, t + 2 * tl, 180, 90, false);
+        path.close();
     }
 
     private Drawable drawable(String name) {
@@ -673,7 +907,10 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
         }
         float dl = l + (bw - dw) / 2, dt = t + (bh - dh) / 2;
         d.setBounds(Math.round(dl), Math.round(dt), Math.round(dl + dw), Math.round(dt + dh));
-        d.setColorFilter(image.tint != 0 ? new PorterDuffColorFilter(image.tint, PorterDuff.Mode.SRC_IN) : null);
+        if (image.filter == null && image.tint != 0) {
+            image.filter = new PorterDuffColorFilter(image.tint, PorterDuff.Mode.SRC_IN);
+        }
+        d.setColorFilter(image.filter);
         d.setAlpha(Math.round(alpha * 255));
         canvas.save();
         if (image.fit == 2) {
@@ -788,6 +1025,10 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
         int tint = withAlpha(tintOf(c), alpha * ((it.flags & LoomFrame.IS_DISABLED) != 0 ? 0.5f : 1));
         int track = withAlpha(dark ? 0xff39393d : 0xffe9e9eb, alpha);
         fill.setShader(null);
+        boolean rtl = (it.flags & LoomFrame.IS_RIGHT_TO_LEFT) != 0;
+        if (rtl && (c.kind == LoomFrame.SWITCH || c.kind == LoomFrame.SLIDER || c.kind == LoomFrame.PROGRESS)) {
+            canvas.scale(-1, 1, l + w / 2, 0); // drawItem restores the canvas
+        }
         switch (c.kind) {
             case LoomFrame.SWITCH: {
                 float part = (float) Math.max(0, Math.min(1, value));
@@ -855,6 +1096,14 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
                 fill.setColor(tint);
                 rect.set(from, cy - bar / 2, from + (to - from) * part, cy + bar / 2);
                 canvas.drawRoundRect(rect, bar / 2, bar / 2, fill);
+                double ticks = c.kind == LoomFrame.SLIDER && c.ticks > 0 && span > 0 ? span / c.ticks : 0;
+                if (ticks > 0 && ticks <= w / px(3)) { // closer marks would run into a line
+                    fill.setColor(withAlpha(0xff8e8e93, alpha));
+                    for (int i = 0; i <= ticks + 1e-6; i++) {
+                        float tx = from + (to - from) * (float) (i / ticks);
+                        canvas.drawRect(tx - px(0.5), cy + px(5), tx + px(0.5), cy + px(9), fill);
+                    }
+                }
                 if (knob > 0) {
                     float kx = from + (to - from) * part;
                     fill.setColor(withAlpha(ios ? 0xffffffff : tintOf(c), alpha));
@@ -865,7 +1114,7 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
                 break;
             }
             case LoomFrame.SPINNER: {
-                hasSpinner = true;
+                drawsAgain = true;
                 float size = Math.min(w, h) - px(4);
                 float cx = l + w / 2, cy = t + h / 2;
                 stroke.setStyle(Paint.Style.STROKE);
@@ -886,7 +1135,8 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
                 float cell = w / count;
                 float chosen = (float) Math.max(0, Math.min(count - 1, value));
                 fill.setColor(withAlpha(ios ? (dark ? 0xff636366 : 0xffffffff) : tintOf(c), alpha));
-                rect.set(l + chosen * cell + px(2), t + px(2), l + (chosen + 1) * cell - px(2), t + h - px(2));
+                float first = l + (rtl ? count - 1 - chosen : chosen) * cell;
+                rect.set(first + px(2), t + px(2), first + cell - px(2), t + h - px(2));
                 canvas.drawRoundRect(rect, r - px(2), r - px(2), fill);
                 textPaint.setTextSize(px(13));
                 textPaint.setTextAlign(Paint.Align.CENTER);
@@ -897,7 +1147,7 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
                     textPaint.setColor(withAlpha(color, alpha));
                     textPaint.setFakeBoldText(selected);
                     Paint.FontMetrics fm = textPaint.getFontMetrics();
-                    canvas.drawText(c.titles[i], l + cell * (i + 0.5f), t + h / 2 - (fm.ascent + fm.descent) / 2,
+                    canvas.drawText(c.titles[i], l + cell * ((rtl ? count - 1 - i : i) + 0.5f), t + h / 2 - (fm.ascent + fm.descent) / 2,
                             textPaint);
                 }
                 textPaint.setFakeBoldText(false);
@@ -919,10 +1169,6 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
                 Math.round(Color.red(a) + (Color.red(b) - Color.red(a)) * part),
                 Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * part),
                 Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * part));
-    }
-
-    // The EditText draws the field; nothing here unless it is missing.
-    private void drawFieldPlaceholder(Canvas canvas, LoomFrame.Item it, float alpha) {
     }
 
     // ---- What the engine asks about sizes ----
@@ -973,46 +1219,57 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
     // ---- Fields and content: Android's own views placed where the page says ----
 
     private void syncChildren() {
-        ArrayList<Long> seenFields = new ArrayList<>();
-        ArrayList<Long> seenContent = new ArrayList<>();
-        for (int i = 0; i < frame.items.length; i++) {
-            LoomFrame.Item it = frame.items[i];
+        for (LoomFrame.Item it : frame.items) {
             if ((it.flags & LoomFrame.IS_LEAVING) != 0) {
                 continue;
             }
             if (it.kind == LoomFrame.FIELD) {
-                seenFields.add(it.id);
                 EditText edit = fields.get(it.id);
                 if (edit == null) {
                     edit = makeField(it.id);
                     fields.put(it.id, edit);
                     addView(edit);
                 }
-                updateField(edit, it, i);
-            } else if (it.kind == LoomFrame.CONTENT) {
-                View view = contents.get(it.id);
-                if (view == null) {
-                    view = resources.content(it.content.name);
-                    if (view == null) {
-                        continue;
-                    }
+                updateField(edit, it);
+            } else if (it.kind == LoomFrame.CONTENT && contents.get(it.id) == null) {
+                View view = resources.content(it.content.name);
+                if (view != null) {
                     contents.put(it.id, view);
                     addView(view);
                 }
-                seenContent.add(it.id);
-                place(view, i, it.content.bx, it.content.by, it.content.bw, it.content.bh);
             }
         }
         for (int i = fields.size() - 1; i >= 0; i--) {
-            if (!seenFields.contains(fields.keyAt(i))) {
+            if (isGone(fields.keyAt(i))) {
                 removeView(fields.valueAt(i));
                 fields.removeAt(i);
             }
         }
         for (int i = contents.size() - 1; i >= 0; i--) {
-            if (!seenContent.contains(contents.keyAt(i))) {
+            if (isGone(contents.keyAt(i))) {
                 removeView(contents.valueAt(i));
                 contents.removeAt(i);
+            }
+        }
+        placeChildren();
+    }
+
+    private boolean isGone(long id) {
+        LoomFrame.Item it = byId.get(id);
+        return it == null || (it.flags & LoomFrame.IS_LEAVING) != 0;
+    }
+
+    private void placeChildren() {
+        for (int i = 0; i < fields.size(); i++) {
+            LoomFrame.Item it = byId.get(fields.keyAt(i));
+            if (it != null && it.field != null) {
+                place(fields.valueAt(i), it, it.field.bx, it.field.by, it.field.bw, it.field.bh);
+            }
+        }
+        for (int i = 0; i < contents.size(); i++) {
+            LoomFrame.Item it = byId.get(contents.keyAt(i));
+            if (it != null && it.content != null) {
+                place(contents.valueAt(i), it, it.content.bx, it.content.by, it.content.bw, it.content.bh);
             }
         }
     }
@@ -1024,50 +1281,63 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
     public Map<String, double[]> contentRects() throws LoomHost.LoomException {
         runFrame(LoomHost.now());
         if (host == null || frame == null || host.failed()) {
-            throw new LoomHost.LoomException("the page can't run");
+            throw new LoomHost.LoomException("the page can't run: " + LoomHost.error());
         }
         Map<String, double[]> rects = new HashMap<>();
         for (LoomFrame.Item it : frame.items) {
             if (it.kind != LoomFrame.CONTENT || (it.flags & LoomFrame.IS_LEAVING) != 0) {
                 continue;
             }
-            double x = it.x + it.content.bx, y = it.y + it.content.by;
-            for (int i = it.parent; i >= 0; i = frame.items[i].parent) {
-                x += frame.items[i].x;
-                y += frame.items[i].y;
-            }
-            rects.put(it.content.name, new double[]{x, y, it.content.bw, it.content.bh});
+            locate(it, it.content.bx, it.content.by, it.content.bw);
+            rects.put(it.content.name, new double[]{placedX, placedY, it.content.bw, it.content.bh});
         }
         return rects;
     }
 
-    // Where an item is in the view: its frame plus every parent's, less the scrolling around it.
-    private void place(View view, int index, double bx, double by, double bw, double bh) {
+    private double placedX, placedY;
+    private boolean placedMirrored;
+
+    // Where a box in an item is in the view, in points: through every parent's frame, scrolling and mirror around it.
+    private void locate(LoomFrame.Item item, double bx, double by, double bw) {
         double x = bx, y = by;
-        int i = index;
-        while (i != LoomFrame.NO_INDEX && i >= 0) {
-            LoomFrame.Item it = frame.items[i];
+        boolean mirrored = false;
+        LoomFrame.Item it = item;
+        while (it != null) {
+            if (it.style != null && it.style.mirrored) {
+                x = it.width - x - bw;
+                mirrored = !mirrored;
+            }
+            LoomFrame.Item parent = it.parent >= 0 ? frame.items[it.parent] : null;
+            if (it.lifted) {
+                x += it.liftX;
+                y += it.liftY;
+                it = it.liftScroll != 0 ? byId.get(it.liftScroll) : parent;
+                continue;
+            }
             x += it.x;
-            y += it.y;
-            int parent = it.parent;
-            if (parent >= 0 && frame.items[parent].kind == LoomFrame.SCROLL) {
-                Double at = scrolls.get(frame.items[parent].id);
-                if (at != null) {
-                    if ((frame.items[parent].scroll.flags & LoomFrame.SCROLL_ACROSS) != 0) {
-                        x -= at;
-                    } else {
-                        y -= at;
-                    }
+            y += it.stickyScroll != 0 ? stuck(it, it.y) : it.y;
+            if (parent != null && parent.kind == LoomFrame.SCROLL) {
+                if ((parent.scroll.flags & LoomFrame.SCROLL_ACROSS) != 0) {
+                    x -= scrolled(parent.id);
+                } else {
+                    y -= scrolled(parent.id);
                 }
             }
-            i = parent;
+            it = parent;
         }
+        placedX = x;
+        placedY = y;
+        placedMirrored = mirrored;
+    }
+
+    private void place(View view, LoomFrame.Item item, double bx, double by, double bw, double bh) {
+        locate(item, bx, by, bw);
         LayoutParams lp = (LayoutParams) view.getLayoutParams();
         int w = Math.round(px(bw)), h = Math.round(px(bh));
         if (lp == null) {
             lp = new LayoutParams(w, h);
         }
-        int gravity = Gravity.TOP | Gravity.START;
+        int gravity = Gravity.TOP | Gravity.LEFT;
         // every scrolled frame comes here: a layout is requested only when something changed
         if (view.getLayoutParams() == null || lp.width != w || lp.height != h || lp.gravity != gravity) {
             lp.width = w;
@@ -1075,8 +1345,11 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             lp.gravity = gravity;
             view.setLayoutParams(lp);
         }
-        view.setTranslationX(px(x));
-        view.setTranslationY(px(y));
+        view.setTranslationX(px(placedX));
+        view.setTranslationY(px(placedY));
+        if (view.getScaleX() < 0 != placedMirrored) { // a scale of the app's own stays
+            view.setScaleX(placedMirrored ? -1 : 1);
+        }
     }
 
     private boolean settingField;
@@ -1085,7 +1358,6 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
         EditText edit = new EditText(getContext());
         edit.setBackground(null);
         edit.setPadding(0, 0, 0, 0);
-        edit.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         edit.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -1124,13 +1396,18 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
         return edit;
     }
 
-    private void updateField(EditText edit, LoomFrame.Item it, int index) {
+    private void updateField(EditText edit, LoomFrame.Item it) {
         LoomFrame.Field f = it.field;
         if (!edit.hasFocus() && !edit.getText().toString().equals(f.text)) {
             settingField = true;
             edit.setText(f.text);
             settingField = false;
         }
+        if (edit.getTag() == f) {
+            return; // an item that didn't change is the same object
+        }
+        edit.setTag(f);
+        edit.setGravity(Gravity.CENTER_VERTICAL | ((it.flags & LoomFrame.IS_RIGHT_TO_LEFT) != 0 ? Gravity.RIGHT : Gravity.LEFT));
         edit.setHint(f.placeholder);
         edit.setTextSize(TypedValue.COMPLEX_UNIT_PX, px(f.font.size > 0 ? f.font.size : 17));
         edit.setTypeface(LoomText.typeface(f.font));
@@ -1148,7 +1425,6 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             edit.setInputType(type);
         }
         edit.setImeOptions(f.maxLines == 1 ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_NONE);
-        place(edit, index, f.bx, f.by, f.bw, f.bh);
     }
 
     private void focusField(long item) {
@@ -1177,6 +1453,12 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
     private long touchScroll;
     private boolean scrolling;
     private boolean keeps;
+    /** The finger the page and its lists follow. Others that come down beside it do nothing. */
+    private int activePointer = NO_POINTER;
+    private static final int NO_POINTER = -1;
+    /** A view of the app's own had this press first. */
+    private boolean taken;
+    private float touchX, touchY;
     private double scrollStart;
     private long flinging;
 
@@ -1189,19 +1471,24 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
 
     private Grip grip;
 
-    private boolean sendPointer(int action, MotionEvent e) {
+    private boolean sendPointer(int action) {
         if (host == null) {
             return false;
         }
-        int status = LoomHost.nativePointer(host.handle, action, 1, e.getPointerId(0), 0, e.getX() / density,
-                e.getY() / density, LoomHost.now(), result);
+        int status = LoomHost.nativePointer(host.handle, action, 1, activePointer, 0, touchX / density,
+                touchY / density, LoomHost.now(), taken, result);
         if (status == LoomHost.PAGE_FAILED) {
             fail("pointer");
             return false;
         }
-        takeEvents();
-        wake();
-        return true;
+        takeEvents(); // the engine wakes this view when the page changed
+        return host != null;
+    }
+
+    private void keepGesture() {
+        if (getParent() != null) {
+            getParent().requestDisallowInterceptTouchEvent(true);
+        }
     }
 
     // A drag that starts on one of the app's own views scrolls the page all the same.
@@ -1217,7 +1504,9 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             case MotionEvent.ACTION_MOVE:
                 if (childDown != null && e.getPointerCount() == 1 && Math.abs(e.getY() - childDown.getY()) > touchSlop
                         && Math.abs(e.getY() - childDown.getY()) > Math.abs(e.getX() - childDown.getX())) {
+                    taken = true;
                     onTouchEvent(childDown);
+                    taken = false;
                     dropChildDown();
                     return true;
                 }
@@ -1245,21 +1534,26 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             velocity = VelocityTracker.obtain();
         }
         velocity.addMovement(e);
+        int index = e.getActionMasked() == MotionEvent.ACTION_DOWN ? 0 : e.findPointerIndex(activePointer);
+        if (index >= 0) {
+            touchX = e.getX(index);
+            touchY = e.getY(index);
+        }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
-                if (flinging != 0) {
-                    scroller.forceFinished(true);
-                    flinging = 0;
-                }
-                downX = e.getX();
-                downY = e.getY();
+                stopScroll();
+                activePointer = e.getPointerId(0);
+                downX = touchX;
+                downY = touchY;
                 scrolling = false;
-                if (!sendPointer(0 /* move */, e) || !sendPointer(1 /* down */, e)) {
+                keeps = false;
+                grip = null;
+                if (!sendPointer(0 /* move */) || !sendPointer(1 /* down */)) {
+                    activePointer = NO_POINTER;
                     return false;
                 }
                 keeps = (result[0] & 2) != 0;
                 touchScroll = result[2];
-                grip = null;
                 LoomFrame.Item item = byId.get(result[1]);
                 if (item != null && item.kind == LoomFrame.CONTROL && (item.flags & LoomFrame.IS_DISABLED) == 0) {
                     grip = new Grip();
@@ -1268,81 +1562,84 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
                     grip.value = item.control.value;
                 }
                 if (keeps || grip != null) {
-                    getParent().requestDisallowInterceptTouchEvent(true);
+                    keepGesture();
                 }
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
-                float dx = e.getX() - downX, dy = e.getY() - downY;
+                if (activePointer == NO_POINTER || index < 0) {
+                    return true;
+                }
+                float dx = touchX - downX, dy = touchY - downY;
+                LoomFrame.Item list = touchScroll != 0 ? byId.get(touchScroll) : null;
+                boolean across = list != null && (list.scroll.flags & LoomFrame.SCROLL_ACROSS) != 0;
                 if (scrolling) {
-                    LoomFrame.Item list = byId.get(touchScroll);
                     if (list != null) {
-                        boolean across = (list.scroll.flags & LoomFrame.SCROLL_ACROSS) != 0;
                         double at = scrollStart - (across ? dx : dy) / density;
                         setScroll(list, rubber(list, at), at);
                     }
                     return true;
                 }
-                if (grip != null && sliding(grip, e)) {
+                if (grip != null && sliding(grip)) {
                     return true;
                 }
-                LoomFrame.Item list = touchScroll != 0 ? byId.get(touchScroll) : null;
-                boolean across = list != null && (list.scroll.flags & LoomFrame.SCROLL_ACROSS) != 0;
                 float along = across ? Math.abs(dx) : Math.abs(dy);
-                long keptFlag = across ? 4 : 8;
-                if (list != null && !keeps && (result[0] & keptFlag) == 0 && along > touchSlop) {
-                    sendPointer(5 /* cancel */, e);
+                long kept = 2 | (across ? 4 : 8);
+                if (list != null && !keeps && (result[0] & kept) == 0 && along > touchSlop) {
                     grip = null;
                     scrolling = true;
-                    getParent().requestDisallowInterceptTouchEvent(true);
-                    Double at = scrolls.get(list.id);
-                    scrollStart = (at != null ? at : 0) + (across ? dx : dy) / density;
+                    scrollStart = scrolled(list.id) + (across ? dx : dy) / density;
+                    keepGesture();
+                    sendPointer(5 /* cancel */);
                     return true;
                 }
-                sendPointer(0 /* move */, e);
+                sendPointer(0 /* move */);
                 return true;
             }
-            case MotionEvent.ACTION_UP: {
-                if (scrolling) {
-                    velocity.computeCurrentVelocity(1000, maxFling);
-                    LoomFrame.Item list = byId.get(touchScroll);
-                    if (list != null) {
-                        boolean across = (list.scroll.flags & LoomFrame.SCROLL_ACROSS) != 0;
-                        fling(list, -(across ? velocity.getXVelocity() : velocity.getYVelocity()) / density);
-                    }
-                    scrolling = false;
-                } else {
-                    sendPointer(2 /* up */, e);
-                    finishGrip(e);
+            case MotionEvent.ACTION_POINTER_UP:
+                if (e.getPointerId(e.getActionIndex()) == activePointer) {
+                    endTouch(true);
                 }
-                velocity.recycle();
-                velocity = null;
                 return true;
-            }
-            case MotionEvent.ACTION_CANCEL: {
-                if (!scrolling) {
-                    sendPointer(5, e);
-                } else {
-                    LoomFrame.Item list = byId.get(touchScroll);
-                    if (list != null) {
-                        fling(list, 0);
-                    }
-                }
-                scrolling = false;
-                grip = null;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                endTouch(e.getActionMasked() == MotionEvent.ACTION_UP);
                 if (velocity != null) {
                     velocity.recycle();
                     velocity = null;
                 }
                 return true;
-            }
             default:
                 return true;
         }
     }
 
+    private void endTouch(boolean up) {
+        if (activePointer == NO_POINTER) {
+            return;
+        }
+        if (scrolling) {
+            LoomFrame.Item list = byId.get(touchScroll);
+            if (list != null) {
+                float speed = 0;
+                if (up) {
+                    velocity.computeCurrentVelocity(1000, maxFling);
+                    speed = (list.scroll.flags & LoomFrame.SCROLL_ACROSS) != 0 ? velocity.getXVelocity(activePointer)
+                            : velocity.getYVelocity(activePointer);
+                }
+                fling(list, -speed / density);
+            }
+        } else if (sendPointer(up ? 2 : 5 /* cancel */) && up) {
+            finishGrip();
+        }
+        scrolling = false;
+        grip = null;
+        activePointer = NO_POINTER;
+        invalidate(); // a control in hand was drawn with the finger's value
+    }
+
     // A slider follows the finger, a switch slides; both report through loom_view_changed.
-    private boolean sliding(Grip g, MotionEvent e) {
+    private boolean sliding(Grip g) {
         LoomFrame.Item item = byId.get(g.item);
         if (item == null) {
             return false;
@@ -1351,15 +1648,18 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
         if (c.kind != LoomFrame.SLIDER) {
             return false;
         }
-        float dx = e.getX() - downX;
+        float dx = touchX - downX;
         if (!g.slides && Math.abs(dx) < touchSlop) {
             return false;
         }
         g.slides = true;
-        float[] origin = originOf(item);
+        locate(item, c.bx, c.by, c.bw);
         double knob = ios(c) ? 28 : 20;
-        double from = origin[0] / density + c.bx + knob / 2, width = c.bw - knob;
-        double part = Math.max(0, Math.min(1, (e.getX() / density - from) / Math.max(1, width)));
+        double from = placedX + knob / 2, width = c.bw - knob;
+        double part = Math.max(0, Math.min(1, (touchX / density - from) / Math.max(1, width)));
+        if (fromTheRight(item)) {
+            part = 1 - part;
+        }
         double value = c.min + part * (c.max - c.min);
         if (c.step > 0) {
             value = c.min + Math.round((value - c.min) / c.step) * c.step;
@@ -1369,12 +1669,16 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             host.check(LoomHost.nativeChanged(host.handle, LoomHost.now(), item.id, LoomWire.encode(value), false),
                     "slider");
             takeEvents();
-            wake();
+            invalidate();
         }
         return true;
     }
 
-    private void finishGrip(MotionEvent e) {
+    private boolean fromTheRight(LoomFrame.Item item) {
+        return (item.flags & LoomFrame.IS_RIGHT_TO_LEFT) != 0 != placedMirrored;
+    }
+
+    private void finishGrip() {
         Grip g = grip;
         grip = null;
         if (g == null || host == null) {
@@ -1385,8 +1689,8 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             return;
         }
         LoomFrame.Control c = item.control;
-        float[] origin = originOf(item);
-        float lx = e.getX() - origin[0] - px(c.bx), ly = e.getY() - origin[1] - px(c.by);
+        locate(item, c.bx, c.by, c.bw);
+        float lx = touchX - px(placedX), ly = touchY - px(placedY);
         boolean inside = lx >= -touchSlop && ly >= -touchSlop && lx <= px(c.bw) + touchSlop
                 && ly <= px(c.bh) + touchSlop;
         Object value = null;
@@ -1398,6 +1702,9 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             }
         } else if (c.kind == LoomFrame.SEGMENTS && inside && c.titles.length > 0) {
             int index = (int) Math.max(0, Math.min(c.titles.length - 1, lx / (px(c.bw) / c.titles.length)));
+            if (fromTheRight(item)) {
+                index = c.titles.length - 1 - index;
+            }
             if (index != Math.round(g.was)) {
                 value = (double) index;
             }
@@ -1413,37 +1720,6 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
         wake();
     }
 
-    // Where an item's frame starts in the view, in pixels.
-    private float[] originOf(LoomFrame.Item target) {
-        int index = -1;
-        for (int i = 0; i < frame.items.length; i++) {
-            if (frame.items[i] == target) {
-                index = i;
-                break;
-            }
-        }
-        double x = 0, y = 0;
-        int i = index;
-        while (i >= 0) {
-            LoomFrame.Item it = frame.items[i];
-            x += it.x;
-            y += it.y;
-            int parent = it.parent;
-            if (parent >= 0 && frame.items[parent].kind == LoomFrame.SCROLL) {
-                Double at = scrolls.get(frame.items[parent].id);
-                if (at != null) {
-                    if ((frame.items[parent].scroll.flags & LoomFrame.SCROLL_ACROSS) != 0) {
-                        x -= at;
-                    } else {
-                        y -= at;
-                    }
-                }
-            }
-            i = parent;
-        }
-        return new float[]{px(x), px(y)};
-    }
-
     private static double rubber(LoomFrame.Item list, double at) {
         double min = list.scroll.min, max = Math.max(min, list.scroll.max);
         if (at < min) {
@@ -1456,30 +1732,108 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
     }
 
     private void setScroll(LoomFrame.Item list, double at, double rest) {
-        scrolls.put(list.id, at);
-        reportScroll(list, at);
-        if (host != null) {
-            host.check(LoomHost.nativeScrolled(host.handle, LoomHost.now(), list.id, at, rest), "scrolled");
-        }
-        syncPlacements();
-        wake();
-        invalidate();
+        moved(list, LoomHost.now(), at, rest);
     }
 
-    private void syncPlacements() {
-        if (frame != null && (fields.size() > 0 || contents.size() > 0)) {
-            syncChildren();
+    // The app has the list at `at` now: the engine hears of it, and what it says to that is taken.
+    private void moved(LoomFrame.Item list, double time, double at, double rest) {
+        scrolls.put(list.id, at);
+        reportScroll(list, at);
+        if (host == null) {
+            return;
+        }
+        host.check(LoomHost.nativeScrolled(host.handle, time, list.id, at, rest), "scrolled");
+        placeChildren();
+        invalidate();
+        takeEvents();
+    }
+
+    /** Stops a list that moves by itself where it is. */
+    private void stopScroll() {
+        long id = gliding != 0 ? gliding : flinging;
+        gliding = flinging = 0;
+        scroller.forceFinished(true);
+        LoomFrame.Item list = id != 0 ? byId.get(id) : null;
+        if (list != null) {
+            setScroll(list, scrolled(id), scrolled(id));
+        }
+    }
+
+    // A list whose content became shorter, or began later, doesn't stay past its end.
+    private void keepScrollsInside() {
+        for (int i = scrolls.size() - 1; host != null && i >= 0; i--) {
+            if (i >= scrolls.size()) {
+                continue;
+            }
+            long id = scrolls.keyAt(i);
+            LoomFrame.Item list = byId.get(id);
+            if (list == null || list.scroll == null || id == flinging || id == gliding || scrolling && id == touchScroll) {
+                continue;
+            }
+            double at = scrolled(id), min = list.scroll.min, max = Math.max(min, list.scroll.max);
+            if (at < min - 0.5 || at > max + 0.5) {
+                double inside = Math.max(min, Math.min(max, at));
+                setScroll(list, inside, inside);
+            }
+        }
+    }
+
+    private void forgetScrolls() {
+        for (int i = scrolls.size() - 1; i >= 0; i--) {
+            if (byId.get(scrolls.keyAt(i)) == null) {
+                scrolls.removeAt(i);
+            }
+        }
+    }
+
+    // A list that moves at an even speed while a row is held near its end.
+    private long gliding;
+    private double glideSpeed, glideUntil, glideTime;
+
+    private void glide(long item, double speed, double until) {
+        LoomFrame.Item list = byId.get(item);
+        if (speed == 0 || list == null || list.scroll == null) {
+            if (gliding == item && item != 0) {
+                stopScroll();
+            }
+            return;
+        }
+        if (scrolling && touchScroll == item) {
+            return;
+        }
+        if (gliding != item) {
+            flinging = 0;
+            scroller.forceFinished(true);
+            gliding = item;
+            glideTime = LoomHost.now();
+        }
+        glideSpeed = speed;
+        glideUntil = Math.max(list.scroll.min, Math.min(Math.max(list.scroll.min, list.scroll.max), until));
+        queueFrame();
+    }
+
+    private void stepGlide(double time) {
+        LoomFrame.Item list = byId.get(gliding);
+        if (list == null) {
+            gliding = 0;
+            return;
+        }
+        double at = scrolled(gliding), to = at + glideSpeed * Math.max(0, time - glideTime);
+        glideTime = Math.max(glideTime, time);
+        if (glideSpeed > 0 ? to >= glideUntil : to <= glideUntil) {
+            // the end came into sight; a list already past it stays
+            to = glideSpeed > 0 ? Math.max(at, glideUntil) : Math.min(at, glideUntil);
+            gliding = 0;
+            moved(list, time, to, to);
+        } else {
+            moved(list, time, to, glideUntil);
         }
     }
 
     // Flings and bounces back, in points; OverScroller works in whole units, so pixels are used inside it.
-    private boolean flingAcross;
-
     private void fling(LoomFrame.Item list, double velocityPt) {
-        Double current = scrolls.get(list.id);
-        double at = current != null ? current : 0;
+        double at = scrolled(list.id);
         double min = list.scroll.min, max = Math.max(min, list.scroll.max);
-        flingAcross = (list.scroll.flags & LoomFrame.SCROLL_ACROSS) != 0;
         int start = Math.round(px(at));
         if (at < min || at > max) {
             int target = Math.round(px(at < min ? min : max));
@@ -1488,10 +1842,11 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             scroller.fling(0, start, 0, Math.round(px(velocityPt)), 0, 0, Math.round(px(min)), Math.round(px(max)),
                     0, Math.round(px(60)));
         }
+        gliding = 0;
         flinging = list.id;
-        double rest = scroller.getFinalY() / density;
-        host.check(LoomHost.nativeScrolled(host.handle, LoomHost.now(), list.id, at, rest), "scrolled");
-        wake();
+        host.check(LoomHost.nativeScrolled(host.handle, LoomHost.now(), list.id, at, scroller.getFinalY() / density), "scrolled");
+        takeEvents();
+        queueFrame();
     }
 
     private void scrollTo(long item, double to, double duration) {
@@ -1500,19 +1855,20 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
             scrolls.put(item, to);
             return;
         }
-        Double current = scrolls.get(item);
-        double at = current != null ? current : 0;
+        gliding = 0;
+        scroller.forceFinished(true);
         if (duration <= 0) {
+            flinging = 0;
             setScroll(list, to, to);
             return;
         }
-        flingAcross = (list.scroll.flags & LoomFrame.SCROLL_ACROSS) != 0;
-        scroller.forceFinished(true);
+        double at = scrolled(item);
         int start = Math.round(px(at));
         scroller.startScroll(0, start, 0, Math.round(px(to)) - start, (int) (duration * 1000));
         flinging = item;
         host.check(LoomHost.nativeScrolled(host.handle, LoomHost.now(), item, at, to), "scrolled");
-        wake();
+        takeEvents();
+        queueFrame();
     }
 
     /** The page's own vertical list moved: how far it is from its top, in points. */
@@ -1545,23 +1901,23 @@ public class LoomView extends FrameLayout implements LoomHost.Drawing, LoomText.
     }
 
     private void stepScroll(double time) {
+        if (gliding != 0) {
+            stepGlide(time);
+        }
         if (flinging == 0) {
             return;
         }
         LoomFrame.Item list = byId.get(flinging);
         boolean more = scroller.computeScrollOffset();
-        double at = scroller.getCurrY() / density;
-        double rest = scroller.getFinalY() / density;
-        if (list != null) {
-            scrolls.put(flinging, at);
-            reportScroll(list, at);
-            if (host != null) {
-                host.check(LoomHost.nativeScrolled(host.handle, time, flinging, at, more ? rest : at), "scrolled");
-            }
-            syncPlacements();
-        }
-        if (!more) {
+        double at = scroller.getCurrY() / (double) density, rest = scroller.getFinalY() / (double) density;
+        if (!more || list == null) {
             flinging = 0;
+        }
+        if (list != null) {
+            moved(list, time, at, more ? rest : at);
+        }
+        if (!more && frame != null) {
+            keepScrollsInside(); // the content may have become shorter on the way
         }
     }
 

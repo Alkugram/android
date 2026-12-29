@@ -8788,6 +8788,11 @@ public class Theme {
     }
 
     public static int getCurrentColor(int key) {
+        // AlkuGram: a skin's bubble gradient
+        final org.telegram.ui.AlkuGram.AlkuGramSkinStyle.Table skin = org.telegram.messenger.AlkuGramMonochrome.isEnabled() ? null : org.telegram.ui.AlkuGram.AlkuGramSkinStyle.table();
+        if (skin != null && skin.has(key)) {
+            return skin.get(key);
+        }
         return currentColors.get(key);
     }
 
@@ -8820,8 +8825,22 @@ public class Theme {
         return alkuBaseColor(key, isDefault);
     }
 
-    /** The theme's own color for {@code key} (with the "Дизайн iOS" colors), before the AlkuGram black-and-white theme. */
+    /** The color for {@code key} with the chosen skin's colors, before the AlkuGram black-and-white theme. */
     public static int alkuBaseColor(int key, boolean[] isDefault) {
+        final org.telegram.ui.AlkuGram.AlkuGramSkinStyle.Table skin = org.telegram.ui.AlkuGram.AlkuGramSkinStyle.table();
+        if (skin != null && skin.has(key)) {
+            return skin.get(key);
+        }
+        return alkuThemeColor(key, isDefault);
+    }
+
+    /** The table of the theme's colors: another object after every change of the theme. */
+    public static Object alkuColorTable() {
+        return currentColors;
+    }
+
+    /** The theme's own color for {@code key} (with the "Дизайн iOS" colors), before the skin's. */
+    public static int alkuThemeColor(int key, boolean[] isDefault) {
         // AlkuGram "Дизайн iOS": the iOS colors for the interface keys.
         final int alkuIosColor = org.telegram.messenger.AlkuGramIosDesign.color(key);
         if (alkuIosColor != 0) {
@@ -9246,6 +9265,15 @@ public class Theme {
             themedWallpaper = null;
             isWallpaperMotion = false;
             isPatternWallpaper = false;
+        } else {
+            // AlkuGram: the chosen skin's chat background
+            final Drawable skinWallpaper = org.telegram.ui.AlkuGram.AlkuGramSkinStyle.wallpaper();
+            if (skinWallpaper != null) {
+                settings.wallpaper = skinWallpaper;
+                themedWallpaper = null;
+                isWallpaperMotion = false;
+                isPatternWallpaper = false;
+            }
         }
         wallpaper = settings.wallpaper != null ? settings.wallpaper : wallpaper;
         Drawable drawable = settings.wallpaper;

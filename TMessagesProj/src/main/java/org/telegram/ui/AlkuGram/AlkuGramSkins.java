@@ -11,6 +11,7 @@ package org.telegram.ui.AlkuGram;
 import android.content.res.AssetManager;
 import android.net.Uri;
 import android.text.TextUtils;
+import android.view.View;
 
 import org.alkugram.loom.LoomHost;
 import org.json.JSONArray;
@@ -45,16 +46,20 @@ public final class AlkuGramSkins {
     public static final String BUILTIN = "builtin";
     public static final String IOS = "ios";
     /** The Loom interface the pages are written for. */
-    public static final int ENGINE = 24;
+    public static final int ENGINE = 35;
+    /** The oldest one whose pages still compile: the language only grew since. */
+    private static final int MIN_ENGINE = 24;
     /** The screens a skin may replace. */
     public static final List<String> SCREENS = Collections.unmodifiableList(Arrays.asList("settings", "chats"));
 
     static final String ASSETS = "alkugram/skins/";
     static final long MAX_PACKAGE = 2L * 1024 * 1024;
     static final long MAX_FILE = 512L * 1024;
+    /** A photo for the chat background doesn't fit in the size of a page or an icon. */
+    static final long MAX_PHOTO = 1536L * 1024;
     static final int MAX_FILES = 64;
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9_.-]{0,40}");
-    private static final Pattern FILE = Pattern.compile("[a-z0-9_-]{1,40}\\.(loom|json|png)");
+    private static final Pattern FILE = Pattern.compile("[a-z0-9_-]{1,40}\\.(loom|json|png|jpg)");
 
     public interface Listener {
         void onSkinChanged(String id);
@@ -68,15 +73,18 @@ public final class AlkuGramSkins {
         public final int version;
         public final List<String> screens;
         public final int accent;
+        /** What it changes on every screen; empty when the manifest has none. */
+        public final AlkuGramSkinStyle style;
         /** The unpacked folder of an imported skin; null for the built-in ones. */
         final File dir;
 
-        Skin(String id, String name, int version, List<String> screens, int accent, File dir) {
+        Skin(String id, String name, int version, List<String> screens, int accent, AlkuGramSkinStyle style, File dir) {
             this.id = id;
             this.name = name;
             this.version = version;
             this.screens = screens;
             this.accent = accent;
+            this.style = style;
             this.dir = dir;
         }
 
@@ -151,6 +159,11 @@ public final class AlkuGramSkins {
     }
 
     public static void setCurrent(String id) {
+        setCurrent(id, null);
+    }
+
+    /** {@code from}: the view the new colors grow out of. */
+    public static void setCurrent(String id, View from) {
         if (find(id) == null) {
             return;
         }
@@ -166,6 +179,13 @@ public final class AlkuGramSkins {
         for (Listener listener : listeners) {
             listener.onSkinChanged(id);
         }
+        AlkuGramSkinStyle.apply(current(), from);
+    }
+
+    /** Shows the chosen skin again after its files changed: another version was imported or the editor saved it. */
+    public static void reapply(View from) {
+        AlkuGramSkinRow.reset();
+        AlkuGramSkinStyle.apply(current(), from);
     }
 
     public static void addListener(Listener listener) {
@@ -184,7 +204,7 @@ public final class AlkuGramSkins {
 
     private static Skin builtin() {
         return new Skin(BUILTIN, AlkuGramLang.alkuL("Встроенный", "Built-in", "内置", "مدمج"), 1,
-                Collections.emptyList(), 0, null);
+                Collections.emptyList(), 0, new AlkuGramSkinStyle(), null);
     }
 
     public static List<Skin> list() {
@@ -253,7 +273,7 @@ public final class AlkuGramSkins {
         try {
             if (skin.dir != null) {
                 File file = new File(skin.dir, name);
-                return file.isFile() ? readBytes(new FileInputStream(file), MAX_FILE) : null;
+                return file.isFile() ? readBytes(new FileInputStream(file), limit(name)) : null;
             }
             return readAssetBytes(ASSETS + skin.id + "/" + name);
         } catch (IOException e) {
@@ -362,7 +382,12 @@ public final class AlkuGramSkins {
         boolean wasCurrent = skin.id.equals(currentId());
         deleteTree(skin.dir);
         if (wasCurrent) {
-            setCurrent(chosenDesign());
+            final String id = chosenDesign();
+            AlkuGramConfig.getPreferences().edit().putString(KEY_SKIN, id).apply();
+            for (Listener listener : listeners) {
+                listener.onSkinChanged(id);
+            }
+            AlkuGramSkinStyle.apply(current(), null);
         }
     }
 
@@ -393,7 +418,7 @@ public final class AlkuGramSkins {
                 if (++files > MAX_FILES) {
                     throw new SkinException(AlkuGramLang.alkuL("Слишком много файлов", "Too many files", "文件过多", "ملفات كثيرة جدًا"));
                 }
-                byte[] bytes = readBytes(zip, MAX_FILE);
+                byte[] bytes = readBytes(zip, limit(name));
                 total += bytes.length;
                 if (total > MAX_PACKAGE) {
                     throw new SkinException(AlkuGramLang.alkuL("Скин больше 2 МБ", "The skin is over 2 MB", "皮肤超过 2 MB", "السمة أكبر من 2 ميغابايت"));
@@ -407,7 +432,8 @@ public final class AlkuGramSkins {
 
     /** The manifest's screens must be known ones with a page each, and every page must compile. */
     static void check(Skin skin) throws SkinException {
-        if (!LoomHost.hasCompiler()) {
+        AlkuGramSkinStyle.check(skin);
+        if (!skin.screens.isEmpty() && !LoomHost.hasCompiler()) {
             throw new SkinException("this build has no Loom compiler");
         }
         String library = library();
@@ -431,7 +457,10 @@ public final class AlkuGramSkins {
             throw new SkinException("id: " + id);
         }
         int engine = json.optInt("engine", 0);
-        if (engine != ENGINE) {
+        if (engine > ENGINE) {
+            throw new SkinException(AlkuGramLang.alkuL("Скину нужна более новая версия AlkuGram. Версия Loom: ", "The skin needs a newer AlkuGram. Loom version: ", "皮肤需要更新版本的 AlkuGram。Loom 版本：", "تحتاج السمة إلى إصدار أحدث من AlkuGram. إصدار Loom: ") + engine);
+        }
+        if (engine < MIN_ENGINE) {
             throw new SkinException(AlkuGramLang.alkuL("Скин для другой версии Loom: ", "The skin is for another Loom version: ", "皮肤适用于其他 Loom 版本：", "السمة لإصدار Loom آخر: ") + engine);
         }
         String name = json.optString("name", id).trim();
@@ -456,7 +485,7 @@ public final class AlkuGramSkins {
         if (palette != null) {
             accent = parseColor(palette.optString("accent", null));
         }
-        return new Skin(id, name, json.optInt("version", 1), Collections.unmodifiableList(screens), accent, dir);
+        return new Skin(id, name, json.optInt("version", 1), Collections.unmodifiableList(screens), accent, AlkuGramSkinStyle.parse(json.optJSONObject("style")), dir);
     }
 
     static int parseColor(String hex) {
@@ -469,17 +498,15 @@ public final class AlkuGramSkins {
     // ---- Create and export ----
 
     /**
-     * "Create": a copy of {@code base} (of the iOS skin when the base is the built-in one, which has no pages) under a
-     * new id, to edit on a computer and import back.
+     * "Create": a copy of {@code base} under a new id, to edit in the app or on a computer. The built-in skin has no
+     * files, so its copy is a skin with a style only: the screens stay the app's own.
      */
     public static Skin copy(Skin base) throws SkinException {
-        if (base == null || base.isBuiltin()) {
-            base = find(IOS);
-            if (base == null) {
-                throw new SkinException("no iOS skin");
-            }
+        if (base == null) {
+            base = builtin();
         }
-        String stem = base.id.replaceAll("-\\d+$", "");
+        final boolean blank = base.isBuiltin();
+        String stem = blank ? "skin" : base.id.replaceAll("-\\d+$", "");
         String id;
         int n = 1;
         do {
@@ -504,9 +531,11 @@ public final class AlkuGramSkins {
                     }
                 }
             }
-            JSONObject manifest = new JSONObject(new String(readFile(base, "manifest.json"), StandardCharsets.UTF_8));
+            JSONObject manifest = blank ? new JSONObject().put("version", 1)
+                    : new JSONObject(new String(readFile(base, "manifest.json"), StandardCharsets.UTF_8));
             manifest.put("id", id);
-            manifest.put("name", base.name + " " + AlkuGramLang.alkuL("(копия)", "(copy)", "(副本)", "(نسخة)"));
+            manifest.put("engine", ENGINE);
+            manifest.put("name", blank ? AlkuGramLang.alkuL("Мой скин", "My Skin", "我的皮肤", "سمتي") + (n > 2 ? " " + (n - 1) : "") : base.name + " " + AlkuGramLang.alkuL("(копия)", "(copy)", "(副本)", "(نسخة)"));
             try (OutputStream out = new FileOutputStream(new File(temp, "manifest.json"))) {
                 out.write(manifest.toString(2).getBytes(StandardCharsets.UTF_8));
             }
@@ -518,6 +547,49 @@ public final class AlkuGramSkins {
         } catch (IOException | JSONException e) {
             deleteTree(temp);
             throw new SkinException(e.getMessage());
+        }
+    }
+
+    /** Writes the editor's changes: the name and the style; {@code picture} is a new wallpaper file, or null. */
+    static Skin save(Skin skin, String name, String pictureName, byte[] picture) throws SkinException {
+        if (skin == null || !skin.isImported()) {
+            throw new SkinException("a built-in skin");
+        }
+        try {
+            final File manifest = new File(skin.dir, "manifest.json");
+            final JSONObject json = new JSONObject(readText(manifest));
+            if (!TextUtils.isEmpty(name)) {
+                json.put("name", name);
+            }
+            json.put("engine", ENGINE);
+            json.put("style", skin.style.toJson());
+            if (picture != null) {
+                write(new File(skin.dir, pictureName), picture);
+            }
+            write(manifest, json.toString(2).getBytes(StandardCharsets.UTF_8));
+            // the pictures of backgrounds no longer in use
+            for (String file : fileNames(skin)) {
+                if (file.startsWith(EDITOR_PICTURE) && !file.equals(skin.style.light.wallpaperFile) && !file.equals(skin.style.dark.wallpaperFile)) {
+                    new File(skin.dir, file).delete();
+                }
+            }
+            return parseManifest(readText(manifest), skin.dir);
+        } catch (IOException | JSONException e) {
+            throw new SkinException(e.getMessage());
+        }
+    }
+
+    static final String EDITOR_PICTURE = "editor-wallpaper-";
+
+    /** Whole or not at all: a manifest cut short would lose the skin. */
+    private static void write(File file, byte[] bytes) throws IOException {
+        final File temp = new File(file.getPath() + ".part");
+        try (OutputStream out = new FileOutputStream(temp)) {
+            out.write(bytes);
+        }
+        if (!temp.renameTo(file)) {
+            temp.delete();
+            throw new IOException("can't write " + file.getName());
         }
     }
 
@@ -533,17 +605,30 @@ public final class AlkuGramSkins {
                 if (bytes == null) {
                     continue;
                 }
+                if ("manifest.json".equals(name)) {
+                    // its pages were compiled by this engine, whatever they were written for
+                    bytes = new JSONObject(new String(bytes, StandardCharsets.UTF_8)).put("engine", ENGINE)
+                            .toString(2).getBytes(StandardCharsets.UTF_8);
+                }
                 zip.putNextEntry(new ZipEntry(name));
                 zip.write(bytes);
                 zip.closeEntry();
             }
-        } catch (IOException e) {
+        } catch (IOException | JSONException e) {
             throw new SkinException(e.getMessage());
         }
         return file;
     }
 
     // ---- Helpers ----
+
+    static boolean isPicture(String name) {
+        return FILE.matcher(name).matches() && (name.endsWith(".png") || name.endsWith(".jpg"));
+    }
+
+    private static long limit(String name) {
+        return name.endsWith(".jpg") ? MAX_PHOTO : MAX_FILE;
+    }
 
     private static byte[] readAssetBytes(String path) throws IOException {
         AssetManager assets = ApplicationLoader.applicationContext.getAssets();

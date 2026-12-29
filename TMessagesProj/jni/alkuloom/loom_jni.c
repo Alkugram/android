@@ -210,7 +210,7 @@ typedef struct Host {
 static JavaVM* g_vm;
 static jclass g_host_class;
 static jmethodID m_measure_text, m_text_at, m_forget_text, m_measure, m_call, m_subscribe, m_unsubscribe, m_read_rows,
-    m_string, m_format, m_wake;
+    m_string, m_format, m_wake, m_fault;
 
 static bool catch_java(JNIEnv* env, const char* where) {
     if ((*env)->ExceptionCheck(env)) {
@@ -259,6 +259,7 @@ static void put_text(Buf* b, const LoomText* t) {
     put_u32(b, t->max_lines);
     put_f64(b, t->line_height);
     put_rect(b, t->bounds);
+    put_u8(b, t->right_to_left);
     put_u32(b, (uint32_t)t->run_count);
     for (size_t i = 0; i < t->run_count; i++) {
         const LoomRun* run = &t->runs[i];
@@ -287,6 +288,7 @@ static void put_control(Buf* b, const LoomControl* c) {
     put_f64(b, c->min);
     put_f64(b, c->max);
     put_f64(b, c->step);
+    put_f64(b, c->ticks);
     put_u32(b, (uint32_t)c->title_count);
     for (size_t i = 0; i < c->title_count; i++) put_str(b, c->titles[i]);
     put_u32(b, c->tint);
@@ -338,6 +340,7 @@ static void put_style(Buf* b, const LoomStyle* s) {
     put_u32(b, s->background);
     for (int i = 0; i < 4; i++) put_f64(b, s->corners[i]);
     put_u8(b, s->clips);
+    put_u8(b, s->mirrored);
     put_str(b, s->material);
     put_f64(b, s->blur);
     put_u8(b, s->gradient != NULL);
@@ -358,6 +361,7 @@ static void put_style(Buf* b, const LoomStyle* s) {
         put_f64(b, s->border->bottom);
         put_f64(b, s->border->dash);
         put_f64(b, s->border->gap);
+        put_f64(b, s->border->dash_start);
     }
     put_u8(b, s->shadow != NULL);
     if (s->shadow) {
@@ -383,6 +387,12 @@ static void put_item(Buf* b, const LoomItem* it) {
         put_u64(b, it->sticky->scroll);
         put_f64(b, it->sticky->inset);
         put_f64(b, it->sticky->limit);
+    }
+    put_u8(b, it->lift != NULL);
+    if (it->lift) {
+        put_u64(b, it->lift->scroll);
+        put_f64(b, it->lift->at.x);
+        put_f64(b, it->lift->at.y);
     }
     put_u32(b, (uint32_t)it->animation_count);
     for (size_t i = 0; i < it->animation_count; i++) {
@@ -552,11 +562,16 @@ static void cb_read_rows(void* context, uint64_t list, uint64_t first, uint64_t 
     answer_bytes(env, out, answer);
 }
 
+static jbyteArray bytes_of(JNIEnv* env, LoomString s) {
+    jbyteArray out = (*env)->NewByteArray(env, (jsize)s.size);
+    if (out && s.size) (*env)->SetByteArrayRegion(env, out, 0, (jsize)s.size, (const jbyte*)s.data);
+    return out;
+}
+
 static void cb_string(void* context, LoomString key, const LoomValue* arguments, size_t count, LoomAnswer* answer) {
     Host* h = context;
     JNIEnv* env = h->env;
-    jbyteArray name = (*env)->NewByteArray(env, (jsize)key.size);
-    (*env)->SetByteArrayRegion(env, name, 0, (jsize)key.size, (const jbyte*)key.data);
+    jbyteArray name = bytes_of(env, key);
     jobject buf = wrap_values(h, arguments, count);
     jbyteArray out = (*env)->CallObjectMethod(env, h->peer, m_string, name, buf);
     (*env)->DeleteLocalRef(env, buf);
@@ -581,6 +596,22 @@ static void cb_wake(void* context) {
     if (!env) return;
     (*env)->CallVoidMethod(env, h->peer, m_wake);
     catch_java(env, "wake");
+}
+
+// Where a page went wrong. The details can hold one of the page's numbers, so they stay here.
+static void cb_fault(void* context, const LoomFault* fault) {
+    Host* h = context;
+    JNIEnv* env = h->env;
+    if (!env) return;
+    jbyteArray file = bytes_of(env, fault->at.file);
+    jbyteArray component = bytes_of(env, fault->component);
+    jbyteArray message = bytes_of(env, fault->message);
+    if (file && component && message)
+        (*env)->CallVoidMethod(env, h->peer, m_fault, file, (jint)fault->at.line, component, message);
+    catch_java(env, "fault");
+    if (file) (*env)->DeleteLocalRef(env, file);
+    if (component) (*env)->DeleteLocalRef(env, component);
+    if (message) (*env)->DeleteLocalRef(env, message);
 }
 
 // ---- Helpers for natives ----
@@ -634,16 +665,10 @@ static void done_with(Host* h) {
 
 // ---- Natives ----
 
-static jstring n_error(JNIEnv* env, jclass cls) {
+// UTF-8 bytes: NewStringUTF takes another encoding, and stops a debug app at an emoji.
+static jbyteArray n_error(JNIEnv* env, jclass cls) {
     (void)cls;
-    LoomString e = loom_error();
-    char* copy = malloc(e.size + 1);
-    if (!copy) return NULL;
-    memcpy(copy, e.data, e.size);
-    copy[e.size] = 0;
-    jstring s = (*env)->NewStringUTF(env, copy);
-    free(copy);
-    return s;
+    return bytes_of(env, loom_error());
 }
 
 static jlong n_load_page(JNIEnv* env, jclass cls, jbyteArray data) {
@@ -759,6 +784,8 @@ static jlong n_create(JNIEnv* env, jobject thiz, jlong page, jobjectArray functi
     h->app.string = cb_string;
     h->app.format = cb_format;
     h->app.wake = cb_wake;
+    h->app.fault = cb_fault;
+    // row_with_key stays NULL: no list of ours is asked for a row by its key, and without it the engine looks itself.
     h->app.functions = h->functions;
     h->app.function_count = h->function_count;
     if (loom_view_create(LOOM_INTERFACE, (LoomPage*)(intptr_t)page, &h->app, &h->view) != LOOM_OK) {
@@ -847,31 +874,64 @@ static jint n_resize(JNIEnv* env, jclass cls, jlong handle, jdouble width, jdoub
     return (jint)status;
 }
 
-// The page as a flat list, followed by next, moving_until, focused. Null when the update failed: nativeError says why.
-static jobject n_update(JNIEnv* env, jclass cls, jlong handle, jdouble now, jdouble utc) {
+static void put_items(Buf* b, const LoomUpdate* u, bool full) {
+    bool whole = full || u->removed_count > 0;
+    for (size_t i = 0; i < u->change_count && !whole; i++)
+        whole = (u->changes[i].what & (LOOM_CHANGE_ADDED | LOOM_CHANGE_CHILDREN)) != 0;
+    put_u8(b, whole);
+    put_u32(b, (uint32_t)u->item_count);
+    if (!whole) {
+        put_u32(b, (uint32_t)u->change_count);
+        for (size_t i = 0; i < u->change_count; i++) {
+            put_u32(b, u->changes[i].index);
+            put_item(b, &u->items[u->changes[i].index]);
+        }
+        return;
+    }
+    size_t next = 0; // `changes` are in the order of `items`
+    for (size_t i = 0; i < u->item_count; i++) {
+        const LoomItem* it = &u->items[i];
+        bool changed = next < u->change_count && u->changes[next].index == i;
+        next += changed;
+        put_u8(b, full || changed);
+        if (full || changed) {
+            put_item(b, it);
+        } else {
+            put_u64(b, it->id);
+            put_u32(b, it->parent);
+            put_u32(b, it->end);
+        }
+    }
+}
+
+// The items that changed since the last update, or all of them with `full`, then next, moving_until, focused,
+// keeps_pointer and kept_pointer. LoomFrame.update keeps the others. When it is null, `out` has the status, and
+// nativeError says why.
+static jobject n_update(JNIEnv* env, jclass cls, jlong handle, jdouble now, jdouble utc, jboolean full, jintArray out) {
     (void)cls;
     Host* h = host_of(env, handle);
     if (!h) return NULL;
     const LoomUpdate* u = NULL;
-    LoomStatus status = loom_view_update(h->view, now, utc, &u);
+    jint status = (jint)loom_view_update(h->view, now, utc, &u);
+    (*env)->SetIntArrayRegion(env, out, 0, 1, &status);
     jobject result = NULL;
     if (status == LOOM_OK && u) {
         Buf* b = &h->frame;
         b->size = 0;
-        put_u32(b, (uint32_t)u->item_count);
-        for (size_t i = 0; i < u->item_count; i++) put_item(b, &u->items[i]);
-        put_u32(b, (uint32_t)u->removed_count);
-        for (size_t i = 0; i < u->removed_count; i++) put_u64(b, u->removed[i]);
+        put_items(b, u, full);
         put_f64(b, u->next);
         put_f64(b, u->moving_until);
         put_u64(b, u->focused);
+        put_u8(b, u->keeps_pointer);
+        put_u32(b, u->kept_pointer);
         result = wrap(env, b);
     }
     done_with(h);
     return result;
 }
 
-// Every waiting event: count, then kind, function, call, name, arguments, item, to, duration, curve.
+// Every waiting event, or null for none: count, then kind, function, call, name, arguments, item, to, duration, curve,
+// until.
 static jobject n_events(JNIEnv* env, jclass cls, jlong handle) {
     (void)cls;
     Host* h = host_of(env, handle);
@@ -892,10 +952,11 @@ static jobject n_events(JNIEnv* env, jclass cls, jlong handle) {
         put_f64(b, e->duration);
         put_u32(b, e->curve.kind);
         for (int c = 0; c < 4; c++) put_f64(b, e->curve.values[c]);
+        put_f64(b, e->until);
         count++;
     }
     memcpy(b->data, &count, 4);
-    jobject result = wrap(env, b);
+    jobject result = count ? wrap(env, b) : NULL;
     done_with(h);
     return result;
 }
@@ -994,7 +1055,7 @@ static jint n_rows_changed(JNIEnv* env, jclass cls, jlong handle, jdouble now, j
 
 // out: flags, item, scroll, cursor. Returns the status.
 static jint n_pointer(JNIEnv* env, jclass cls, jlong handle, jint action, jint kind, jint id, jint button,
-                      jdouble x, jdouble y, jdouble time, jlongArray out) {
+                      jdouble x, jdouble y, jdouble time, jboolean taken, jlongArray out) {
     (void)cls;
     Host* h = host_of(env, handle);
     if (!h) return LOOM_BAD_CALL;
@@ -1007,6 +1068,7 @@ static jint n_pointer(JNIEnv* env, jclass cls, jlong handle, jint action, jint k
     p.position.x = x;
     p.position.y = y;
     p.time = time;
+    p.taken = taken;
     LoomPointerResult result = {0};
     LoomStatus status = loom_view_pointer(h->view, &p, &result);
     jlong v[4] = {(jlong)result.flags, (jlong)result.item, (jlong)result.scroll, (jlong)result.cursor};
@@ -1103,7 +1165,7 @@ static jint n_interface(JNIEnv* env, jclass cls) {
 #define BB "Ljava/nio/ByteBuffer;"
 static const JNINativeMethod g_methods[] = {
     {"nativeInterface", "()I", (void*)n_interface},
-    {"nativeError", "()Ljava/lang/String;", (void*)n_error},
+    {"nativeError", "()" BA, (void*)n_error},
     {"nativeHasCompiler", "()Z", (void*)n_has_compiler},
     {"nativeLoadPage", "(" BA ")J", (void*)n_load_page},
     {"nativeCompile", "(" BA BA BA "[" BA "[" BA "[" BA ")J", (void*)n_compile},
@@ -1112,7 +1174,7 @@ static const JNINativeMethod g_methods[] = {
     {"nativeFree", "(J)V", (void*)n_free},
     {"nativeTheme", "(J[" BA "[I[" BA "[D[I[DZZZDD)I", (void*)n_theme},
     {"nativeResize", "(JDDD)I", (void*)n_resize},
-    {"nativeUpdate", "(JDD)" BB, (void*)n_update},
+    {"nativeUpdate", "(JDDZ[I)" BB, (void*)n_update},
     {"nativeEvents", "(J)" BB, (void*)n_events},
     {"nativeSet", "(JD" BA BA ")I", (void*)n_set},
     {"nativeSend", "(JD" BA BA ")I", (void*)n_send},
@@ -1120,7 +1182,7 @@ static const JNINativeMethod g_methods[] = {
     {"nativeDeliver", "(JDJ" BA ")I", (void*)n_deliver},
     {"nativeWatch", "(J[" BA ")I", (void*)n_watch},
     {"nativeRowsChanged", "(JDJ[J)I", (void*)n_rows_changed},
-    {"nativePointer", "(JIIIIDDD[J)I", (void*)n_pointer},
+    {"nativePointer", "(JIIIIDDDZ[J)I", (void*)n_pointer},
     {"nativeKey", "(J" BA "IJZZD)I", (void*)n_key},
     {"nativeFocus", "(JDIJ)J", (void*)n_focus},
     {"nativeScrolled", "(JDJDD)I", (void*)n_scrolled},
@@ -1150,8 +1212,9 @@ __attribute__((visibility("hidden"))) int alkuloom_onload(void* vm_pointer) {
     m_string = (*env)->GetMethodID(env, cls, "string", "(" BA BB ")" BA);
     m_format = (*env)->GetMethodID(env, cls, "format", "(I" BB ")" BA);
     m_wake = (*env)->GetMethodID(env, cls, "wake", "()V");
+    m_fault = (*env)->GetMethodID(env, cls, "fault", "(" BA "I" BA BA ")V");
     if (!m_measure_text || !m_text_at || !m_forget_text || !m_measure || !m_call || !m_subscribe || !m_unsubscribe ||
-        !m_read_rows || !m_string || !m_format || !m_wake) {
+        !m_read_rows || !m_string || !m_format || !m_wake || !m_fault) {
         (*env)->ExceptionClear(env);
         return JNI_ERR;
     }

@@ -142,6 +142,9 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         if (frontLayer != null) {
             frontLayer.invalidate();
         }
+        if (orbitFront != null) {
+            orbitFront.invalidate();
+        }
     }
 
     @Override
@@ -213,6 +216,47 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     private float orbitOffsetY;
     private boolean orbitPaused;
 
+    private boolean orbitFrameScheduled;
+    private final Runnable orbitFrame = () -> {
+        orbitFrameScheduled = false;
+        invalidate();
+    };
+    /** The gifts' own animations: the orbit's next frame draws them too, so they ask for none of their own. */
+    private final org.telegram.ui.Components.AnimatedEmojiSpan.InvalidateHolder giftInvalidate = () -> {
+        if (!orbitFrameScheduled) {
+            invalidate();
+        }
+    };
+
+    /**
+     * The orbit never stops, so it doesn't follow the screen's 120-165 Hz: 60 frames a second, 30 to save power, and on
+     * a hot phone the gifts stand still. A finger that holds one gets every frame.
+     */
+    private void scheduleOrbitFrame() {
+        if (orbitFront.orbit.hasTouch()) {
+            invalidate();
+            return;
+        }
+        if (orbitFrameScheduled) {
+            return;
+        }
+        orbitFrameScheduled = true;
+        final int power = org.telegram.messenger.AlkuGramFestive.powerLevel();
+        if (power == org.telegram.messenger.AlkuGramFestive.POWER_PAUSED) {
+            AndroidUtilities.runOnUIThread(orbitFrame, 2100);
+        } else {
+            org.telegram.messenger.utils.Choreographer60FpsContent.getInstance().addFrameCallbackOnce(orbitFrame, power == org.telegram.messenger.AlkuGramFestive.POWER_FULL ? 60 : 30);
+        }
+    }
+
+    private void cancelOrbitFrame() {
+        if (orbitFrameScheduled) {
+            orbitFrameScheduled = false;
+            AndroidUtilities.cancelRunOnUIThread(orbitFrame);
+            org.telegram.messenger.utils.Choreographer60FpsContent.getInstance().removeFrameCallbackOnce(orbitFrame);
+        }
+    }
+
     /**
      * For a header that scrolls while the avatar and the near half float over it (Settings): where this view's top and
      * the header's bottom are, in the near half's coordinates.
@@ -233,7 +277,11 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
             return;
         }
         orbitPaused = paused;
-        if (!paused) invalidate();
+        if (paused) {
+            cancelOrbitFrame();
+        } else {
+            invalidate();
+        }
     }
 
     /** The avatar at rest: 100 in the iOS header. */
@@ -335,8 +383,8 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
         NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starUserGiftsLoaded);
 
         for (Gift gift : gifts) {
-            gift.emojiDrawable.addView(this);
-            if (gift.patternDrawable != null) gift.patternDrawable.addView(this);
+            gift.emojiDrawable.addView(giftInvalidate);
+            if (gift.patternDrawable != null) gift.patternDrawable.addView(giftInvalidate);
         }
 
         update();
@@ -345,12 +393,13 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        cancelOrbitFrame();
 
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starUserGiftsLoaded);
 
         for (Gift gift : gifts) {
-            gift.emojiDrawable.removeView(this);
-            if (gift.patternDrawable != null) gift.patternDrawable.removeView(this);
+            gift.emojiDrawable.removeView(giftInvalidate);
+            if (gift.patternDrawable != null) gift.patternDrawable.removeView(giftInvalidate);
         }
     }
 
@@ -574,13 +623,13 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
                     g.patternDrawable = AnimatedEmojiDrawable.make(currentAccount, AnimatedEmojiDrawable.CACHE_TYPE_MESSAGES, g.patternDocument);
                     g.patternDrawable.setColorFilter(new android.graphics.PorterDuffColorFilter(0xFFFFFFFF, android.graphics.PorterDuff.Mode.SRC_IN));
                     if (isAttachedToWindow()) {
-                        g.patternDrawable.addView(this);
+                        g.patternDrawable.addView(giftInvalidate);
                     }
                 }
                 g.animatedFloat = new AnimatedFloat(this, 0, 320, null);
                 g.animatedFloat.force(0.0f);
                 if (isAttachedToWindow()) {
-                    g.emojiDrawable.addView(this);
+                    g.emojiDrawable.addView(giftInvalidate);
                 }
             }
         }
@@ -600,10 +649,10 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
                 }
             }
             if (newGift == null) {
-                g.emojiDrawable.removeView(this);
+                g.emojiDrawable.removeView(giftInvalidate);
                 g.emojiDrawable = null;
                 if (g.patternDrawable != null) {
-                    g.patternDrawable.removeView(this);
+                    g.patternDrawable.removeView(giftInvalidate);
                     g.patternDrawable = null;
                 }
                 g.gradient = null;
@@ -636,7 +685,7 @@ public class ProfileGiftsView extends View implements NotificationCenter.Notific
     protected void dispatchDraw(@NonNull Canvas canvas) {
         if (orbitMode()) {
             if (!orbitPaused && orbitFront.stepFrame(getWidth())) {
-                invalidate();
+                scheduleOrbitFrame();
             }
             // This view's own alpha is already on the canvas.
             final float closedAlpha = Utilities.clamp01((expandY - (AndroidUtilities.statusBarHeight + ActionBar.getCurrentActionBarHeight())) / dp(50));

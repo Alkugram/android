@@ -29,6 +29,7 @@ import android.widget.LinearLayout;
 
 import androidx.core.content.FileProvider;
 
+import org.telegram.messenger.AlkuGramFonts;
 import org.telegram.messenger.AlkuGramLang;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -118,29 +119,54 @@ public class AlkuGramSkinSection {
     /** What a skin can see: shown under the cards and again before an import. */
     private static String risk() {
         return AlkuGramLang.alkuL(
-                "Скины могут менять расположение элементов и видеть имя аккаунта и последние сообщения в списке чатов. Импортируйте только от тех, кому доверяете.",
-                "Skins can change layouts and see your account name and the latest messages in the chat list. Import only from people you trust.",
-                "皮肤可以改变布局，并能看到你的账户名和聊天列表中的最新消息。只从你信任的人那里导入。",
-                "يمكن للسمات تغيير التخطيط ورؤية اسم حسابك وآخر الرسائل في قائمة الدردشات. استورد فقط ممن تثق بهم.");
+                "Скин меняет цвета, пузыри, фон и иконки во всём приложении, а «Настройки» и список чатов может разложить по-своему. Страница «Настроек» видит то, что на ней показано: имя, номер и баланс. Импортируйте скины только от тех, кому доверяете.",
+                "A skin changes colors, bubbles, the background and icons in the whole app, and may lay out Settings and the chat list its own way. A Settings page sees what it shows: your name, number and balance. Import skins only from people you trust.",
+                "皮肤会改变整个应用的颜色、气泡、背景和图标，还可以重新排布「设置」和聊天列表。「设置」页面能看到其中显示的内容：姓名、号码和余额。只导入你信任的人提供的皮肤。",
+                "تغيّر السمة الألوان والفقاعات والخلفية والأيقونات في التطبيق كله، وقد تعيد ترتيب الإعدادات وقائمة الدردشات. ترى صفحة الإعدادات ما يظهر فيها: اسمك ورقمك ورصيدك. استورد السمات فقط ممن تثق بهم.");
     }
 
     private static String warning() {
         return risk() + " " + AlkuGramLang.alkuL(
-                "«Создать» копирует текущий скин — его можно отправить на компьютер, изменить и импортировать обратно.",
-                "Create copies the current skin, so you can send it to a computer, edit it and import it back.",
-                "「创建」会复制当前皮肤，你可以把它发到电脑上修改后再导入。",
-                "«إنشاء» ينسخ السمة الحالية لتعديلها على الكمبيوتر واستيرادها مجددًا.");
+                "«Создать» копирует текущий скин и открывает редактор. Чтобы изменить свой скин позже или поделиться им, нажмите и удерживайте карточку.",
+                "Create copies the current skin and opens the editor. To change your skin later or share it, hold its card.",
+                "「创建」会复制当前皮肤并打开编辑器。以后要修改或分享你的皮肤，请长按卡片。",
+                "«إنشاء» ينسخ السمة الحالية ويفتح المحرر. لتعديل سمتك لاحقًا أو مشاركتها، اضغط مطولًا على بطاقتها.");
     }
 
     // ---- Actions ----
 
-    private void choose(AlkuGramSkins.Skin skin) {
+    private void choose(AlkuGramSkins.Skin skin, View from) {
         if (skin.id.equals(AlkuGramSkins.chosenId())) {
             return;
         }
-        AlkuGramSkins.setCurrent(skin.id);
+        AlkuGramSkins.setCurrent(skin.id, from);
         reload.run();
-        if (AlkuGramSkins.needsRestart()) {
+        chosen(skin);
+    }
+
+    /** What the new skin still needs: its font, and a restart. */
+    private void chosen(AlkuGramSkins.Skin skin) {
+        final String font = skin.style.font;
+        if (font != null && !AlkuGramFonts.isDownloaded(font)) {
+            AlkuGramFonts.download(font, error -> {
+                if (error != null) {
+                    FileLog.e("alkugram skin font " + font + ": " + error);
+                    return;
+                }
+                if (skin.id.equals(AlkuGramSkins.chosenId())) {
+                    AlkuGramSkins.reapply(null);
+                    offerRestart(skin);
+                }
+            });
+        }
+        offerRestart(skin);
+    }
+
+    private void offerRestart(AlkuGramSkins.Skin skin) {
+        if (fragment.getParentActivity() == null) {
+            return;
+        }
+        if (AlkuGramSkins.needsRestart() || AlkuGramSkinStyle.fontNeedsRestart()) {
             fragment.showDialog(new AlertDialog.Builder(fragment.getContext(), fragment.getResourceProvider())
                     .setTitle(AlkuGramLang.alkuL("Скин «", "Skin “", "皮肤「", "السمة «") + skin.name + AlkuGramLang.alkuL("»", "”", "」", "»"))
                     .setMessage(AlkuGramLang.alkuL("Новый вид применится после перезапуска AlkuGram.", "The new look applies after AlkuGram restarts.", "新外观会在重新启动 AlkuGram 后生效。", "يُطبَّق المظهر الجديد بعد إعادة تشغيل AlkuGram."))
@@ -152,11 +178,10 @@ public class AlkuGramSkinSection {
 
     private void create() {
         try {
-            AlkuGramSkins.Skin copy = AlkuGramSkins.copy(AlkuGramSkins.current());
+            AlkuGramSkins.Skin copy = AlkuGramSkins.copy(AlkuGramSkins.find(AlkuGramSkins.chosenId())); // not the one still shown until a restart
+            AlkuGramSkins.setCurrent(copy.id);
             reload.run();
-            BulletinFactory.of(fragment).createSimpleBulletin(org.telegram.messenger.R.raw.contact_check,
-                    AlkuGramLang.alkuL("Создан скин «", "Created “", "已创建「", "تم إنشاء «") + copy.name + AlkuGramLang.alkuL("»", "”", "」", "»"),
-                    AlkuGramLang.alkuL("Нажмите и удерживайте карточку, чтобы экспортировать", "Hold the card to export it", "长按卡片即可导出", "اضغط مطولًا على البطاقة لتصديرها")).show();
+            fragment.presentFragment(new AlkuGramSkinEditorActivity());
         } catch (AlkuGramSkins.SkinException e) {
             showError(e.getMessage());
         }
@@ -214,8 +239,8 @@ public class AlkuGramSkinSection {
         }
         boolean[] installed = {false};
         StringBuilder text = new StringBuilder(risk()).append("\n\n");
-        text.append(AlkuGramLang.alkuL("Экраны: ", "Screens: ", "界面：", "الشاشات: "));
-        text.append(pending.skin.screens.isEmpty() ? "—" : TextUtils.join(", ", screenNames(pending.skin.screens)));
+        text.append(AlkuGramLang.alkuL("Этот скин меняет: ", "This skin changes: ", "此皮肤会更改：", "تغيّر هذه السمة: "));
+        text.append(changes(pending.skin));
         if (pending.replaces) {
             text.append("\n\n").append(AlkuGramLang.alkuL("Скин с таким id уже установлен и будет заменён.", "A skin with this id is installed and will be replaced.", "已安装同 ID 的皮肤，将被替换。", "سمة بهذا المعرّف مثبتة وسيتم استبدالها."));
         }
@@ -227,9 +252,16 @@ public class AlkuGramSkinSection {
                     try {
                         AlkuGramSkins.Skin skin = AlkuGramSkins.install(pending);
                         if (skin != null) {
-                            AlkuGramSkins.setCurrent(skin.id);
+                            if (skin.id.equals(AlkuGramSkins.currentId())) {
+                                AlkuGramSkins.reapply(null); // another version of the skin on the screen
+                            } else {
+                                AlkuGramSkins.setCurrent(skin.id);
+                            }
                         }
                         reload.run();
+                        if (skin != null) {
+                            chosen(skin);
+                        }
                     } catch (AlkuGramSkins.SkinException e) {
                         AlkuGramSkins.discard(pending);
                         showError(e.getMessage());
@@ -243,6 +275,34 @@ public class AlkuGramSkinSection {
             }
         });
         fragment.showDialog(dialog);
+    }
+
+    private static String changes(AlkuGramSkins.Skin skin) {
+        final java.util.ArrayList<String> parts = new java.util.ArrayList<>(java.util.Arrays.asList(screenNames(skin.screens)));
+        final AlkuGramSkinStyle style = skin.style;
+        if (style.light.hasColors() || style.dark.hasColors()) {
+            parts.add(AlkuGramLang.alkuL("цвета", "colors", "颜色", "الألوان"));
+        }
+        if (style.light.hasWallpaper() || style.dark.hasWallpaper()) {
+            parts.add(AlkuGramLang.alkuL("фон чатов", "chat background", "聊天背景", "خلفية الدردشات"));
+        }
+        if (style.bubbleRadius >= 0) {
+            parts.add(AlkuGramLang.alkuL("углы сообщений", "message corners", "消息圆角", "زوايا الرسائل"));
+        }
+        if (style.glassOpacity > 0 || style.glassBorder != null) {
+            parts.add(AlkuGramLang.alkuL("стекло", "glass", "玻璃", "الزجاج"));
+        }
+        if (style.font != null) {
+            parts.add(AlkuGramLang.alkuL("шрифт ", "font ", "字体 ", "الخط ") + AlkuGramFonts.title(style.font)
+                    + (AlkuGramFonts.isDownloaded(style.font) ? "" : AlkuGramLang.alkuL(" (будет скачан с Google Fonts)", " (downloaded from Google Fonts)", "（将从 Google Fonts 下载）", " (سيُنزَّل من Google Fonts)")));
+        }
+        for (String tab : AlkuGramSkinStyle.TABS) {
+            if (AlkuGramSkins.readFile(skin, "tab-" + tab + ".png") != null) {
+                parts.add(AlkuGramLang.alkuL("иконки вкладок", "tab icons", "标签图标", "أيقونات الألسنة"));
+                break;
+            }
+        }
+        return parts.isEmpty() ? "—" : TextUtils.join(", ", parts);
     }
 
     private static String[] screenNames(List<String> screens) {
@@ -263,11 +323,18 @@ public class AlkuGramSkinSection {
         }
         CharSequence export = AlkuGramLang.alkuL("Экспортировать", "Export", "导出", "تصدير");
         CharSequence delete = AlkuGramLang.alkuL("Удалить", "Delete", "删除", "حذف");
-        CharSequence[] items = skin.isImported() ? new CharSequence[]{export, delete} : new CharSequence[]{export};
+        CharSequence edit = AlkuGramLang.alkuL("Изменить", "Edit", "编辑", "تعديل");
+        CharSequence[] items = skin.isImported() ? new CharSequence[]{edit, export, delete} : new CharSequence[]{export};
         AlertDialog.Builder builder = new AlertDialog.Builder(activity);
         builder.setTitle(skin.name);
         builder.setItems(items, (d, which) -> {
-            if (which == 0) {
+            if (items[which] == edit) {
+                if (!skin.id.equals(AlkuGramSkins.currentId())) {
+                    AlkuGramSkins.setCurrent(skin.id);
+                    reload.run();
+                }
+                fragment.presentFragment(new AlkuGramSkinEditorActivity());
+            } else if (items[which] == export) {
                 export(skin);
             } else {
                 AlertDialog confirm = new AlertDialog.Builder(activity)
@@ -290,6 +357,10 @@ public class AlkuGramSkinSection {
     }
 
     private void export(AlkuGramSkins.Skin skin) {
+        export(fragment, skin, this::showError);
+    }
+
+    static void export(BaseFragment fragment, AlkuGramSkins.Skin skin, Utilities.Callback<String> onError) {
         Activity activity = fragment.getParentActivity();
         if (activity == null) {
             return;
@@ -310,7 +381,7 @@ public class AlkuGramSkinSection {
             fragment.startActivityForResult(Intent.createChooser(intent, AlkuGramLang.alkuL("Экспорт скина", "Export Skin", "导出皮肤", "تصدير السمة")), 500);
         } catch (Exception e) {
             FileLog.e(e);
-            showError(e.getMessage());
+            onError.run(e.getMessage());
         }
     }
 
@@ -341,12 +412,17 @@ public class AlkuGramSkinSection {
             row = new LinearLayout(context);
             row.setOrientation(LinearLayout.HORIZONTAL);
             addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
             setLayoutParams(new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
+        /** Not a background color: that one would stay when the theme changes under the open screen. */
+        @Override
+        public void draw(Canvas canvas) {
+            canvas.drawColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+            super.draw(canvas);
+        }
+
         void update() {
-            setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
             row.removeAllViews();
             String current = AlkuGramSkins.chosenId();
             for (AlkuGramSkins.Skin skin : AlkuGramSkins.list()) {
@@ -393,7 +469,7 @@ public class AlkuGramSkinSection {
                 } else if (kind == KIND_IMPORT) {
                     pickFile();
                 } else {
-                    choose(skin);
+                    choose(skin, v);
                 }
             });
             if (kind == KIND_SKIN && !skin.isBuiltin()) {
@@ -436,6 +512,8 @@ public class AlkuGramSkinSection {
                     canvas.drawBitmap(preview, null, rect, paint);
                 } else if (skin.isBuiltin()) {
                     drawAndroid(canvas, rect, d, dark, accent);
+                } else if (skin.isImported() && !skin.style.palette(dark).isEmpty()) {
+                    drawStyle(canvas, rect, d, skin.style.palette(dark), dark);
                 } else {
                     drawIos(canvas, rect, d, dark, skin.accent != 0 ? skin.accent : 0xff007aff);
                 }
@@ -507,6 +585,38 @@ public class AlkuGramSkinSection {
             }
             paint.setColor(accent);
             canvas.drawCircle(rect.right - 12 * d, rect.bottom - 12 * d, 7 * d, paint);
+        }
+
+        /** A sketch of a chat in the skin's colors. */
+        private void drawStyle(Canvas canvas, RectF rect, float d, AlkuGramSkinStyle.Palette p, boolean dark) {
+            int card = p.get(AlkuGramSkinStyle.CARD) != 0 ? p.get(AlkuGramSkinStyle.CARD) : dark ? 0xff1c1c1e : 0xffffffff;
+            int background = p.get(AlkuGramSkinStyle.BACKGROUND) != 0 ? p.get(AlkuGramSkinStyle.BACKGROUND) : dark ? 0xff000000 : 0xfff2f2f7;
+            int accent = p.get(AlkuGramSkinStyle.ACCENT) != 0 ? p.get(AlkuGramSkinStyle.ACCENT) : Theme.getColor(Theme.key_featuredStickers_addButton);
+            int[] wallpaper = p.wallpaper != null ? p.wallpaper : new int[]{background};
+            int[] out = p.bubbleOut != null ? p.bubbleOut : new int[]{accent};
+            int in = p.get(AlkuGramSkinStyle.BUBBLE_IN) != 0 ? p.get(AlkuGramSkinStyle.BUBBLE_IN) : card;
+            fill(rect.top, rect.bottom, wallpaper);
+            canvas.drawRect(rect, paint);
+            paint.setShader(null);
+            paint.setColor(background);
+            canvas.drawRect(rect.left, rect.top, rect.right, rect.top + 17 * d, paint);
+            paint.setColor(accent);
+            canvas.drawCircle(rect.right - 10 * d, rect.top + 8.5f * d, 4.5f * d, paint);
+            paint.setColor(p.get(AlkuGramSkinStyle.TEXT) != 0 ? p.get(AlkuGramSkinStyle.TEXT) : AlkuGramSkinStyle.on(background));
+            canvas.drawRoundRect(rect.left + 6 * d, rect.top + 6.5f * d, rect.left + 34 * d, rect.top + 10.5f * d, 2 * d, 2 * d, paint);
+            float r = 6 * d;
+            paint.setColor(in);
+            canvas.drawRoundRect(rect.left + 6 * d, rect.top + 25 * d, rect.right - 22 * d, rect.top + 42 * d, r, r, paint);
+            fill(rect.top + 47 * d, rect.top + 72 * d, out);
+            canvas.drawRoundRect(rect.left + 20 * d, rect.top + 47 * d, rect.right - 6 * d, rect.top + 72 * d, r, r, paint);
+            paint.setShader(null);
+            paint.setColor(card);
+            canvas.drawRoundRect(rect.left + 6 * d, rect.bottom - 18 * d, rect.right - 6 * d, rect.bottom - 6 * d, r, r, paint);
+        }
+
+        private void fill(float top, float bottom, int[] colors) {
+            paint.setColor(colors[0]);
+            paint.setShader(colors.length == 1 ? null : new android.graphics.LinearGradient(0, top, 0, bottom, colors, null, android.graphics.Shader.TileMode.CLAMP));
         }
 
         /** A sketch of iOS settings: a large title, a profile card and grouped rounded rows on grey. */

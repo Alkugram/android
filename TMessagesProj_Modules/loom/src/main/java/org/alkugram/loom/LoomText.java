@@ -8,9 +8,12 @@ import android.text.Layout;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.StaticLayout;
+import android.text.TextDirectionHeuristic;
+import android.text.TextDirectionHeuristics;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.style.AbsoluteSizeSpan;
+import android.text.style.AlignmentSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.LineHeightSpan;
 import android.text.style.MetricAffectingSpan;
@@ -36,6 +39,9 @@ public final class LoomText {
         /** The width its widest line needs, from the measure. */
         int needs;
         int signature;
+        /** The last measure and its width: the engine may ask the same many times. */
+        double maxWidth;
+        double[] size;
     }
 
     private final LongSparseArray<Laid> cache = new LongSparseArray<>();
@@ -54,6 +60,10 @@ public final class LoomText {
 
     /** width, height, baseline, last baseline, lines; all but lines in points. */
     double[] measure(LoomFrame.Text text) {
+        Laid known = cache.get(text.layout);
+        if (known != null && text.layout != 0 && known.size != null && known.maxWidth == text.maxWidth) {
+            return known.size;
+        }
         CharSequence chars = spans(text);
         int width;
         if (Double.isInfinite(text.maxWidth) || text.maxWidth <= 0) {
@@ -73,13 +83,15 @@ public final class LoomText {
         laid.signature = signature(text);
         cache.put(text.layout, laid);
         int lines = layout.getLineCount();
-        return new double[]{
+        laid.maxWidth = text.maxWidth;
+        laid.size = new double[]{
                 Math.ceil(widest) / scale,
                 layout.getHeight() / (double) scale,
                 layout.getLineBaseline(0) / (double) scale,
                 layout.getLineBaseline(lines - 1) / (double) scale,
                 lines
         };
+        return laid.size;
     }
 
     /** The index of the run at a point in the text's bounds, or -1. */
@@ -136,12 +148,13 @@ public final class LoomText {
             width = needs;
         }
         if (laid == null || laid.widthPx != width || laid.signature != signature) {
-            laid = new Laid();
+            if (laid == null) {
+                laid = new Laid();
+                cache.put(text.layout, laid);
+            }
             laid.layout = build(text, spans(text), width);
             laid.widthPx = width;
-            laid.needs = needs;
             laid.signature = signature;
-            cache.put(text.layout, laid);
         }
         return laid.layout;
     }
@@ -162,6 +175,7 @@ public final class LoomText {
         paint.setTextSize(text.runs.length > 0 ? (float) (text.runs[0].font.size * scale) : 17 * scale);
         StaticLayout.Builder builder = StaticLayout.Builder.obtain(chars, 0, chars.length(), paint, width)
                 .setAlignment(alignment)
+                .setTextDirection(direction(text))
                 .setIncludePad(false)
                 .setLineSpacing(0, 1);
         if (text.maxLines > 0) {
@@ -176,6 +190,29 @@ public final class LoomText {
             builder.setUseLineSpacingFromFallbacks(true);
         }
         return builder.build();
+    }
+
+    private static TextDirectionHeuristic direction(LoomFrame.Text text) {
+        return text.rightToLeft ? TextDirectionHeuristics.FIRSTSTRONG_RTL : TextDirectionHeuristics.FIRSTSTRONG_LTR;
+    }
+
+    // Android aligns each paragraph to the side it starts from, which is the engine's "natural". Its start and end are
+    // sides of the item, so a paragraph that reads the other way gets the opposite alignment.
+    private static void keepSides(SpannableStringBuilder sb, LoomFrame.Text text) {
+        if (text.align != 0 && text.align != 2) {
+            return;
+        }
+        TextDirectionHeuristic direction = direction(text);
+        int length = sb.length();
+        for (int start = 0; start < length; ) {
+            int end = TextUtils.indexOf(sb, '\n', start);
+            end = end < 0 ? length : end + 1;
+            if (direction.isRtl(sb, start, end - start) != text.rightToLeft) {
+                sb.setSpan(new AlignmentSpan.Standard(text.align == 0 ? Layout.Alignment.ALIGN_OPPOSITE
+                        : Layout.Alignment.ALIGN_NORMAL), start, end, Spanned.SPAN_PARAGRAPH);
+            }
+            start = end;
+        }
     }
 
     private static int runLength(LoomFrame.Run run) {
@@ -212,6 +249,7 @@ public final class LoomText {
             sb.setSpan(new FixedLineHeight((int) Math.round(text.lineHeight * scale)), 0, sb.length(),
                     Spanned.SPAN_INCLUSIVE_INCLUSIVE);
         }
+        keepSides(sb, text);
         return sb;
     }
 

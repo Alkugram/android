@@ -75,6 +75,8 @@ public class AlkuGramConfig {
     public static final String KEY_ROUND_VIDEO_START_BACK = "alkugram.roundVideoStartBack";
     /** Liquid glass: opacity of glass panels in percent (0 — as in Telegram), and the light border on glass. */
     public static final String KEY_GLASS_OPACITY = "alkugram.glassOpacity";
+    /** The screen's refresh rate while the app is open: 0 — the system chooses, -1 — the fastest, else Hz. */
+    public static final String KEY_FRAME_RATE = "alkugram.frameRate";
     /** Save content (screenshots, downloads, copying) where it is forbidden, including private chats. Secret chats stay protected. */
     public static final String KEY_SAVE_PROTECTED = "alkugram.saveProtected";
     /** Delete my unread messages in private chats after N seconds (0 — off). */
@@ -203,6 +205,7 @@ public class AlkuGramConfig {
     public static volatile int roundVideoQuality;
     public static volatile boolean roundVideoStartBack;
     public static volatile int glassOpacity;
+    public static volatile int frameRate;
     public static volatile boolean saveProtected;
     public static volatile int unreadAutoDeleteSeconds;
     public static volatile int longMessagesMode;
@@ -335,6 +338,7 @@ public class AlkuGramConfig {
         roundVideoQuality = p.getInt(KEY_ROUND_VIDEO_QUALITY, 0);
         roundVideoStartBack = p.getBoolean(KEY_ROUND_VIDEO_START_BACK, false);
         glassOpacity = p.getInt(KEY_GLASS_OPACITY, 0);
+        frameRate = p.getInt(KEY_FRAME_RATE, 0);
         saveProtected = p.getBoolean(KEY_SAVE_PROTECTED, true);
         unreadAutoDeleteSeconds = p.getInt(KEY_UNREAD_AUTO_DELETE, 0);
         longMessagesMode = p.getInt(KEY_LONG_MESSAGES, 0);

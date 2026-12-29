@@ -4689,7 +4689,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             canvas.translate(statusDrawableLeft, top + (dp(18) - statusDrawable.getIntrinsicHeight()) / 2f);
                         }
                         statusDrawable.draw(canvas);
-                        invalidate();
+                        invalidateDecoration();
                         canvas.restore();
                     }
                 }
@@ -5075,7 +5075,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                         thumbSpoiler.setColor(ColorUtils.setAlphaComponent(sColor, (int) (Color.alpha(sColor) * 0.325f)));
                         thumbSpoiler.setBounds((int) thumbImage[i].getImageX(), (int) thumbImage[i].getImageY(), (int) thumbImage[i].getImageX2(), (int) thumbImage[i].getImageY2());
                         thumbSpoiler.draw(canvas);
-                        invalidate();
+                        invalidateDecoration();
 
                         canvas.restore();
                     }
@@ -5608,7 +5608,10 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     }
 
                     if (LiteMode.isEnabled(LiteMode.FLAGS_CHAT)) {
-                        innerProgress += AndroidUtilities.frameStep() / 400.0f;
+                        // 30 frames a second, so by the time since the last one and not by the screen's frame
+                        final long callFrame = android.os.SystemClock.uptimeMillis();
+                        innerProgress += MathUtils.clamp(callFrame - lastCallFrame, 0, 50) / 400.0f;
+                        lastCallFrame = callFrame;
                         if (innerProgress >= 1.0f) {
                             innerProgress = 0.0f;
                             progressStage++;
@@ -5616,7 +5619,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                 progressStage = 0;
                             }
                         }
-                        needInvalidate = true;
+                        if (hasCall ? chatCallProgress < 1.0f : chatCallProgress > 0.0f) {
+                            needInvalidate = true;
+                        } else {
+                            invalidateDecoration();
+                        }
                     }
 
                     if (hasCall) {
@@ -6754,6 +6761,17 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 invalidate();
             }
         }
+    }
+
+    private final Runnable decorationFrame = this::invalidate;
+    private long lastCallFrame;
+
+    /**
+     * The next frame of what moves in a still row (the typing dots, a spoiler on a thumbnail): they change 30 times a
+     * second, so the row isn't drawn again on every refresh of a 120-165 Hz screen.
+     */
+    private void invalidateDecoration() {
+        org.telegram.messenger.utils.Choreographer60FpsContent.getInstance().addFrameCallbackOnce(decorationFrame, 30);
     }
 
     @Override

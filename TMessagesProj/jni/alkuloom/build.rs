@@ -8,4 +8,6 @@ fn main() {
     }
     build.compile("alkuloomjni");
     println!("cargo:rustc-link-lib=log");
+    // phones with 16 KB memory pages (Android 15 and later) refuse a library aligned to 4 KB
+    println!("cargo:rustc-link-arg-cdylib=-Wl,-z,max-page-size=16384");
 }

@@ -420,6 +420,13 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
     }
 
+    /** The chosen skin's picture for a tab. */
+    private void alkuSkinIcon(int index) {
+        final String name = index == INDEX_CHATS ? "chats" : index == INDEX_NEWS ? "news" : index == INDEX_CONTACTS ? "contacts"
+                : index == INDEX_CALLS ? "calls" : index == INDEX_SETTINGS ? "settings" : "profile";
+        tabs[index].setSkinIcon(org.telegram.ui.AlkuGram.AlkuGramSkinStyle.tabIcon(name), org.telegram.ui.AlkuGram.AlkuGramSkins.current().style.tintTabs);
+    }
+
     @Override
     public View createView(Context context) {
         super.createView(context);
@@ -463,6 +470,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             if (IOS_TABS) {
                 view.setIosBar();
             }
+            alkuSkinIcon(index);
 
             tabs[index].setOnClickListener(v -> {
                 if (viewPager.isManualScrolling() || viewPager.isTouch()) {
@@ -502,7 +510,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         iBlur3FactoryGlass.setSourceRootView(viewPositionWatcher, contentView);
         iBlur3FactoryGlass.setLiquidGlassEffectAllowed(true);
 
-        tabsViewBackground = iBlur3FactoryGlass.create(tabsView, IOS_TABS ? BlurredBackgroundProviderImpl.alkuIosMainTabs(resourceProvider) : BlurredBackgroundProviderImpl.mainTabs(resourceProvider));
+        tabsViewBackground = iBlur3FactoryGlass.create(tabsView, IOS_TABS ? BlurredBackgroundProviderImpl.alkuIosMainTabs(resourceProvider, alkuDarkGlass) : BlurredBackgroundProviderImpl.mainTabs(resourceProvider));
         tabsViewBackground.setRadius(dp(TABS_HEIGHT / 2f));
         tabsViewBackground.alkuFestiveRole = org.telegram.messenger.AlkuGramFestive.ROLE_NAVBAR;
         tabsViewBackground.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN - 0.334f));
@@ -529,7 +537,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             searchIcon.setImageResource(R.drawable.outline_header_search);
             searchIcon.setColorFilter(new android.graphics.PorterDuffColorFilter(GlassTabView.iosUnselectedColor(resourceProvider), android.graphics.PorterDuff.Mode.SRC_IN));
             searchBubble.addView(searchIcon, LayoutHelper.createFrame(29, 29, Gravity.CENTER)); // the glyph is 20.7 wide, as on iOS
-            BlurredBackgroundDrawable searchBackground = alkuSearchBackground = iBlur3FactoryGlass.create(searchBubble, BlurredBackgroundProviderImpl.alkuIosMainTabs(resourceProvider));
+            BlurredBackgroundDrawable searchBackground = alkuSearchBackground = iBlur3FactoryGlass.create(searchBubble, BlurredBackgroundProviderImpl.alkuIosMainTabs(resourceProvider, alkuDarkGlass));
             alkuSearchIcon = searchIcon;
             searchBackground.setRadius(dp(TABS_HEIGHT / 2f));
             searchBackground.setPadding(dp(DialogsActivity.MAIN_TABS_MARGIN - 0.334f)); // the same glass inset as the capsule: same top and bottom
@@ -1657,7 +1665,37 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         }
     }
 
+    private final int[] alkuDarkGlass = new int[1];
+
+    /** iOS's glass takes the colour of the page under it: over a Settings page of the profile's colour the bar isn't grey. */
+    private void alkuUpdateGlassTint() {
+        if (!IOS_TABS || tabsView == null || viewPager == null) {
+            return;
+        }
+        final FragmentState state = fragmentsArr.get(POSITION_PROFILE);
+        final boolean dark = resourceProvider != null ? resourceProvider.isDark() : Theme.isCurrentThemeDark();
+        final int edge = dark && state != null && state.fragment instanceof SettingsActivity ? ((SettingsActivity) state.fragment).alkuPageTint() : 0;
+        final float amount = edge != 0 ? viewPager.getPositionVisibility(POSITION_PROFILE) : 0;
+        final int glass = amount <= 0 ? 0 : ColorUtils.blendARGB(BlurredBackgroundProviderImpl.alkuIosDarkGlass(),
+                Theme.multAlpha(org.telegram.ui.AlkuGram.AlkuGramProfileBackdrop.glassBar(edge), org.telegram.messenger.AlkuGramConfig.glassAlpha(0.8f)), amount);
+        tabsView.setIosTint(amount <= 0 ? 0 : Theme.multAlpha(org.telegram.ui.AlkuGram.AlkuGramProfileBackdrop.glassSelection(edge), 0.9f), Math.max(0, amount));
+        if (alkuDarkGlass[0] == glass) {
+            return;
+        }
+        alkuDarkGlass[0] = glass;
+        if (tabsViewBackground != null) {
+            tabsViewBackground.updateColors();
+            tabsViewBackground.invalidateSelf();
+        }
+        if (alkuSearchBackground != null) {
+            alkuSearchBackground.updateColors();
+            alkuSearchBackground.invalidateSelf();
+        }
+        tabsView.invalidate();
+    }
+
     private void blur3_updateFadeColors() {
+        alkuUpdateGlassTint();
         iBlur3SourceColor.setColor(getEstBackgroundColor());
         if (fadeView != null) {
             fadeView.invalidate();

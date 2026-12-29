@@ -105,6 +105,7 @@ public class AlkuGramSettingsCategoryActivity extends BaseFragment implements No
     private static final int BUTTON_PROFILE_ID_ROW = 107;
     private static final int BUTTON_LONG_ROUND_VIDEOS = 108;
     private static final int BUTTON_WALLET_GRAM_COINS = 109;
+    private static final int BUTTON_FRAME_RATE = 110;
 
     public static final int PAGE_PRIVACY = 1;
     public static final int PAGE_EDITS = 2;
@@ -377,6 +378,7 @@ public class AlkuGramSettingsCategoryActivity extends BaseFragment implements No
                     AlkuGramConfig.showProfileIdRow));
                 // Android only.
                 items.add(UItem.asButton(BUTTON_GLASS, org.telegram.messenger.AlkuGramLang.alkuL("Жидкое стекло", "Liquid Glass", "液态玻璃", "زجاج سائل"), AlkuGramConfig.glassOpacity > 0 ? AlkuGramConfig.glassOpacity + "%" : ""));
+                items.add(UItem.asButton(BUTTON_FRAME_RATE, frameRateTitle(), frameRateText(AlkuGramConfig.frameRate)));
                 items.add(UItem.asButton(BUTTON_TAB_BAR, org.telegram.messenger.AlkuGramLang.alkuL("Нижняя панель", "Bottom Bar", "底部栏", "الشريط السفلي"), ""));
                 items.add(UItem.asButton(BUTTON_FONT, org.telegram.messenger.AlkuGramLang.alkuL("Шрифт", "Font", "字体", "الخط"), org.telegram.messenger.AlkuGramFonts.title(org.telegram.messenger.AlkuGramFonts.current())));
                 items.add(toggle(BUTTON_IOS_DESIGN, org.telegram.messenger.AlkuGramLang.alkuL("Дизайн iOS", "iOS Design", "iOS 设计", "تصميم iOS"), org.telegram.messenger.AlkuGramLang.alkuL("Внешний вид как в AlkuGram для iPhone: цвета, шрифт, скруглённые блоки, стеклянные панели. Выкл. — стандартный Android", "Looks like AlkuGram on iPhone: colors, font, rounded blocks, glass panels. Off — standard Android", "外观与 iPhone 上的 AlkuGram 相同：颜色、字体、圆角区块、玻璃面板。关闭则为标准 Android", "المظهر كما في AlkuGram على iPhone: الألوان والخط والكتل المستديرة والألواح الزجاجية. الإيقاف — أندرويد العادي"), AlkuGramConfig.getBoolean(AlkuGramConfig.KEY_IOS_DESIGN)));
@@ -596,6 +598,9 @@ public class AlkuGramSettingsCategoryActivity extends BaseFragment implements No
             case BUTTON_GLASS:
                 presentFragment(new AlkuGramGlassActivity());
                 break;
+            case BUTTON_FRAME_RATE:
+                showFrameRatePicker();
+                break;
             case BUTTON_FONT:
                 presentFragment(new AlkuGramFontsActivity());
                 break;
@@ -702,6 +707,44 @@ public class AlkuGramSettingsCategoryActivity extends BaseFragment implements No
         builder.setTitle(org.telegram.messenger.AlkuGramLang.alkuL("Удалять непрочитанные", "Delete Unread Messages", "删除未读消息", "حذف الرسائل غير المقروءة"));
         builder.setMessage(org.telegram.messenger.AlkuGramLang.alkuL("Если собеседник не прочитал ваше сообщение за выбранное время, оно удалится у обоих. Только личные чаты с людьми. Работает, пока AlkuGram запущен, в том числе в фоне; просроченные сообщения удалятся при следующем открытии.", "If the other person does not read your message within the chosen time, it is deleted for both of you. Private chats with people only. Works while AlkuGram is running, including in the background; overdue messages are deleted the next time it is opened.", "如果对方在所选时间内没有读你的消息，它会从双方删除。只对和人的私聊有效。AlkuGram 运行时有效，包括后台；过期的消息会在下次打开时删除。", "إذا لم يقرأ الطرف الآخر رسالتك خلال الوقت المختار، تُحذف لدى الطرفين. الدردشات الخاصة مع الأشخاص فقط. يعمل ما دام AlkuGram يعمل، بما فيه الخلفية؛ الرسائل المتأخرة تُحذف عند الفتح التالي."));
         builder.setItems(titles, (dialog, which) -> AlkuGramConfig.setInt(AlkuGramConfig.KEY_UNREAD_AUTO_DELETE, UNREAD_DELETE_SECONDS[which]));
+        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+        showDialog(builder.create());
+    }
+
+    private static String frameRateTitle() {
+        return org.telegram.messenger.AlkuGramLang.alkuL("Частота кадров", "Frame Rate", "帧率", "معدل الإطارات");
+    }
+
+    private static String frameRateText(int rate) {
+        if (rate == 0) {
+            return org.telegram.messenger.AlkuGramLang.alkuL("Авто", "Auto", "自动", "تلقائي");
+        }
+        if (rate < 0) {
+            return org.telegram.messenger.AlkuGramLang.alkuL("Максимальная", "Highest", "最高", "الأعلى");
+        }
+        return rate + " " + org.telegram.messenger.AlkuGramLang.alkuL("Гц", "Hz", "Hz", "هرتز");
+    }
+
+    private void showFrameRatePicker() {
+        if (getParentActivity() == null) {
+            return;
+        }
+        final android.view.Window window = getParentActivity().getWindow();
+        final ArrayList<Integer> rates = new ArrayList<>();
+        rates.add(0);
+        rates.add(-1);
+        rates.addAll(org.telegram.messenger.AndroidUtilities.screenRefreshRates(window).descendingSet());
+        final CharSequence[] titles = new CharSequence[rates.size()];
+        for (int i = 0; i < titles.length; i++) {
+            titles[i] = frameRateText(rates.get(i));
+        }
+        AlertDialog.Builder builder = new AlertDialog.Builder(getContext(), getResourceProvider());
+        builder.setTitle(frameRateTitle());
+        builder.setMessage(org.telegram.messenger.AlkuGramLang.alkuL("«Авто» — частоту выбирает система, телефон меньше греется. «Максимальная» держит самую высокую частоту экрана всё время и быстрее расходует заряд.", "Auto lets the system choose, so the phone stays cooler. Highest keeps the screen's top rate all the time and uses more battery.", "「自动」由系统选择，手机发热更少。「最高」会一直保持屏幕最高刷新率，耗电更快。", "«تلقائي» يترك الاختيار للنظام فتقل حرارة الهاتف. «الأعلى» يُبقي أعلى معدل للشاشة طوال الوقت ويستهلك البطارية أكثر."));
+        builder.setItems(titles, (dialog, which) -> {
+            AlkuGramConfig.setInt(AlkuGramConfig.KEY_FRAME_RATE, rates.get(which));
+            org.telegram.messenger.AndroidUtilities.setPreferredMaxRefreshRate(window);
+        });
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
         showDialog(builder.create());
     }

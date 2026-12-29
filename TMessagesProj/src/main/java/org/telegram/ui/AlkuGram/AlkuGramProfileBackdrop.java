@@ -199,6 +199,33 @@ public class AlkuGramProfileBackdrop implements Theme.ResourcesProvider {
         return new int[]{fill, label};
     }
 
+    // region The glass over a tinted page, measured on iPhone: over #904CD8 its bar is #9A52ED, the selected tab #7E2CE8
+
+    private static int hsv(int color, float saturation, float value, float minValue) {
+        final float[] hsv = new float[3];
+        Color.colorToHSV(color, hsv);
+        hsv[1] = clamp(hsv[1] * saturation);
+        hsv[2] = clamp(Math.max(minValue, hsv[2] * value));
+        return Color.HSVToColor(hsv);
+    }
+
+    /** The bottom bar's glass: a little brighter than the page. A grey page leaves it the neutral glass it is elsewhere. */
+    public static int glassBar(int edge) {
+        return mix(0xFF3A3A3A, hsv(edge, 1f, 1.13f, 0.24f), clamp((saturation(edge) - 0.05f) / 0.25f));
+    }
+
+    /** The capsule of the selected tab on that glass: of a deeper colour. */
+    public static int glassSelection(int edge) {
+        return mix(0xFF1C1C1E, hsv(edge, 1.25f, 1.07f, 0.16f), clamp((saturation(edge) - 0.05f) / 0.25f));
+    }
+
+    /** The round buttons in the header: a little darker than the page. */
+    public static int glassButton(int edge) {
+        return hsv(edge, 1f, 0.93f, 0f);
+    }
+
+    // endregion
+
     private static float clamp(float v) {
         return v < 0f ? 0f : (v > 1f ? 1f : v);
     }

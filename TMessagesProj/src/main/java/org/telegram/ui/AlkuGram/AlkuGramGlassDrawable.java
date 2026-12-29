@@ -77,6 +77,16 @@ public class AlkuGramGlassDrawable extends Drawable {
         }
     }
 
+    private int tint;
+
+    /** The colour of the glass over a page of a profile's colour ({@link AlkuGramProfileBackdrop#glassButton}); 0 for none. */
+    public void setTint(int color) {
+        if (tint != color) {
+            tint = color;
+            invalidateSelf();
+        }
+    }
+
     /** 0..1 — pressed glass is a little lighter. */
     public void setPressed(float pressed) {
         this.pressed = pressed;
@@ -86,7 +96,7 @@ public class AlkuGramGlassDrawable extends Drawable {
     @Override
     public void draw(@NonNull Canvas canvas) {
         boolean dark = darkOverride != null ? darkOverride : Theme.isCurrentThemeDark();
-        int fillColor = dark ? 0x8C2C2C2E : 0xB3FFFFFF;
+        int fillColor = tint != 0 ? Theme.multAlpha(tint, 0.85f) : dark ? 0x8C2C2C2E : 0xB3FFFFFF;
         if (org.telegram.messenger.AlkuGramConfig.glassOpacity > 0) {
             fillColor = androidx.core.graphics.ColorUtils.setAlphaComponent(fillColor, (int) (255 * org.telegram.messenger.AlkuGramConfig.glassAlpha(1f)));
         }

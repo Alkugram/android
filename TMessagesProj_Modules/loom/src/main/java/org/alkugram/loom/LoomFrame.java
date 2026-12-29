@@ -1,16 +1,25 @@
 package org.alkugram.loom;
 
+import android.graphics.ColorFilter;
+import android.graphics.PathEffect;
+import android.graphics.Shader;
+import android.util.LongSparseArray;
+
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 
-/** One update of a page, read from the record loom_jni.c writes (put_item and its helpers). */
+/**
+ * A page as its last update left it, read from the records loom_jni.c writes (put_items, put_item and their helpers).
+ * An update brings only the items that changed; the others stay the same objects, with what was made to draw them.
+ */
 public final class LoomFrame {
 
     public static final int GROUP = 0, TEXT = 1, IMAGE = 2, PATH = 3, CONTROL = 4, FIELD = 5, CONTENT = 6, SCROLL = 7,
             SCENE = 8;
 
-    public static final int IS_LEAVING = 1, IS_DISABLED = 2, IS_HOVERED = 4, IS_PRESSED = 8, IS_FOCUSED = 16;
+    public static final int IS_LEAVING = 1, IS_DISABLED = 2, IS_HOVERED = 4, IS_PRESSED = 8, IS_FOCUSED = 16,
+            IS_RIGHT_TO_LEFT = 128, IS_LANDING = 256;
 
     public static final int NO_INDEX = -1;
 
@@ -42,11 +51,12 @@ public final class LoomFrame {
     public static final class Text {
         public long layout;
         public double maxWidth;
-        public int align; // 0 start, 1 center, 2 end
+        public int align; // 0 start, 1 center, 2 end, 3 natural
         public int truncation; // 0 end, 1 middle, 2 start
         public int maxLines;
         public double lineHeight;
         public double bx, by, bw, bh;
+        public boolean rightToLeft;
         public Run[] runs;
 
         public static Text read(LoomWire.Reader r) {
@@ -61,6 +71,7 @@ public final class LoomFrame {
             t.by = r.f64();
             t.bw = r.f64();
             t.bh = r.f64();
+            t.rightToLeft = r.bool();
             int n = r.u32();
             t.runs = new Run[n];
             for (int i = 0; i < n; i++) {
@@ -83,6 +94,7 @@ public final class LoomFrame {
         public int fit; // 0 stretch, 1 inside, 2 fill, 3 center
         public int tint;
         public double bx, by, bw, bh;
+        ColorFilter filter; // of the tint, made when it is first drawn
 
         public static Image read(LoomWire.Reader r) {
             Image i = new Image();
@@ -115,7 +127,7 @@ public final class LoomFrame {
         public String look;
         public double value;
         public boolean mixed;
-        public double min, max, step;
+        public double min, max, step, ticks;
         public String[] titles;
         public int tint;
         public double bx, by, bw, bh;
@@ -133,6 +145,7 @@ public final class LoomFrame {
             c.min = r.f64();
             c.max = r.f64();
             c.step = r.f64();
+            c.ticks = r.f64();
             int n = r.u32();
             c.titles = new String[n];
             for (int i = 0; i < n; i++) {
@@ -203,7 +216,7 @@ public final class LoomFrame {
         public double anchorX, anchorY, offsetX, offsetY, shiftX, shiftY, scaleX, scaleY, growX, growY, rotation;
         public int background;
         public final double[] corners = new double[4];
-        public boolean clips;
+        public boolean clips, mirrored;
         public String material;
         public double blur;
         public int gradientKind = -1;
@@ -212,13 +225,19 @@ public final class LoomFrame {
         public int[] stopsColor;
         public boolean hasBorder;
         public int borderColor;
-        public double borderLeft, borderTop, borderRight, borderBottom, dash, gap;
+        public double borderLeft, borderTop, borderRight, borderBottom, dash, gap, dashStart;
         public boolean hasShadow;
         public int shadowColor;
         public double shadowOpacity, shadowRadius, shadowX, shadowY;
 
-        public boolean hasCorners() {
-            return corners[0] > 0 || corners[1] > 0 || corners[2] > 0 || corners[3] > 0;
+        // Made when the style is first drawn, the shader for a frame of this size.
+        Shader shader;
+        float shaderWidth, shaderHeight;
+        PathEffect dashes;
+
+        /** Only a border as wide on every side can be dashed. */
+        public boolean evenBorder() {
+            return borderLeft == borderTop && borderLeft == borderRight && borderLeft == borderBottom;
         }
 
         static Style read(LoomWire.Reader r) {
@@ -244,6 +263,7 @@ public final class LoomFrame {
                 s.corners[i] = r.f64();
             }
             s.clips = r.bool();
+            s.mirrored = r.bool();
             s.material = r.str();
             s.blur = r.f64();
             if (r.bool()) {
@@ -269,6 +289,7 @@ public final class LoomFrame {
                 s.borderBottom = r.f64();
                 s.dash = r.f64();
                 s.gap = r.f64();
+                s.dashStart = r.f64();
             }
             if (r.bool()) {
                 s.hasShadow = true;
@@ -284,7 +305,7 @@ public final class LoomFrame {
 
     public static final int P_FRAME = 0, P_OPACITY = 1, P_OFFSET = 2, P_SCALE = 3, P_ROTATION = 4, P_FADE = 6,
             P_SHIFT = 7, P_GROW = 8, P_CORNERS = 9, P_BACKGROUND = 10, P_FOREGROUND = 11, P_BORDER_COLOR = 12,
-            P_VALUE = 17;
+            P_SHADOW = 14, P_VALUE = 17;
 
     public static final class Animation {
         public int property;
@@ -298,6 +319,8 @@ public final class LoomFrame {
     }
 
     public static final class Item {
+        /** Where it is in {@link #items}. */
+        public int index;
         public long id;
         public int parent;
         public int end;
@@ -308,6 +331,10 @@ public final class LoomFrame {
         public Style style;
         public long stickyScroll;
         public double stickyInset, stickyLimit;
+        /** A row being dragged: where it is, in the list `liftScroll`, or in its parent when that is 0. */
+        public boolean lifted;
+        public long liftScroll;
+        public double liftX, liftY;
         public Animation[] animations;
         public Text text;
         public Image image;
@@ -316,38 +343,83 @@ public final class LoomFrame {
         public Field field;
         public Content content;
         public Scroll scroll;
+
+        /** What is drawn later than the items beside it: 1 sticky, 2 landing, 3 lifted; 4 is drawn by its list. */
+        int layer() {
+            return lifted ? (liftScroll != 0 ? 4 : 3) : (flags & IS_LANDING) != 0 ? 2 : stickyScroll != 0 ? 1 : 0;
+        }
     }
 
-    public final Item[] items;
-    public final long[] removed;
-    public final double next;
-    public final double movingUntil;
-    public final long focused;
+    public Item[] items = new Item[0];
+    /** When the page needs another update if nothing happens before; infinite for never. */
+    public double next = Double.POSITIVE_INFINITY;
+    public double movingUntil = Double.NEGATIVE_INFINITY;
+    public long focused;
+    /** The page keeps the pointer `keptPointer`: no list may scroll with it until it is up. */
+    public boolean keepsPointer;
+    public int keptPointer;
+    /** Some items are drawn out of their order. */
+    boolean layered;
+    /** What the last update did: items changed, and items came, went or moved in the order. */
+    boolean changed, restructured;
 
-    private LoomFrame(Item[] items, long[] removed, double next, double movingUntil, long focused) {
-        this.items = items;
-        this.removed = removed;
-        this.next = next;
-        this.movingUntil = movingUntil;
-        this.focused = focused;
-    }
-
-    public static LoomFrame read(ByteBuffer buffer) {
+    /** Takes an update. False when it is about an item that isn't here: only a full update helps then. */
+    boolean update(ByteBuffer buffer, LongSparseArray<Item> byId) {
         LoomWire.Reader r = new LoomWire.Reader(buffer);
+        restructured = r.bool();
         int count = r.u32();
-        Item[] items = new Item[count];
-        for (int i = 0; i < count; i++) {
-            items[i] = readItem(r);
+        if (restructured) {
+            Item[] now = new Item[count];
+            for (int i = 0; i < count; i++) {
+                Item it;
+                if (r.bool()) {
+                    it = readItem(r);
+                } else {
+                    it = byId.get(r.u64());
+                    if (it == null) {
+                        return false;
+                    }
+                    it.parent = r.u32();
+                    it.end = r.u32();
+                }
+                it.index = i;
+                now[i] = it;
+            }
+            items = now;
+            byId.clear();
+            for (Item it : now) {
+                byId.put(it.id, it);
+            }
+            changed = true;
+        } else {
+            if (count != items.length) {
+                return false;
+            }
+            int n = r.u32();
+            for (int i = 0; i < n; i++) {
+                int index = r.u32();
+                Item it = readItem(r);
+                if (items[index].id != it.id) {
+                    return false;
+                }
+                it.index = index;
+                items[index] = it;
+                byId.put(it.id, it);
+            }
+            changed = n > 0;
         }
-        int removedCount = r.u32();
-        long[] removed = new long[removedCount];
-        for (int i = 0; i < removedCount; i++) {
-            removed[i] = r.u64();
+        if (changed) {
+            layered = false;
+            for (Item it : items) {
+                layered |= it.layer() != 0;
+            }
         }
-        double next = r.f64();
-        double moving = r.f64();
-        long focused = r.u64();
-        return new LoomFrame(items, removed, next, moving, focused);
+        next = r.f64();
+        movingUntil = r.f64();
+        focused = r.u64();
+        keepsPointer = r.bool();
+        keptPointer = r.u32();
+        return true;
     }
 
     private static Item readItem(LoomWire.Reader r) {
@@ -367,6 +439,12 @@ public final class LoomFrame {
             it.stickyScroll = r.u64();
             it.stickyInset = r.f64();
             it.stickyLimit = r.f64();
+        }
+        if (r.bool()) {
+            it.lifted = true;
+            it.liftScroll = r.u64();
+            it.liftX = r.f64();
+            it.liftY = r.f64();
         }
         int animations = r.u32();
         it.animations = new Animation[animations];
@@ -451,7 +529,7 @@ public final class LoomFrame {
     /** What the page wants done, from nativeEvents. */
     public static final class Event {
         public static final int CALL = 0, NAMED = 1, SCROLL = 2, FOCUS = 3, CANCEL = 4, FAILED = 5, STATE = 6,
-                CHOOSE = 7;
+                CHOOSE = 7, GLIDE = 8;
 
         public int kind;
         public int function;
@@ -459,8 +537,9 @@ public final class LoomFrame {
         public String name;
         public List<Object> arguments;
         public long item;
-        public double to;
+        public double to; // of a scroll, or the speed of a glide in points a second
         public double duration;
+        public double until; // where a glide stops
 
         public static List<Event> readAll(ByteBuffer buffer) {
             LoomWire.Reader r = new LoomWire.Reader(buffer);
@@ -480,6 +559,7 @@ public final class LoomFrame {
                 for (int c = 0; c < 4; c++) {
                     r.f64();
                 }
+                e.until = r.f64();
                 list.add(e);
             }
             return list;

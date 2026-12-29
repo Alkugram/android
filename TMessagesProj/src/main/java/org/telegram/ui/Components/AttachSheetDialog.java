@@ -1444,7 +1444,7 @@ public abstract class AttachSheetDialog extends Dialog {
         // as the activity window: SHORT_EDGES keeps the window out of a cutout on a long edge (e.g. top in landscape)
         AndroidUtilities.applyEdgeToEdgeLayoutParams(params);
         // as the activity window: the screen's top rate, not the rate of a 30 fps camera preview drawn in this window
-        params.preferredRefreshRate = AndroidUtilities.screenMaxRefreshRate;
+        params.preferredRefreshRate = AndroidUtilities.preferredRefreshRate();
         window.setAttributes(params);
         writeSoftInputParams();
     }

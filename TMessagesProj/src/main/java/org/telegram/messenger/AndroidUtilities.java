@@ -3011,40 +3011,69 @@ public class AndroidUtilities {
         }
     }
 
-    /** The screen's fastest mode (90, 120, 144, 165 Hz) at the resolution it has now; 0: leave the choice to the system. */
-    private static int fastestModeId(Window window) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return 0;
+    /** The rates of the screen at the resolution it has now, rounded, the slowest first. */
+    public static java.util.TreeSet<Integer> screenRefreshRates(Window window) {
+        final java.util.TreeSet<Integer> rates = new java.util.TreeSet<>();
         try {
             final Display display = window.getWindowManager().getDefaultDisplay();
             final Display.Mode current = display.getMode();
-            Display.Mode best = current;
             for (Display.Mode mode : display.getSupportedModes()) {
-                if (mode.getPhysicalWidth() == current.getPhysicalWidth() && mode.getPhysicalHeight() == current.getPhysicalHeight()
-                        && mode.getRefreshRate() > best.getRefreshRate() + 0.5f) {
+                if (mode.getPhysicalWidth() == current.getPhysicalWidth() && mode.getPhysicalHeight() == current.getPhysicalHeight()) {
+                    rates.add(Math.round(mode.getRefreshRate()));
+                }
+            }
+        } catch (Throwable e) {
+            FileLog.e(e);
+        }
+        return rates;
+    }
+
+    /** The screen's mode of the chosen rate, at the resolution it has now; null: leave the choice to the system. */
+    private static Display.Mode chosenMode(Window window) {
+        final int choice = AlkuGramConfig.frameRate;
+        if (choice == 0) return null;
+        try {
+            final Display display = window.getWindowManager().getDefaultDisplay();
+            final Display.Mode current = display.getMode();
+            Display.Mode best = null;
+            for (Display.Mode mode : display.getSupportedModes()) {
+                if (mode.getPhysicalWidth() != current.getPhysicalWidth() || mode.getPhysicalHeight() != current.getPhysicalHeight()) {
+                    continue;
+                }
+                if (choice < 0 ? best == null || mode.getRefreshRate() > best.getRefreshRate() : Math.round(mode.getRefreshRate()) == choice) {
                     best = mode;
                 }
             }
-            return best.getModeId();
+            return best;
         } catch (Throwable e) {
             FileLog.e(e);
-            return 0;
+            return null;
         }
     }
 
-    /** Asks the system for the screen's highest refresh rate for this window. */
+    /** What the app's windows ask for: the chosen rate, or the screen's highest as a wish the system may lower. */
+    public static float preferredRefreshRate() {
+        return AlkuGramConfig.frameRate > 0 ? Math.min(AlkuGramConfig.frameRate, screenMaxRefreshRate) : screenMaxRefreshRate;
+    }
+
+    /**
+     * Asks the system for a refresh rate for this window. By default as Telegram does: the highest as a wish, so the
+     * system can still lower it. A pinned mode can't be lowered and heats the phone, so only the setting pins one.
+     */
     public static void setPreferredMaxRefreshRate(Window window) {
         if (window == null) return;
+        final Display.Mode mode = chosenMode(window);
         if (Build.VERSION.SDK_INT >= 35) {
-            // screens with a variable rate: do not lower it to save power while the app draws
-            window.setFrameRatePowerSavingsBalanced(false);
+            window.setFrameRatePowerSavingsBalanced(mode == null);
         }
-        final int mode = fastestModeId(window);
+        final int modeId = mode == null ? 0 : mode.getModeId();
+        final float rate = mode == null ? preferredRefreshRate() : mode.getRefreshRate();
         final WindowManager.LayoutParams params = window.getAttributes();
-        if (params.preferredDisplayModeId == mode && Math.abs(params.preferredRefreshRate - screenMaxRefreshRate) < 0.2f) {
+        if (params.preferredDisplayModeId == modeId && Math.abs(params.preferredRefreshRate - rate) < 0.2f) {
             return;
         }
-        params.preferredDisplayModeId = mode;
-        params.preferredRefreshRate = screenMaxRefreshRate;
+        params.preferredDisplayModeId = modeId;
+        params.preferredRefreshRate = rate;
         window.setAttributes(params);
     }
 
@@ -3063,8 +3092,9 @@ public class AndroidUtilities {
 
     public static void setPreferredMaxRefreshRate(WindowManager wm, View windowView, WindowManager.LayoutParams params) {
         if (wm == null) return;
-        if (Math.abs(params.preferredRefreshRate - screenMaxRefreshRate) > 0.2) {
-            params.preferredRefreshRate = screenMaxRefreshRate;
+        final float rate = preferredRefreshRate();
+        if (Math.abs(params.preferredRefreshRate - rate) > 0.2) {
+            params.preferredRefreshRate = rate;
             if (windowView.isAttachedToWindow()) {
                 try {
                     wm.updateViewLayout(windowView, params);

@@ -2140,7 +2140,7 @@ public class ActionBar extends FrameLayout implements FactorAnimator.Target, The
             }
         } else {
             itemsBackgroundColor = color;
-            if (backButtonImageView != null) {
+            if (backButtonImageView != null && iosBackGlass == null) { // AlkuGram: the iOS glass circle stays
                 backButtonImageView.setBackgroundDrawable(Theme.createSelectorDrawable(itemsBackgroundColor));
             }
             if (menu != null) {

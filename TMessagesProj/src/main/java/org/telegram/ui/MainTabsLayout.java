@@ -302,11 +302,25 @@ public class MainTabsLayout extends AnimatedLinearLayout implements ItemOptions.
 
     private final Runnable restoreDrawSelector = () -> setSkipDrawSelector(false);
 
+    private int iosTintSelection;
+    private float iosTintAmount;
+
+    /** See {@link GlassTabView#setIosTint}. */
+    public void setIosTint(int selection, float amount) {
+        iosTintSelection = selection;
+        iosTintAmount = amount;
+        for (int a = 0, N = getChildCount(); a < N; a++) {
+            if (getChildAt(a) instanceof GlassTabView) {
+                ((GlassTabView) getChildAt(a)).setIosTint(selection, amount);
+            }
+        }
+    }
+
     private boolean drawCustomSelector;
     private void setSkipDrawSelector(boolean skipDrawSelector) {
         drawCustomSelector = skipDrawSelector;
         if (drawCustomSelector) {
-            selectorPaint.setColor(org.telegram.messenger.AlkuGramConfig.iosDesign ? GlassTabView.iosSelectionColor(resourcesProvider) : Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));
+            selectorPaint.setColor(org.telegram.messenger.AlkuGramConfig.iosDesign ? androidx.core.graphics.ColorUtils.blendARGB(GlassTabView.iosSelectionColor(resourcesProvider), iosTintSelection, iosTintAmount) : Theme.multAlpha(Theme.getColor(Theme.key_glass_tabSelected, resourcesProvider), 0.09f));
         }
         for (int a = 0, N = getChildCount(); a < N; a++) {
             final View child = getChildAt(a);

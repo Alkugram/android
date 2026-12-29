@@ -2746,6 +2746,7 @@ public class ThemePreviewActivity extends BaseFragment implements DownloadContro
                     wallpaperInfo = null;
                 }
                 Theme.getActiveTheme().setOverrideWallpaper(wallpaperInfo);
+                org.telegram.ui.AlkuGram.AlkuGramSkinStyle.onWallpaperPicked(); // AlkuGram: over the skin's background
                 Theme.reloadWallpaper(true);
                 if (!sameFile) {
                     ImageLoader.getInstance().removeImage(ImageLoader.getHttpFileName(toFile.getAbsolutePath()) + "@100_100");

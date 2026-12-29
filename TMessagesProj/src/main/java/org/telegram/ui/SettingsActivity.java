@@ -622,6 +622,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
+        if (fragmentView == null) {
+            // the views were dropped (a new skin, theme or language): createView reads everything again
+            return;
+        }
         if (id == NotificationCenter.starBalanceUpdated) {
             setInfo();
             if (listView != null) {
@@ -648,7 +652,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     public void setInfo(TLRPC.User user) {
-        if (avatarView == null) return;
+        if (avatarView == null || simpleActionBar == null) return;
         user = org.telegram.messenger.AlkuGramLarp.apply(currentAccount, user); // AlkuGram: LARP in the settings header
         if (avatarUploadingRequest != -1) return;
 
@@ -1264,6 +1268,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         return color == null || !skinned || skinFailedId != null || animatorSearchPageVisible.getValue() ? 0 : color.getBgColor1(Theme.isCurrentThemeDark());
     }
 
+    /** The colour the page is tinted with, 0 for none: the bottom bar's glass takes it. */
+    int alkuPageTint() {
+        return alkuTinted() ? alkuBackdrop.getEdge() : 0;
+    }
+
     private boolean alkuTinted() {
         return alkuBackdrop != null && alkuBackdrop.isActive();
     }
@@ -1405,7 +1414,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         private Drawable glassBackground(boolean circle) {
             // Liquid glass on a cover too: dark glass, so the white glyphs stay readable on any photo or color.
             final org.telegram.ui.AlkuGram.AlkuGramGlassDrawable glass = new org.telegram.ui.AlkuGram.AlkuGramGlassDrawable();
-            if (hasCover()) glass.setDarkOverride(true);
+            if (hasCover()) {
+                glass.setDarkOverride(true);
+                if (skinned) {
+                    glass.setTint(org.telegram.ui.AlkuGram.AlkuGramProfileBackdrop.glassButton(peerColor.getBgColor1(Theme.isCurrentThemeDark())));
+                }
+            }
             return glass;
         }
 

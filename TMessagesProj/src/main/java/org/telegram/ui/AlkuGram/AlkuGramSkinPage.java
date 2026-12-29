@@ -283,6 +283,11 @@ public class AlkuGramSkinPage extends LoomView implements LoomHost.App, LoomView
     }
 
     @Override
+    public void onFault(String fault) {
+        FileLog.e("alkugram skin: " + skin.id + ": " + fault);
+    }
+
+    @Override
     public void onEvent(LoomHost host, LoomFrame.Event event) {
         if (event.kind != LoomFrame.Event.CALL || event.function < 0 || event.function >= FUNCTIONS.length
                 || !OPEN.equals(FUNCTIONS[event.function]) || event.arguments.isEmpty()) {

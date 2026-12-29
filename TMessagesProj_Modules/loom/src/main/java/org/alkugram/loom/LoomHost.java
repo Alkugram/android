@@ -25,7 +25,10 @@ public final class LoomHost {
         System.loadLibrary("alkuloom");
     }
 
-    public static final int OK = 0, BAD_CALL = 1, BAD_PAGE = 2, PAGE_FAILED = 3;
+    /** The loom.h this code reads; libalkuloom.so is built apart, so a stale one is told by its number. */
+    public static final int INTERFACE = 35;
+
+    public static final int OK = 0, BAD_CALL = 1, BAD_PAGE = 2, PAGE_FAILED = 3, NOT_READY = 4;
 
     /** What the app gives a page. Every method runs on the main thread, inside an engine call: answer at once. */
     public interface App {
@@ -56,6 +59,21 @@ public final class LoomHost {
             return null;
         }
 
+        /**
+         * True when the app sets the states a page asks for (`state name: type`) after opening it. Otherwise a page
+         * that needs one can never start, and fails with their names.
+         */
+        default boolean setsStates() {
+            return false;
+        }
+
+        /**
+         * A mistake in the page that doesn't stop it: an index outside its list, or a loop without an end. Told once
+         * for each line, with nothing of what the page shows.
+         */
+        default void onFault(String fault) {
+        }
+
         /** What the page wants done. A CALL with a non-zero `call` waits for {@link LoomHost#answer}. */
         default void onEvent(LoomHost host, LoomFrame.Event event) {
         }
@@ -78,7 +96,7 @@ public final class LoomHost {
 
     static native int nativeInterface();
 
-    static native String nativeError();
+    private static native byte[] nativeError();
 
     static native boolean nativeHasCompiler();
 
@@ -99,8 +117,9 @@ public final class LoomHost {
 
     static native int nativeResize(long host, double width, double height, double scale);
 
-    static native ByteBuffer nativeUpdate(long host, double now, double utc);
+    static native ByteBuffer nativeUpdate(long host, double now, double utc, boolean full, int[] status);
 
+    /** Null when there are none. */
     static native ByteBuffer nativeEvents(long host);
 
     static native int nativeSet(long host, double now, byte[] name, byte[] value);
@@ -116,7 +135,7 @@ public final class LoomHost {
     static native int nativeRowsChanged(long host, double now, long list, long[] changes);
 
     static native int nativePointer(long host, int action, int kind, int id, int button, double x, double y,
-                                    double time, long[] out);
+                                    double time, boolean taken, long[] out);
 
     static native int nativeKey(long host, byte[] name, int modifiers, long field, boolean down, boolean repeats,
                                 double time);
@@ -157,6 +176,18 @@ public final class LoomHost {
         }
     }
 
+    static String error() {
+        byte[] error = nativeError();
+        return error == null ? "" : new String(error, StandardCharsets.UTF_8);
+    }
+
+    private static void checkInterface() throws LoomException {
+        if (nativeInterface() != INTERFACE) {
+            throw new LoomException("libalkuloom.so has Loom " + nativeInterface() + " and not " + INTERFACE
+                    + ": build it again");
+        }
+    }
+
     public static boolean hasCompiler() {
         return nativeHasCompiler();
     }
@@ -167,9 +198,10 @@ public final class LoomHost {
 
     /** From a .loomp the compiler made. */
     public static Page load(byte[] compiled) throws LoomException {
+        checkInterface();
         long page = nativeLoadPage(compiled);
         if (page == 0) {
-            throw new LoomException(nativeError());
+            throw new LoomException(error());
         }
         return new Page(page);
     }
@@ -180,6 +212,7 @@ public final class LoomHost {
      */
     public static Page compile(String source, String name, String prelude, String[] libraries, String[] moduleNames,
                                String[] moduleTexts) throws LoomException {
+        checkInterface();
         if (!hasCompiler()) {
             throw new LoomException("this build has no Loom compiler");
         }
@@ -187,7 +220,7 @@ public final class LoomHost {
                 LoomWire.utf8(prelude == null ? "" : prelude), utf8All(libraries), utf8All(moduleNames),
                 utf8All(moduleTexts));
         if (page == 0) {
-            throw new LoomException(nativeError());
+            throw new LoomException(error());
         }
         return new Page(page);
     }
@@ -217,7 +250,7 @@ public final class LoomHost {
         this.functions = app.functions();
         handle = nativeCreate(page.handle, utf8All(functions));
         if (handle == 0) {
-            throw new LoomException(nativeError());
+            throw new LoomException(error());
         }
     }
 
@@ -237,10 +270,11 @@ public final class LoomHost {
         if (status == OK) {
             return true;
         }
-        String error = nativeError();
+        String error = error();
         Log.e(TAG, what + " failed (" + status + "): " + error);
         if (status == PAGE_FAILED) {
             failed = true;
+            drawing.wake(); // the next update fails too, and there the page is taken away
         }
         return false;
     }
@@ -359,6 +393,15 @@ public final class LoomHost {
     @SuppressWarnings("unused")
     void wake() {
         drawing.wake();
+    }
+
+    @SuppressWarnings("unused")
+    void fault(byte[] file, int line, byte[] component, byte[] message) {
+        String fault = new String(file, StandardCharsets.UTF_8) + ":" + line
+                + (component.length == 0 ? "" : " in " + new String(component, StandardCharsets.UTF_8)) + ": "
+                + new String(message, StandardCharsets.UTF_8);
+        Log.w(TAG, "page fault: " + fault);
+        app.onFault(fault);
     }
 
     // ---- Formats, in the user's language ----

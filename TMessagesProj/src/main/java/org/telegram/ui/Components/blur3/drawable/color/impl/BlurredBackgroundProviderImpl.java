@@ -39,9 +39,19 @@ public class BlurredBackgroundProviderImpl {
      * light is GlassBackgroundComponent's white 0.7; dark is measured from the native glass (0x21 over black, 0x89 over white).
      */
     public static BlurredBackgroundProvider alkuIosMainTabs(Theme.ResourcesProvider resourcesProvider) {
+        return alkuIosMainTabs(resourcesProvider, new int[1]);
+    }
+
+    /** The dark glass without the colour of the page. */
+    public static int alkuIosDarkGlass() {
+        return Theme.multAlpha(0xFF3A3A3A, org.telegram.messenger.AlkuGramConfig.glassAlpha(0.6f));
+    }
+
+    /** `darkGlass[0]`: the dark glass over a page of a profile's colour, 0 for the neutral one. */
+    public static BlurredBackgroundProvider alkuIosMainTabs(Theme.ResourcesProvider resourcesProvider, int[] darkGlass) {
         return new BlurredBackgroundProviderBuilder(resourcesProvider)
-            .setBackgroundColor((r, isDark) -> Theme.multAlpha(isDark ? 0xFF3A3A3A : 0xFFFFFFFF,
-                org.telegram.messenger.AlkuGramConfig.glassAlpha(isDark ? 0.6f : 0.7f)))
+            .setBackgroundColor((r, isDark) -> !isDark ? Theme.multAlpha(0xFFFFFFFF, org.telegram.messenger.AlkuGramConfig.glassAlpha(0.7f))
+                : darkGlass[0] != 0 ? darkGlass[0] : alkuIosDarkGlass())
             .setStrokeColorTop(0x11000000, 0x1CFFFFFF)
             .setStrokeColorBottom(0x20000000, 0x18FFFFFF)
             .setShadowColor(0x20000000, 0x04FFFFFF)

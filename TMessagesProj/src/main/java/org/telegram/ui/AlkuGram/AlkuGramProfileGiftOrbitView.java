@@ -115,9 +115,8 @@ public class AlkuGramProfileGiftOrbitView extends View {
         if (Math.abs(pulse - musicPulse) < 0.0005f && !(pulse == 0f && musicPulse != 0f)) {
             return;
         }
+        // the orbit's own frames show it: they never stop while the gifts are on screen
         musicPulse = pulse;
-        invalidate();
-        host.invalidateBack();
     }
 
     // region Frame
@@ -171,7 +170,7 @@ public class AlkuGramProfileGiftOrbitView extends View {
             for (AlkuGramProfileOrbit.Moment m : moments) alive.add(m.id);
             items.keySet().retainAll(alive);
         }
-        invalidate();
+        // no invalidate here: inside a draw it asks for one more frame, and the host invalidates both halves
         return orbit.isMoving() || orbit.hasTouch();
     }
 
