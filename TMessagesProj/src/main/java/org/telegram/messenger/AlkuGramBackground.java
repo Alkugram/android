@@ -27,7 +27,7 @@ import androidx.core.app.ServiceCompat;
 import androidx.core.content.ContextCompat;
 
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.LaunchActivity;
 
 import java.util.ArrayList;
@@ -362,10 +362,10 @@ public class AlkuGramBackground {
     private static String chatTitle(int account, long dialogId) {
         MessagesController controller = MessagesController.getInstance(account);
         if (dialogId > 0) {
-            TLRPC.User user = controller.getUser(dialogId);
+            TLGen_User user = controller.getUser(dialogId);
             return user == null ? org.telegram.messenger.AlkuGramLang.alkuL("чате", "chat", "聊天", "الدردشة") : UserObject.getUserName(user);
         }
-        TLRPC.Chat chat = controller.getChat(-dialogId);
+        TLGen_Chat chat = controller.getChat(-dialogId);
         return chat == null ? org.telegram.messenger.AlkuGramLang.alkuL("чате", "chat", "聊天", "الدردشة") : chat.title;
     }
 

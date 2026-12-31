@@ -26,6 +26,7 @@ import androidx.core.app.NotificationManagerCompat;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.Reactions.ReactionsLayoutInBubble;
 import org.telegram.ui.LaunchActivity;
@@ -556,7 +557,7 @@ public class AlkuGramPlugins {
     static String chatType(long dialogId) {
         if (DialogObject.isEncryptedDialog(dialogId)) return "secret";
         if (dialogId > 0) return "private";
-        final TLRPC.Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-dialogId);
+        final TLGen_Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-dialogId);
         if (chat == null) return "other";
         // As on iOS (the peer's namespace): supergroups are "channel" too, their messages need channels.* methods.
         return ChatObject.isChannel(chat) ? "channel" : "group";
@@ -975,11 +976,11 @@ public class AlkuGramPlugins {
         object.put("date", message.messageOwner.date);
         MessagesController controller = MessagesController.getInstance(account);
         if (dialogId > 0) {
-            TLRPC.User user = controller.getUser(dialogId);
+            TLGen_User user = controller.getUser(dialogId);
             object.put("chatTitle", user == null ? "" : UserObject.getUserName(user));
             object.put("isPrivate", true);
         } else {
-            TLRPC.Chat chat = controller.getChat(-dialogId);
+            TLGen_Chat chat = controller.getChat(-dialogId);
             object.put("chatTitle", chat == null ? "" : chat.title);
             object.put("isPrivate", false);
         }
@@ -987,12 +988,12 @@ public class AlkuGramPlugins {
         if (fromId != 0) {
             object.put("fromId", fromId);
             if (fromId > 0) {
-                TLRPC.User user = controller.getUser(fromId);
+                TLGen_User user = controller.getUser(fromId);
                 if (user != null) {
                     object.put("fromName", UserObject.getUserName(user));
                 }
             } else {
-                TLRPC.Chat chat = controller.getChat(-fromId);
+                TLGen_Chat chat = controller.getChat(-fromId);
                 if (chat != null) {
                     object.put("fromName", chat.title);
                 }
@@ -1271,7 +1272,7 @@ public class AlkuGramPlugins {
                     final String emoji = a.optString(2);
                     AndroidUtilities.runOnUIThread(() -> {
                         final int account = UserConfig.selectedAccount;
-                        final TLRPC.TL_messages_sendReaction req = new TLRPC.TL_messages_sendReaction();
+                        final TLMethod_messages_sendReaction req = new TLMethod_messages_sendReaction();
                         req.peer = MessagesController.getInstance(account).getInputPeer(chatId);
                         req.msg_id = messageId;
                         if (!TextUtils.isEmpty(emoji)) {
@@ -1836,10 +1837,10 @@ public class AlkuGramPlugins {
         }
     }
 
-    private static void ConnectionsManager_send(int account, TLRPC.TL_messages_sendReaction req) {
+    private static void ConnectionsManager_send(int account, TLMethod_messages_sendReaction req) {
         org.telegram.tgnet.ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {
-            if (response instanceof TLRPC.Updates) {
-                MessagesController.getInstance(account).processUpdates((TLRPC.Updates) response, false);
+            if (response instanceof TLGen_Updates) {
+                MessagesController.getInstance(account).processUpdates((TLGen_Updates) response, false);
             }
         });
     }

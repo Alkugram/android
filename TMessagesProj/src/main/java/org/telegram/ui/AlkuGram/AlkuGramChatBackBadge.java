@@ -9,7 +9,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 
 public class AlkuGramChatBackBadge implements NotificationCenter.NotificationCenterDelegate {
@@ -37,7 +37,7 @@ public class AlkuGramChatBackBadge implements NotificationCenter.NotificationCen
     private void update() {
         int count = MessagesStorage.getInstance(currentAccount).getMainUnreadCount();
         final MessagesController controller = MessagesController.getInstance(currentAccount);
-        final TLRPC.Dialog dialog = controller.dialogs_dict.get(dialogId);
+        final TLGen_Dialog dialog = controller.dialogs_dict.get(dialogId);
         if (dialog != null && dialog.folder_id == 0 && controller.isDialogUnreadForList(dialog)) {
             count--;
         }

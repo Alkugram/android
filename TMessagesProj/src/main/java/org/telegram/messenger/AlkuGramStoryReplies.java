@@ -3,6 +3,7 @@ package org.telegram.messenger;
 import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -25,7 +26,7 @@ public final class AlkuGramStoryReplies {
         final long selfId = UserConfig.getInstance(account).getClientUserId();
         storage.getStorageQueue().postRunnable(() -> {
             ArrayList<TLRPC.Message> messages = new ArrayList<>();
-            ArrayList<TLRPC.User> users = new ArrayList<>();
+            ArrayList<TLGen_User> users = new ArrayList<>();
             SQLiteCursor cursor = null;
             try {
                 cursor = storage.getDatabase().queryFinalized("SELECT data, mid, uid, date FROM messages_v2 WHERE reply_to_story_id = ? AND uid > 0 AND out = 0 ORDER BY date DESC LIMIT " + LIMIT, storyId);

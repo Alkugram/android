@@ -7,7 +7,7 @@
 
 package org.telegram.messenger;
 
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 
@@ -67,7 +67,7 @@ public final class AlkuGramNewsFilter {
             return false;
         }
         if (AlkuGramConfig.newsHideArchived) {
-            final TLRPC.Dialog dialog = MessagesController.getInstance(account).dialogs_dict.get(dialogId);
+            final TLGen_Dialog dialog = MessagesController.getInstance(account).dialogs_dict.get(dialogId);
             if (dialog != null && dialog.folder_id == 1) {
                 return false;
             }

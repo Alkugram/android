@@ -18,7 +18,7 @@ import android.text.TextUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -443,21 +443,21 @@ public class AlkuGramGiftMarket {
             done.onResult(creds);
         };
         AndroidUtilities.runOnUIThread(() -> MessagesController.getInstance(account).getUserNameResolver().resolve(username, botId -> {
-            final TLRPC.User bot = botId != null ? MessagesController.getInstance(account).getUser(botId) : null;
+            final TLGen_User bot = botId != null ? MessagesController.getInstance(account).getUser(botId) : null;
             if (bot == null || !bot.bot) {
                 once.onResult(null);
                 return;
             }
-            TLRPC.TL_messages_requestMainWebView req = new TLRPC.TL_messages_requestMainWebView();
+            TLMethod_messages_requestMainWebView req = new TLMethod_messages_requestMainWebView();
             req.bot = MessagesController.getInstance(account).getInputUser(bot);
             req.peer = MessagesController.getInputPeer(bot);
             req.platform = "android";
             ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> {
-                if (!(res instanceof TLRPC.TL_webViewResultUrl)) {
+                if (!(res instanceof TLGen_WebViewResult)) {
                     once.onResult(null);
                     return;
                 }
-                final String url = ((TLRPC.TL_webViewResultUrl) res).url;
+                final String url = ((TLGen_WebViewResult) res).url;
                 final String initData = initData(url);
                 if (initData == null) {
                     once.onResult(null);

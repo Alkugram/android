@@ -19,6 +19,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.BulletinFactory;
@@ -80,10 +81,10 @@ public final class AlkuGramHiddenSend {
         }
         MessagesController mc = MessagesController.getInstance(account);
         if (DialogObject.isUserDialog(dialogId)) {
-            TLRPC.User user = mc.getUser(dialogId);
+            TLGen_User user = mc.getUser(dialogId);
             return user != null && !user.bot;
         }
-        TLRPC.Chat chat = mc.getChat(-dialogId);
+        TLGen_Chat chat = mc.getChat(-dialogId);
         return chat != null && !(ChatObject.isChannel(chat) && !chat.megagroup);
     }
 
@@ -107,19 +108,19 @@ public final class AlkuGramHiddenSend {
             }
             return;
         }
-        final TLRPC.Chat chat = mc.getChat(-dialogId);
+        final TLGen_Chat chat = mc.getChat(-dialogId);
         if (ChatObject.isChannel(chat)) {
-            TLRPC.TL_channels_getParticipants req = new TLRPC.TL_channels_getParticipants();
+            TLMethod_channels_getParticipants req = new TLMethod_channels_getParticipants();
             req.channel = mc.getInputChannel(chat.id);
-            req.filter = new TLRPC.TL_channelParticipantsRecent();
+            req.filter = new TLGen_ChannelParticipantsFilter_channelParticipantsRecent();
             req.offset = 0;
             req.limit = 200;
             ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-                if (!(res instanceof TLRPC.TL_channels_channelParticipants)) {
+                if (!(res instanceof TLGen_channels_ChannelParticipants_channelParticipants)) {
                     done.run(null);
                     return;
                 }
-                TLRPC.TL_channels_channelParticipants r = (TLRPC.TL_channels_channelParticipants) res;
+                TLGen_channels_ChannelParticipants_channelParticipants r = (TLGen_channels_ChannelParticipants_channelParticipants) res;
                 mc.putUsers(r.users, false);
                 ArrayList<Long> ids = new ArrayList<>();
                 ids.add(me);
@@ -133,15 +134,15 @@ public final class AlkuGramHiddenSend {
             }));
             return;
         }
-        TLRPC.TL_messages_getFullChat req = new TLRPC.TL_messages_getFullChat();
+        TLMethod_messages_getFullChat req = new TLMethod_messages_getFullChat();
         req.chat_id = chat.id;
         ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
-            if (!(res instanceof TLRPC.TL_messages_chatFull) || ((TLRPC.TL_messages_chatFull) res).full_chat == null
-                    || ((TLRPC.TL_messages_chatFull) res).full_chat.participants == null) {
+            if (!(res instanceof TLGen_messages_ChatFull) || ((TLGen_messages_ChatFull) res).full_chat == null
+                    || ((TLGen_messages_ChatFull) res).full_chat.participants == null) {
                 done.run(null);
                 return;
             }
-            TLRPC.TL_messages_chatFull r = (TLRPC.TL_messages_chatFull) res;
+            TLGen_messages_ChatFull r = (TLGen_messages_ChatFull) res;
             mc.putUsers(r.users, false);
             ArrayList<Long> ids = new ArrayList<>();
             ids.add(me);
@@ -342,7 +343,7 @@ public final class AlkuGramHiddenSend {
             }
             StringBuilder names = new StringBuilder();
             for (Long id : r.changedUserIds) {
-                TLRPC.User u = MessagesController.getInstance(account).getUser(id);
+                TLGen_User u = MessagesController.getInstance(account).getUser(id);
                 if (names.length() > 0) names.append(", ");
                 names.append(u != null ? UserObject.getFirstName(u) : String.valueOf(id));
             }

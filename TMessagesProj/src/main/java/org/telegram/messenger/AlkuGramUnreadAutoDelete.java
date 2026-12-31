@@ -13,6 +13,7 @@ import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 
@@ -111,7 +112,7 @@ public class AlkuGramUnreadAutoDelete implements NotificationCenter.Notification
         if (peerId <= 0 || peerId == UserConfig.getInstance(account).getClientUserId()) {
             return false;
         }
-        final TLRPC.User user = MessagesController.getInstance(account).getUser(peerId);
+        final TLGen_User user = MessagesController.getInstance(account).getUser(peerId);
         return user == null || !user.bot;
     }
 
@@ -167,7 +168,7 @@ public class AlkuGramUnreadAutoDelete implements NotificationCenter.Notification
         final MessagesController controller = MessagesController.getInstance(account);
         Integer max = controller.dialogs_read_outbox_max.get(peerId);
         if (max == null) {
-            final TLRPC.Dialog dialog = controller.dialogs_dict.get(peerId);
+            final TLGen_Dialog dialog = controller.dialogs_dict.get(peerId);
             if (dialog != null) {
                 max = dialog.read_outbox_max_id;
             }

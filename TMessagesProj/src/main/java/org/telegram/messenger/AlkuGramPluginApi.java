@@ -13,7 +13,7 @@ import org.telegram.tgnet.InputSerializedData;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.OutputSerializedData;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,11 +30,16 @@ public final class AlkuGramPluginApi {
     private static final HashMap<String, int[]> calls = new HashMap<>();
 
     /** A request built from the scheme: its bytes are sent as they are, and the answer is kept as bytes. */
-    private static final class RawRequest extends TLObject {
+    private static final class RawRequest extends org.telegram.tgnet.TLMethod<TLObject> {
         final byte[] bytes;
 
         RawRequest(byte[] bytes) {
             this.bytes = bytes;
+        }
+
+        @Override
+        public String getName() {
+            return "alkugram.pluginRequest";
         }
 
         @Override
@@ -43,7 +48,7 @@ public final class AlkuGramPluginApi {
         }
 
         @Override
-        public TLObject deserializeResponse(InputSerializedData stream, int constructor, boolean exception) {
+        public TLObject deserializeResponseT(InputSerializedData stream, int constructor, boolean exception) {
             final RawResponse response = new RawResponse();
             final int remaining = stream instanceof NativeByteBuffer ? ((NativeByteBuffer) stream).remaining() : 0;
             final byte[] rest = remaining > 0 ? stream.readData(remaining, exception) : new byte[0];
@@ -160,11 +165,11 @@ public final class AlkuGramPluginApi {
             done.run();
             return;
         }
-        final TLRPC.TL_contacts_resolveUsername req = new TLRPC.TL_contacts_resolveUsername();
+        final TLMethod_contacts_resolveUsername req = new TLMethod_contacts_resolveUsername();
         req.username = list.get(index);
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (response instanceof TLRPC.TL_contacts_resolvedPeer) {
-                final TLRPC.TL_contacts_resolvedPeer resolved = (TLRPC.TL_contacts_resolvedPeer) response;
+            if (response instanceof TLGen_contacts_ResolvedPeer) {
+                final TLGen_contacts_ResolvedPeer resolved = (TLGen_contacts_ResolvedPeer) response;
                 MessagesController.getInstance(account).putUsers(resolved.users, false);
                 MessagesController.getInstance(account).putChats(resolved.chats, false);
                 MessagesStorage.getInstance(account).putUsersAndChats(resolved.users, resolved.chats, false, true);
@@ -186,7 +191,7 @@ public final class AlkuGramPluginApi {
         if (androidDialogId >= 0) {
             return androidDialogId;
         }
-        final TLRPC.Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-androidDialogId);
+        final TLGen_Chat chat = MessagesController.getInstance(UserConfig.selectedAccount).getChat(-androidDialogId);
         if (ChatObject.isChannel(chat)) {
             return -1000000000000L + androidDialogId;
         }
@@ -211,7 +216,7 @@ public final class AlkuGramPluginApi {
             }
             if (AlkuGramTL.integer(raw) == null) {
                 final TLObject object = MessagesController.getInstance(account).getUserOrChat(name);
-                if (object instanceof TLRPC.User && ((TLRPC.User) object).id == selfId) {
+                if (object instanceof TLGen_User && ((TLGen_User) object).id == selfId) {
                     return wrap(kind, null, true);
                 }
                 return object == null ? null : wrap(kind, object, false);
@@ -244,7 +249,7 @@ public final class AlkuGramPluginApi {
         }
         final long low = -number - twoTo32;
         for (int k = 0; k < 8; k++) {
-            final TLRPC.Chat chat = MessagesController.getInstance(account).getChat(low + k * twoTo32);
+            final TLGen_Chat chat = MessagesController.getInstance(account).getChat(low + k * twoTo32);
             if (chat != null) {
                 return chat;
             }
@@ -279,9 +284,9 @@ public final class AlkuGramPluginApi {
             case "InputPeer":
                 return inputPeer(peer);
             case "InputUser":
-                return peer instanceof TLRPC.User ? json("_", "inputUser", "user_id", Long.toString(((TLRPC.User) peer).id), "access_hash", Long.toString(((TLRPC.User) peer).access_hash)) : null;
+                return peer instanceof TLGen_User ? json("_", "inputUser", "user_id", Long.toString(((TLGen_User) peer).id), "access_hash", Long.toString(((TLGen_User) peer).access_hash)) : null;
             case "InputChannel":
-                return peer instanceof TLRPC.Chat && ChatObject.isChannel((TLRPC.Chat) peer) ? json("_", "inputChannel", "channel_id", Long.toString(((TLRPC.Chat) peer).id), "access_hash", Long.toString(((TLRPC.Chat) peer).access_hash)) : null;
+                return peer instanceof TLGen_Chat && ChatObject.isChannel((TLGen_Chat) peer) ? json("_", "inputChannel", "channel_id", Long.toString(((TLGen_Chat) peer).id), "access_hash", Long.toString(((TLGen_Chat) peer).access_hash)) : null;
             case "InputDialogPeer": {
                 final JSONObject input = inputPeer(peer);
                 return input == null ? null : json("_", "inputDialogPeer", "peer", input);
@@ -295,12 +300,12 @@ public final class AlkuGramPluginApi {
     }
 
     private static JSONObject inputPeer(TLObject peer) {
-        if (peer instanceof TLRPC.User) {
-            final TLRPC.User user = (TLRPC.User) peer;
+        if (peer instanceof TLGen_User) {
+            final TLGen_User user = (TLGen_User) peer;
             return json("_", "inputPeerUser", "user_id", Long.toString(user.id), "access_hash", Long.toString(user.access_hash));
         }
-        if (peer instanceof TLRPC.Chat) {
-            final TLRPC.Chat chat = (TLRPC.Chat) peer;
+        if (peer instanceof TLGen_Chat) {
+            final TLGen_Chat chat = (TLGen_Chat) peer;
             if (ChatObject.isChannel(chat)) {
                 return json("_", "inputPeerChannel", "channel_id", Long.toString(chat.id), "access_hash", Long.toString(chat.access_hash));
             }

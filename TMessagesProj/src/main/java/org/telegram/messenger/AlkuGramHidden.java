@@ -22,7 +22,7 @@ import android.util.Base64;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -620,25 +620,23 @@ public final class AlkuGramHidden {
      */
     static void signedInitData(int account, String startParam, StringCallback done) {
         AndroidUtilities.runOnUIThread(() -> MessagesController.getInstance(account).getUserNameResolver().resolve(BOT_USERNAME, botId -> {
-            TLRPC.User bot = botId != null ? MessagesController.getInstance(account).getUser(botId) : null;
+            TLGen_User bot = botId != null ? MessagesController.getInstance(account).getUser(botId) : null;
             if (bot == null) {
                 FileLog.d("AlkuGramHidden: bot not found");
                 done.run(null);
                 return;
             }
             // An inline-button web view carries init data; a keyboard-button ("simple") one does not.
-            TLRPC.TL_messages_requestWebView req = new TLRPC.TL_messages_requestWebView();
+            TLMethod_messages_requestWebView req = new TLMethod_messages_requestWebView();
             req.peer = MessagesController.getInputPeer(bot);
             req.bot = MessagesController.getInstance(account).getInputUser(bot);
             req.url = DIRECTORY_URL + "/auth";
-            req.flags |= org.telegram.tgnet.TLObject.FLAG_1;
             if (startParam != null) {
                 req.start_param = startParam;
-                req.flags |= org.telegram.tgnet.TLObject.FLAG_3;
             }
             req.platform = "android";
             ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> {
-                String initData = res instanceof TLRPC.TL_webViewResultUrl ? initData(((TLRPC.TL_webViewResultUrl) res).url) : null;
+                String initData = res instanceof TLGen_WebViewResult ? initData(((TLGen_WebViewResult) res).url) : null;
                 FileLog.d("AlkuGramHidden: web view init data " + (initData == null ? "missing" + (err != null ? " " + err.text : "") : "present"));
                 done.run(initData);
             });

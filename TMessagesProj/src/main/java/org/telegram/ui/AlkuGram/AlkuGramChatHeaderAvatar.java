@@ -13,7 +13,7 @@ import android.view.View;
 import org.telegram.messenger.AlkuGramIosDesign;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ChatActivity;
@@ -57,8 +57,8 @@ public class AlkuGramChatHeaderAvatar implements NotificationCenter.Notification
     }
 
     public void update() {
-        TLRPC.User user = fragment.getCurrentUser();
-        TLRPC.Chat chat = fragment.getCurrentChat();
+        TLGen_User user = fragment.getCurrentUser();
+        TLGen_Chat chat = fragment.getCurrentChat();
         if (user != null) {
             if (UserObject.isUserSelf(user)) {
                 avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_SAVED);

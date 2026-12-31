@@ -21,6 +21,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -35,7 +36,7 @@ public class AlkuGramMassBlock {
     private static final int MAX_MEMBERS = 10_000;
 
     /** Members can be listed: always in basic groups, in supergroups/channels when the member list is open to us. */
-    public static boolean canMassBlock(TLRPC.Chat chat, TLRPC.ChatFull info) {
+    public static boolean canMassBlock(TLGen_Chat chat, TLGen_ChatFull info) {
         if (chat == null) {
             return false;
         }
@@ -49,7 +50,7 @@ public class AlkuGramMassBlock {
         return chat.megagroup && info != null && info.can_view_participants && !info.participants_hidden;
     }
 
-    public static void start(BaseFragment fragment, TLRPC.Chat chat, TLRPC.ChatFull info, boolean block) {
+    public static void start(BaseFragment fragment, TLGen_Chat chat, TLGen_ChatFull info, boolean block) {
         if (fragment == null || chat == null || fragment.getParentActivity() == null) {
             return;
         }
@@ -82,11 +83,11 @@ public class AlkuGramMassBlock {
         }
     }
 
-    private static void loadChannelMembers(int account, TLRPC.Chat chat, int offset, LinkedHashMap<Long, Boolean> members, boolean[] cancelled, Runnable done) {
+    private static void loadChannelMembers(int account, TLGen_Chat chat, int offset, LinkedHashMap<Long, Boolean> members, boolean[] cancelled, Runnable done) {
         final MessagesController controller = MessagesController.getInstance(account);
-        final TLRPC.TL_channels_getParticipants req = new TLRPC.TL_channels_getParticipants();
+        final TLMethod_channels_getParticipants req = new TLMethod_channels_getParticipants();
         req.channel = controller.getInputChannel(chat);
-        req.filter = new TLRPC.TL_channelParticipantsRecent();
+        req.filter = new TLGen_ChannelParticipantsFilter_channelParticipantsRecent();
         req.offset = offset;
         req.limit = PAGE;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
@@ -95,8 +96,8 @@ public class AlkuGramMassBlock {
             }
             int received = 0;
             final int before = members.size();
-            if (response instanceof TLRPC.TL_channels_channelParticipants) {
-                final TLRPC.TL_channels_channelParticipants res = (TLRPC.TL_channels_channelParticipants) response;
+            if (response instanceof TLGen_channels_ChannelParticipants_channelParticipants) {
+                final TLGen_channels_ChannelParticipants_channelParticipants res = (TLGen_channels_ChannelParticipants_channelParticipants) response;
                 controller.putUsers(res.users, false);
                 controller.putChats(res.chats, false);
                 received = res.participants.size();
@@ -123,17 +124,17 @@ public class AlkuGramMassBlock {
 
     /** The account's whole block list (contacts.getBlocked, paged until the end). */
     private static void loadBlocked(int account, HashSet<Long> blocked, int offset, BlockedCallback callback) {
-        final TLRPC.TL_contacts_getBlocked req = new TLRPC.TL_contacts_getBlocked();
+        final TLMethod_contacts_getBlocked req = new TLMethod_contacts_getBlocked();
         req.offset = offset;
         req.limit = 100;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             int received = 0;
             final int before = blocked.size();
-            if (response instanceof TLRPC.contacts_Blocked) {
-                final TLRPC.contacts_Blocked res = (TLRPC.contacts_Blocked) response;
+            if (response instanceof TLGen_contacts_Blocked) {
+                final TLGen_contacts_Blocked res = (TLGen_contacts_Blocked) response;
                 MessagesController.getInstance(account).putUsers(res.users, false);
                 received = res.blocked.size();
-                for (TLRPC.TL_peerBlocked peer : res.blocked) {
+                for (TLGen_PeerBlocked peer : res.blocked) {
                     blocked.add(MessageObject.getPeerId(peer.peer_id));
                 }
             }
@@ -145,14 +146,14 @@ public class AlkuGramMassBlock {
         }));
     }
 
-    private static ArrayList<TLRPC.User> filter(int account, LinkedHashMap<Long, Boolean> members, HashSet<Long> blocked, boolean block) {
+    private static ArrayList<TLGen_User> filter(int account, LinkedHashMap<Long, Boolean> members, HashSet<Long> blocked, boolean block) {
         final MessagesController controller = MessagesController.getInstance(account);
         final long selfId = UserConfig.getInstance(account).getClientUserId();
         final ContactsController contacts = ContactsController.getInstance(account);
-        final ArrayList<TLRPC.User> result = new ArrayList<>();
+        final ArrayList<TLGen_User> result = new ArrayList<>();
         for (java.util.Map.Entry<Long, Boolean> entry : members.entrySet()) {
             final long id = entry.getKey();
-            final TLRPC.User user = controller.getUser(id);
+            final TLGen_User user = controller.getUser(id);
             if (user == null || id == selfId) {
                 continue;
             }
@@ -174,7 +175,7 @@ public class AlkuGramMassBlock {
         return result;
     }
 
-    private static void onTargetsReady(BaseFragment fragment, int account, ArrayList<TLRPC.User> targets, boolean block) {
+    private static void onTargetsReady(BaseFragment fragment, int account, ArrayList<TLGen_User> targets, boolean block) {
         if (fragment.getParentActivity() == null) {
             return;
         }
@@ -202,7 +203,7 @@ public class AlkuGramMassBlock {
         }
     }
 
-    private static void run(int account, ArrayList<TLRPC.User> targets, boolean block) {
+    private static void run(int account, ArrayList<TLGen_User> targets, boolean block) {
         final MessagesController controller = MessagesController.getInstance(account);
         // One at a time with a pause, so Telegram doesn't answer with FLOOD_WAIT (and waits it out when it does).
         AlkuGramBulkTask.run(block ? alkuL("Блокировка участников", "Blocking members", "封禁成员", "حظر الأعضاء") : alkuL("Разблокировка участников", "Unblocking members", "解除成员封禁", "إلغاء حظر الأعضاء"),
@@ -213,14 +214,14 @@ public class AlkuGramMassBlock {
             });
     }
 
-    private static void send(int account, MessagesController controller, TLRPC.User user, boolean block, Runnable done) {
-        final org.telegram.tgnet.TLObject req;
+    private static void send(int account, MessagesController controller, TLGen_User user, boolean block, Runnable done) {
+        final org.telegram.tgnet.TLMethod<?> req;
         if (block) {
-            final TLRPC.TL_contacts_block r = new TLRPC.TL_contacts_block();
+            final TLMethod_contacts_block r = new TLMethod_contacts_block();
             r.id = controller.getInputPeer(user);
             req = r;
         } else {
-            final TLRPC.TL_contacts_unblock r = new TLRPC.TL_contacts_unblock();
+            final TLMethod_contacts_unblock r = new TLMethod_contacts_unblock();
             r.id = controller.getInputPeer(user);
             req = r;
         }

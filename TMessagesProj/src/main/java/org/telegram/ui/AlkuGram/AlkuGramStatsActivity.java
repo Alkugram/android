@@ -20,7 +20,6 @@ import org.telegram.messenger.AlkuGramConfig;
 import org.telegram.messenger.AlkuGramShopApi;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -39,7 +38,7 @@ import java.util.TimeZone;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
-import org.telegram.tgnet.tl.TL_stats;
+import org.telegram.tlgen.*;
 import org.telegram.ui.StatisticActivity;
 
 public class AlkuGramStatsActivity extends BaseFragment {
@@ -78,7 +77,7 @@ public class AlkuGramStatsActivity extends BaseFragment {
 
     /** Whether the current account has the username @alkury (main or collectible). */
     public static boolean isAdminAccount(int account) {
-        final TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
+        final TLGen_User user = UserConfig.getInstance(account).getCurrentUser();
         if (user == null) {
             return false;
         }
@@ -86,7 +85,7 @@ public class AlkuGramStatsActivity extends BaseFragment {
             return true;
         }
         if (user.usernames != null) {
-            for (TLRPC.TL_username u : user.usernames) {
+            for (TLGen_Username u : user.usernames) {
                 if (u != null && "alkury".equalsIgnoreCase(u.username)) {
                     return true;
                 }
@@ -369,8 +368,8 @@ public class AlkuGramStatsActivity extends BaseFragment {
                 namesJson.put(id, names[i]);
                 colorsJson.put(id, colors[i]);
             }
-            final TL_stats.TL_statsGraph graph = new TL_stats.TL_statsGraph();
-            graph.json = new TLRPC.TL_dataJSON();
+            final TLGen_StatsGraph_statsGraph graph = new TLGen_StatsGraph_statsGraph();
+            graph.json = new TLGen_DataJSON();
             graph.json.data = new JSONObject().put("columns", columns).put("types", types).put("names", namesJson).put("colors", colorsJson).toString();
             return StatisticActivity.createViewData(graph, title, 0);
         } catch (Exception e) {

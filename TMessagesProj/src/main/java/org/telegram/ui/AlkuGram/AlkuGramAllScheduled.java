@@ -27,7 +27,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_forum;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -58,7 +58,7 @@ public class AlkuGramAllScheduled {
         }
         final int account = fragment.getCurrentAccount();
         final MessagesController controller = MessagesController.getInstance(account);
-        final TLRPC.InputPeer peer = controller.getInputPeer(dialogId);
+        final TLGen_InputPeer peer = controller.getInputPeer(dialogId);
         if (peer == null) {
             return;
         }
@@ -68,19 +68,19 @@ public class AlkuGramAllScheduled {
         progress.setOnCancelListener(d -> cancelled[0] = true);
         progress.show();
 
-        TLRPC.TL_messages_getScheduledHistory req = new TLRPC.TL_messages_getScheduledHistory();
+        TLMethod_messages_getScheduledHistory req = new TLMethod_messages_getScheduledHistory();
         req.peer = peer;
         req.hash = 0;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (cancelled[0]) {
                 return;
             }
-            if (!(response instanceof TLRPC.messages_Messages)) {
+            if (!(response instanceof TLGen_messages_Messages)) {
                 progress.dismiss();
                 BulletinFactory.of(fragment).createErrorBulletin(error != null ? error.text : alkuL("Не удалось загрузить", "Couldn't load", "无法加载", "تعذّر التحميل")).show();
                 return;
             }
-            final TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
+            final TLGen_messages_Messages res = (TLGen_messages_Messages) response;
             controller.putUsers(res.users, false);
             controller.putChats(res.chats, false);
             final ArrayList<TLRPC.Message> messages = new ArrayList<>();
@@ -121,19 +121,19 @@ public class AlkuGramAllScheduled {
         void run(Topics topics);
     }
 
-    private static void loadTopics(int account, TLRPC.InputPeer peer, ArrayList<Integer> ids, int offset, Topics topics, TopicsCallback done) {
+    private static void loadTopics(int account, TLGen_InputPeer peer, ArrayList<Integer> ids, int offset, Topics topics, TopicsCallback done) {
         if (offset >= ids.size()) {
             done.run(topics);
             return;
         }
-        TL_forum.TL_messages_getForumTopicsByID req = new TL_forum.TL_messages_getForumTopicsByID();
+        TLMethod_messages_getForumTopicsByID req = new TLMethod_messages_getForumTopicsByID();
         req.peer = peer;
         final int end = Math.min(ids.size(), offset + TOPICS_PAGE);
         req.topics.addAll(ids.subList(offset, end));
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (response instanceof TLRPC.TL_messages_forumTopics) {
+            if (response instanceof TLGen_messages_ForumTopics) {
                 final HashMap<Integer, TLRPC.TL_forumTopic> found = new HashMap<>();
-                for (TLRPC.TL_forumTopic topic : ((TLRPC.TL_messages_forumTopics) response).topics) {
+                for (TLRPC.TL_forumTopic topic : ((TLGen_messages_ForumTopics) response).topics) {
                     if (topic != null) {
                         found.put(topic.id, topic);
                     }
@@ -154,7 +154,7 @@ public class AlkuGramAllScheduled {
         }));
     }
 
-    private static void showList(BaseFragment fragment, int account, long dialogId, TLRPC.InputPeer peer, ArrayList<TLRPC.Message> messages, Topics topics) {
+    private static void showList(BaseFragment fragment, int account, long dialogId, TLGen_InputPeer peer, ArrayList<TLRPC.Message> messages, Topics topics) {
         final Context context = fragment.getParentActivity();
         if (context == null) {
             return;
@@ -219,7 +219,7 @@ public class AlkuGramAllScheduled {
         }
     }
 
-    private static TextView row(Context context, BaseFragment fragment, int account, long dialogId, TLRPC.InputPeer peer, TLRPC.Message message, Topics topics, AlertDialog[] dialogRef) {
+    private static TextView row(Context context, BaseFragment fragment, int account, long dialogId, TLGen_InputPeer peer, TLRPC.Message message, Topics topics, AlertDialog[] dialogRef) {
         final Theme.ResourcesProvider rp = fragment.getResourceProvider();
         final int topicId = topicIdOf(message);
         final boolean orphan = topics.deleted.contains(topicId);
@@ -295,7 +295,7 @@ public class AlkuGramAllScheduled {
         return alkuL("каждые " + Math.max(1, seconds / 60) + " мин", "every " + Math.max(1, seconds / 60) + " min", "每 " + Math.max(1, seconds / 60) + " 分钟", "كل " + Math.max(1, seconds / 60) + " د");
     }
 
-    private static void confirmDelete(BaseFragment fragment, int account, TLRPC.InputPeer peer, ArrayList<Integer> ids, String text) {
+    private static void confirmDelete(BaseFragment fragment, int account, TLGen_InputPeer peer, ArrayList<Integer> ids, String text) {
         final Context context = fragment.getParentActivity();
         if (context == null || ids.isEmpty()) {
             return;
@@ -310,18 +310,18 @@ public class AlkuGramAllScheduled {
         dialog.redPositive();
     }
 
-    private static void delete(BaseFragment fragment, int account, TLRPC.InputPeer peer, ArrayList<Integer> ids, int offset, int deleted) {
+    private static void delete(BaseFragment fragment, int account, TLGen_InputPeer peer, ArrayList<Integer> ids, int offset, int deleted) {
         if (offset >= ids.size()) {
             BulletinFactory.of(fragment).createSimpleBulletin(R.raw.ic_delete, alkuL("Удалено отложенных: " + deleted, "Scheduled messages deleted: " + deleted, "已删除定时消息：" + deleted, "رسائل مجدولة حُذفت: " + deleted)).show();
             return;
         }
         final int end = Math.min(ids.size(), offset + DELETE_PAGE);
-        TLRPC.TL_messages_deleteScheduledMessages req = new TLRPC.TL_messages_deleteScheduledMessages();
+        TLMethod_messages_deleteScheduledMessages req = new TLMethod_messages_deleteScheduledMessages();
         req.peer = peer;
         req.id.addAll(ids.subList(offset, end));
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (response instanceof TLRPC.Updates) {
-                MessagesController.getInstance(account).processUpdates((TLRPC.Updates) response, false);
+            if (response instanceof TLGen_Updates) {
+                MessagesController.getInstance(account).processUpdates((TLGen_Updates) response, false);
                 delete(fragment, account, peer, ids, end, deleted + (end - offset));
             } else {
                 BulletinFactory.of(fragment).createErrorBulletin(error != null ? error.text : alkuL("Не удалось удалить", "Couldn't delete", "无法删除", "تعذّر الحذف")).show();

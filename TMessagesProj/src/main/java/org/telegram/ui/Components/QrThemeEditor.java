@@ -37,6 +37,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.utils.tlutils.TlUtils;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Stars.StarGiftPatterns;
 
@@ -68,7 +69,7 @@ public class QrThemeEditor extends FrameLayout {
 
     public interface Listener {
         /** {@code option} is null for the default theme. */
-        void onBackdropPicked(TLRPC.TL_shareThemeBackdropOption option);
+        void onBackdropPicked(TLGen_ShareThemeBackdropOption option);
         void onEmojiChanged(ArrayList<String> emoji);
         void onGiftPicked(TL_stars.TL_starGiftUnique gift);
         boolean isPremium();
@@ -90,7 +91,7 @@ public class QrThemeEditor extends FrameLayout {
 
     private int tab = TAB_COLORS;
     private int[] defaultColors = { 0xFF71B654, 0xFF2C9077, 0xFF9ABB3E, 0xFF68B55E };
-    private final ArrayList<TLRPC.TL_shareThemeBackdropOption> backdrops = new ArrayList<>();
+    private final ArrayList<TLGen_ShareThemeBackdropOption> backdrops = new ArrayList<>();
     private final ArrayList<TL_stars.TL_starGiftUnique> gifts = new ArrayList<>();
     private boolean giftsLoaded;
     private final ArrayList<String> emojiItems = new ArrayList<>();
@@ -162,7 +163,7 @@ public class QrThemeEditor extends FrameLayout {
         }
     }
 
-    public void setBackdrops(List<TLRPC.TL_shareThemeBackdropOption> options) {
+    public void setBackdrops(List<TLGen_ShareThemeBackdropOption> options) {
         backdrops.clear();
         if (options != null) backdrops.addAll(options);
         if (tab == TAB_COLORS) {
@@ -246,7 +247,7 @@ public class QrThemeEditor extends FrameLayout {
                 selectedGiftId = 0;
                 listener.onBackdropPicked(null);
             } else if (position - 1 < backdrops.size()) {
-                final TLRPC.TL_shareThemeBackdropOption option = backdrops.get(position - 1);
+                final TLGen_ShareThemeBackdropOption option = backdrops.get(position - 1);
                 selectedBackdropId = option.backdrop_id;
                 selectedGiftId = 0;
                 listener.onBackdropPicked(option);
@@ -339,7 +340,7 @@ public class QrThemeEditor extends FrameLayout {
                 if (position == 0) {
                     cell.set(defaultColors[0], defaultColors[1], selectedBackdropId == -1 && selectedGiftId == 0, accent);
                 } else {
-                    final TLRPC.TL_shareThemeBackdropOption option = backdrops.get(position - 1);
+                    final TLGen_ShareThemeBackdropOption option = backdrops.get(position - 1);
                     cell.set(option.center_color | 0xFF000000, option.edge_color | 0xFF000000, selectedGiftId == 0 && option.backdrop_id == selectedBackdropId, accent);
                 }
             } else if (holder.itemView instanceof EmojiCell) {
@@ -512,7 +513,7 @@ public class QrThemeEditor extends FrameLayout {
             ringPaint.setColor(accent);
             if (this.gift != gift) {
                 this.gift = gift;
-                final TL_stars.starGiftAttributeBackdrop backdrop = findBackdrop(gift);
+                final TLGen_StarGiftAttribute_starGiftAttributeBackdrop backdrop = findBackdrop(gift);
                 center = backdrop != null ? backdrop.center_color | 0xFF000000 : 0xFF808080;
                 edge = backdrop != null ? backdrop.edge_color | 0xFF000000 : 0xFF606060;
                 patternColor = backdrop != null ? backdrop.pattern_color | 0xFF000000 : 0xFF404040;
@@ -582,10 +583,10 @@ public class QrThemeEditor extends FrameLayout {
         }
     }
 
-    public static TL_stars.starGiftAttributeBackdrop findBackdrop(TL_stars.TL_starGiftUnique gift) {
+    public static TLGen_StarGiftAttribute_starGiftAttributeBackdrop findBackdrop(TL_stars.TL_starGiftUnique gift) {
         if (gift == null || gift.attributes == null) return null;
-        for (TL_stars.StarGiftAttribute a : gift.attributes) {
-            if (a instanceof TL_stars.starGiftAttributeBackdrop) return (TL_stars.starGiftAttributeBackdrop) a;
+        for (TLGen_StarGiftAttribute a : gift.attributes) {
+            if (a instanceof TLGen_StarGiftAttribute_starGiftAttributeBackdrop) return (TLGen_StarGiftAttribute_starGiftAttributeBackdrop) a;
         }
         return null;
     }

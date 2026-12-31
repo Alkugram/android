@@ -89,6 +89,7 @@ import org.telegram.messenger.SharedPrefsHelper;
 import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Wallet.GramWallet;
+import org.telegram.ui.Wallet.GramWalletStaking;
 import org.telegram.ui.Wallet.WalletActivity;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
@@ -99,6 +100,7 @@ import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -124,6 +126,7 @@ import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.Paint.PersistColorPalette;
 import org.telegram.ui.Gifts.GiftRecipientSheet;
+import org.telegram.ui.Gifts.ResaleGiftsFragment;
 import org.telegram.ui.Components.ProfileGooeyView;
 import org.telegram.ui.Components.RadialProgressView;
 import org.telegram.ui.Components.RecyclerListView;
@@ -243,8 +246,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             .createObserversGroup(this)
             .add(NotificationCenter.updateInterfaces)
             .add(NotificationCenter.starBalanceUpdated)
-            .add(NotificationCenter.newSuggestionsAvailable);
-        getNotificationCenter().addObserver(this, NotificationCenter.walletUpdate); // AlkuGram wallet
+            .add(NotificationCenter.walletUpdate)
+            .add(NotificationCenter.walletStakingUpdate)
+            .add(NotificationCenter.newSuggestionsAvailable)
+            .add(NotificationCenter.appConfigUpdated);
 
         org.telegram.ui.AlkuGram.AlkuGramSkins.addListener(skinListener);
 
@@ -461,6 +466,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         imageUpdater.setDelegate(this);
 
         topView = alkuIos ? (alkuHeader = new AlkuIosHeaderView(context)) : new FrameLayout(context);
+        // the list looks one level into an item for a clickable child; without it the list takes the tap as its own
+        // and the avatar's click below gets lost every other time
+        topView.setClickable(true);
 
         // the avatar is drawn above the list, where it can hide into the camera cutout as in the profile;
         // this view in the list takes its touches, its place and its press scale
@@ -473,7 +481,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         };
         topView.addView(avatarTouchView, LayoutHelper.createFrame(120, 120, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 23 - 12, 0, 0));
         avatarTouchView.setOnClickListener(v -> {
-            TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
+            TLGen_User user = MessagesController.getInstance(currentAccount).getUser(UserConfig.getInstance(currentAccount).getClientUserId());
             if (user == null) {
                 user = UserConfig.getInstance(currentAccount).getCurrentUser();
             }
@@ -614,7 +622,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             observersGroup.removeAllObservers();
             observersGroup = null;
         }
-        getNotificationCenter().removeObserver(this, NotificationCenter.walletUpdate);
         if (alkuIos) {
             getNotificationCenter().removeObserver(this, NotificationCenter.userInfoDidLoad);
         }
@@ -633,15 +640,15 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             }
         } else if (id == NotificationCenter.updateInterfaces || id == NotificationCenter.userInfoDidLoad) {
             setInfo();
-        } else if (id == NotificationCenter.newSuggestionsAvailable) {
+        } else if (id == NotificationCenter.walletUpdate || id == NotificationCenter.walletStakingUpdate) {
+            if (id == NotificationCenter.walletUpdate && !isPaused) {
+                GramWalletStaking.getInstance(currentAccount).load(false);
+            }
             if (listView != null) {
                 listView.adapter.update(true);
             }
-        } else if (id == NotificationCenter.walletUpdate) {
-            // The Gram wallet row shows the balance, which usually arrives after the list was built.
-            final long balance = GramWallet.getInstance(currentAccount).getBalance();
-            final boolean available = getMessagesController().config.walletAvailable.get();
-            if ((balance != shownGramWalletBalance || available != shownGramWallet) && listView != null) {
+        } else if (id == NotificationCenter.newSuggestionsAvailable || id == NotificationCenter.appConfigUpdated) {
+            if (listView != null) {
                 listView.adapter.update(true);
             }
         }
@@ -651,7 +658,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         setInfo(getUserConfig().getCurrentUser());
     }
 
-    public void setInfo(TLRPC.User user) {
+    public void setInfo(TLGen_User user) {
         if (avatarView == null || simpleActionBar == null) return;
         user = org.telegram.messenger.AlkuGramLarp.apply(currentAccount, user); // AlkuGram: LARP in the settings header
         if (avatarUploadingRequest != -1) return;
@@ -760,6 +767,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     @Override
     public void onResume() {
         super.onResume();
+        GramWalletStaking.getInstance(currentAccount).load(false);
         if (alkuGiftsView != null) {
             alkuGiftsView.setOrbitPaused(false);
         }
@@ -1022,9 +1030,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(SettingCell.Factory.of(13, 0xFF1BA4ED, 0xFF1488E1, R.drawable.filled_gram_earnings, getString(R.string.GramEarnings), null, StarsIntroActivity.formatStarsAmount(tonBalance, 0.85f, ' ')));
         }
 
-        TLRPC.TL_attachMenuBots menuBots = MediaDataController.getInstance(UserConfig.selectedAccount).getAttachMenuBots();
+        TLGen_AttachMenuBots_attachMenuBots menuBots = MediaDataController.getInstance(UserConfig.selectedAccount).getAttachMenuBots();
         if (menuBots != null && menuBots.bots != null && !menuBots.bots.isEmpty()) {
-            for (TLRPC.TL_attachMenuBot attachMenuBot : menuBots.bots) {
+            for (TLGen_AttachMenuBot attachMenuBot : menuBots.bots) {
                 final long WALLET_BOT_ID = 1985737506L;
                 // AlkuGram: "Скрыть Wallet" removes the @wallet mini app from the Settings list.
                 if (attachMenuBot.show_in_side_menu && attachMenuBot.bot_id == WALLET_BOT_ID && !org.telegram.messenger.AlkuGramConfig.hideWallet) {
@@ -1036,9 +1044,12 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         if (!getMessagesController().premiumFeaturesBlocked()) {
-            items.add(SettingCell.Factory.of(15, 0xFFF45255, 0xFFDF3955, R.drawable.settings_business, getString(R.string.TelegramBusiness)));
+            items.add(SettingCell.Factory.of(15, 0xFFF45255, 0xFFDF3955, R.drawable.settings_dollar_circle, getString(R.string.TelegramBusiness)));
         }
         if (!getMessagesController().premiumPurchaseBlocked()) {
+            if (getMessagesController().config.stargiftsMergedResaleEnabled.get()) {
+                items.add(SettingCell.Factory.of(29, IconBackgroundColors.BLUE.top, IconBackgroundColors.BLUE.bottom, R.drawable.settings_business, TextCell.applyNewSpan(getString(R.string.WalletOnchainGiftTitle))));
+            }
             items.add(SettingCell.Factory.of(16, 0xFFF38B31, 0xFFE26314, R.drawable.settings_gift, getString(R.string.SendAGift)));
         }
         if (items.get(items.size() - 1).viewType != UniversalAdapter.VIEW_TYPE_SHADOW)
@@ -1253,7 +1264,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         return alkuBackdrop;
     }
 
-    private MessagesController.PeerColor alkuPeerColor(TLRPC.User user) {
+    private MessagesController.PeerColor alkuPeerColor(TLGen_User user) {
         final MessagesController.PeerColor color = user == null ? null : MessagesController.PeerColor.fromCollectible(user.emoji_status);
         if (color != null || user == null) {
             return color;
@@ -1329,7 +1340,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     // endregion
 
     /** iPhone (PeerInfoHeaderNode alkuGramPresenceBadge): "Alk" after the phone and username of an AlkuGram user. */
-    private void alkuUpdateBadge(TLRPC.User user) {
+    private void alkuUpdateBadge(TLGen_User user) {
         if (!alkuIos || !org.telegram.messenger.AlkuGramConfig.iosDesign) {
             return;
         }
@@ -1370,7 +1381,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return peerColor != null;
         }
 
-        void setUser(TLRPC.User user) {
+        void setUser(TLGen_User user) {
             peerColor = alkuPeerColor(user);
             alkuUpdateBackdrop();
             alkuUpdateName(user);
@@ -1536,7 +1547,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
     }
 
-    private void alkuUpdateName(TLRPC.User user) {
+    private void alkuUpdateName(TLGen_User user) {
         if (alkuNameView == null || user == null) {
             return;
         }
@@ -1579,9 +1590,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             alkuUpdateNameLines();
         }
 
-        final TLRPC.UserFull full = getMessagesController().getUserFull(getUserConfig().getClientUserId());
+        final TLGen_UserFull full = getMessagesController().getUserFull(getUserConfig().getClientUserId());
         if (full == null) {
-            final TLRPC.User self = getUserConfig().getCurrentUser();
+            final TLGen_User self = getUserConfig().getCurrentUser();
             if (self != null) {
                 getMessagesController().loadFullUser(self, classGuid, false);
             }
@@ -1595,7 +1606,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void alkuFillIosItems(ArrayList<UItem> items) {
-        final TLRPC.User self = getUserConfig().getCurrentUser();
+        final TLGen_User self = getUserConfig().getCurrentUser();
         final int accent = getThemedColor(Theme.key_windowBackgroundWhiteBlueText);
         final boolean hasPhoto = self != null && self.photo != null && !(self.photo instanceof TLRPC.TL_userProfilePhotoEmpty);
 
@@ -1662,9 +1673,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             long balance = c.getBalance().amount;
             items.add(SettingCell.Factory.of(13, 0xFF1BA4ED, 0xFF1488E1, R.drawable.settings_gram_24, getString(R.string.MyTON), null, c.balanceAvailable() && balance > 0 ? StarsIntroActivity.formatStarsAmount(c.getBalance(), 0.85f, ' ') : ""));
         }
-        TLRPC.TL_attachMenuBots menuBots = MediaDataController.getInstance(UserConfig.selectedAccount).getAttachMenuBots();
+        TLGen_AttachMenuBots_attachMenuBots menuBots = MediaDataController.getInstance(UserConfig.selectedAccount).getAttachMenuBots();
         if (menuBots != null && menuBots.bots != null) {
-            for (TLRPC.TL_attachMenuBot attachMenuBot : menuBots.bots) {
+            for (TLGen_AttachMenuBot attachMenuBot : menuBots.bots) {
                 final long WALLET_BOT_ID = 1985737506L;
                 if (attachMenuBot.show_in_side_menu && attachMenuBot.bot_id == WALLET_BOT_ID && !org.telegram.messenger.AlkuGramConfig.hideWallet) {
                     UItem item = SettingCell.Factory.ofBot(attachMenuBot, 0xFF1BA4ED, 0xFF1488E1, R.drawable.settings_wallet);
@@ -1771,7 +1782,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (alkuStatusPopup != null || getParentActivity() == null) {
             return;
         }
-        final TLRPC.User user = getUserConfig().getCurrentUser();
+        final TLGen_User user = getUserConfig().getCurrentUser();
         final SelectAnimatedEmojiDialog.SelectAnimatedEmojiDialogWindow[] popup = new SelectAnimatedEmojiDialog.SelectAnimatedEmojiDialogWindow[1];
         SelectAnimatedEmojiDialog layout = new SelectAnimatedEmojiDialog(this, getContext(), true, 0, SelectAnimatedEmojiDialog.TYPE_EMOJI_STATUS, getResourceProvider()) {
             @Override
@@ -1831,9 +1842,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         if (!shownGramWallet) {
             return false;
         }
-        final long balance = GramWallet.getInstance(currentAccount).getBalance();
+        // Telegram 13.5: the balance with the staked GRAM
+        final long balance = GramWalletStaking.getInstance(currentAccount).getTotalBalance();
         shownGramWalletBalance = balance;
-        items.add(SettingCell.Factory.of(GRAM_WALLET_ITEM_ID, 0, 0, Theme.isCurrentThemeDark() ? R.drawable.settings_wallet_dark : R.drawable.settings_wallet, getString(R.string.WalletAttachMoney), null, balance > 0 ? GramWallet.formatGrams(balance) : null));
+        items.add(SettingCell.Factory.of(GRAM_WALLET_ITEM_ID, 0, 0, Theme.isCurrentThemeDark() ? R.drawable.settings_wallet_dark : R.drawable.settings_wallet, getString(R.string.WalletAttachMoney), null, balance > 0 ? GramWallet.formatGramsBalance(balance, false) : null));
         return true;
     }
 
@@ -1854,11 +1866,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     }
 
     private void onClick(UItem item, View view, int position, float x, float y) {
-        if (item.object instanceof TLRPC.TL_attachMenuBot) {
-            TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
+        if (item.object instanceof TLGen_AttachMenuBot_attachMenuBot) {
+            TLGen_AttachMenuBot attachMenuBot = (TLGen_AttachMenuBot) item.object;
             if (attachMenuBot.inactive || attachMenuBot.side_menu_disclaimer_needed) {
                 WebAppDisclaimerAlert.show(getContext(), (allowSendMessage) -> {
-                    TLRPC.TL_messages_toggleBotInAttachMenu botRequest = new TLRPC.TL_messages_toggleBotInAttachMenu();
+                    TLMethod_messages_toggleBotInAttachMenu botRequest = new TLMethod_messages_toggleBotInAttachMenu();
                     botRequest.bot = MessagesController.getInstance(currentAccount).getInputUser(attachMenuBot.bot_id);
                     botRequest.enabled = true;
                     botRequest.write_allowed = true;
@@ -1942,6 +1954,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             case 15:
                 presentSettingFragment(new PremiumPreviewFragment(PremiumPreviewFragment.FEATURES_BUSINESS, "settings"));
                 break;
+            case 29:
+                presentSettingFragment(ResaleGiftsFragment.createMarket(currentAccount));
+                break;
             case 16:
                 GiftRecipientSheet.open(BirthdayController.getInstance(UserConfig.selectedAccount).getState());
                 break;
@@ -1996,8 +2011,8 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             o.setScrimViewBackground(listView.getClipBackground(view)).show();
             return true;
         }
-        if (item.object instanceof TLRPC.TL_attachMenuBot) {
-            TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
+        if (item.object instanceof TLGen_AttachMenuBot_attachMenuBot) {
+            TLGen_AttachMenuBot attachMenuBot = (TLGen_AttachMenuBot) item.object;
             BotWebViewSheet.deleteBot(currentAccount, attachMenuBot.bot_id, () -> listView.adapter.update(true));
             return true;
         }
@@ -2186,7 +2201,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         public void set(int account) {
-            final TLRPC.User user = org.telegram.messenger.AlkuGramLarp.apply(account, UserConfig.getInstance(account).getCurrentUser()); // AlkuGram: LARP
+            final TLGen_User user = org.telegram.messenger.AlkuGramLarp.apply(account, UserConfig.getInstance(account).getCurrentUser()); // AlkuGram: LARP
 
             avatarDrawable.setInfo(account, user);
             avatarView.getImageReceiver().setCurrentAccount(account);
@@ -2526,7 +2541,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 return item;
             }
 
-            public static UItem ofBot(TLRPC.TL_attachMenuBot attachMenuBot, int iconColorTop, int iconColorBottom, int icon) {
+            public static UItem ofBot(TLGen_AttachMenuBot attachMenuBot, int iconColorTop, int iconColorBottom, int icon) {
                 final UItem item = UItem.ofFactory(Factory.class);
                 item.id = Long.hashCode(attachMenuBot.bot_id);
                 item.object = attachMenuBot;
@@ -2639,13 +2654,20 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     int avatarUploadingRequest = -1;
 
     @Override
-    public void didUploadPhoto(final TLRPC.InputFile photo, final TLRPC.InputFile video, double videoStartTimestamp, String videoPath, TLRPC.PhotoSize bigSize, final TLRPC.PhotoSize smallSize, boolean isVideo, TLRPC.VideoSize emojiMarkup) {
+    public void didUploadPhoto(final TLGen_InputFile photo, final TLGen_InputFile video, double videoStartTimestamp, String videoPath, TLRPC.PhotoSize bigSize, final TLRPC.PhotoSize smallSize, boolean isVideo, TLRPC.VideoSize emojiMarkup) {
         AndroidUtilities.runOnUIThread(() -> {
             if (photo != null || video != null || emojiMarkup != null) {
                 if (avatar == null) {
                     return;
                 }
-                final TLRPC.TL_photos_uploadProfilePhoto req = new TLRPC.TL_photos_uploadProfilePhoto();
+                // a video avatar's preview is made again from the converted video, its first files are deleted
+                if (smallSize != null) {
+                    avatar = smallSize.location;
+                }
+                if (bigSize != null) {
+                    avatarBig = bigSize.location;
+                }
+                final TLMethod_photos_uploadProfilePhoto req = new TLMethod_photos_uploadProfilePhoto();
                 if (photo != null) {
                     req.file = photo;
                     req.flags |= 1;
@@ -2663,7 +2685,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 avatarUploadingRequest = getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
                     avatarUploadingRequest = -1;
                     if (error == null) {
-                        TLRPC.User user = getMessagesController().getUser(getUserConfig().getClientUserId());
+                        TLGen_User user = getMessagesController().getUser(getUserConfig().getClientUserId());
                         if (user == null) {
                             user = getUserConfig().getCurrentUser();
                             if (user == null) {
@@ -2674,7 +2696,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                             getUserConfig().setCurrentUser(user);
                         }
 
-                        final TLRPC.TL_photos_photo photos_photo = (TLRPC.TL_photos_photo) response;
+                        final TLGen_photos_Photo photos_photo = (TLGen_photos_Photo) response;
                         final ArrayList<TLRPC.PhotoSize> sizes = photos_photo.photo.sizes;
                         final TLRPC.PhotoSize small = FileLoader.getClosestPhotoSizeWithSize(sizes, 150);
                         final TLRPC.PhotoSize big = FileLoader.getClosestPhotoSizeWithSize(sizes, 800);
@@ -2706,11 +2728,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                             final File src = FileLoader.getInstance(currentAccount).getPathToAttach(avatarBig, true);
                             src.renameTo(destFile);
                         }
-                        getMessagesController().getDialogPhotos(user.id).addPhotoAtStart(((TLRPC.TL_photos_photo) response).photo);
-                        final ArrayList<TLRPC.User> users = new ArrayList<>();
+                        getMessagesController().getDialogPhotos(user.id).addPhotoAtStart(((TLGen_photos_Photo) response).photo);
+                        final ArrayList<TLGen_User> users = new ArrayList<>();
                         users.add(user);
                         getMessagesStorage().putUsersAndChats(users, null, false, true);
-                        final TLRPC.UserFull userFull = getMessagesController().getUserFull(getUserConfig().getClientUserId());
+                        final TLGen_UserFull userFull = getMessagesController().getUserFull(getUserConfig().getClientUserId());
                         if (userFull != null) {
                             userFull.profile_photo = photos_photo.photo;
                             getMessagesStorage().updateUserInfo(userFull, false);
@@ -3006,7 +3028,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
     @Override
     public Map<String, Object> skinProfile() {
-        final TLRPC.User user = org.telegram.messenger.AlkuGramLarp.apply(currentAccount, getUserConfig().getCurrentUser());
+        final TLGen_User user = org.telegram.messenger.AlkuGramLarp.apply(currentAccount, getUserConfig().getCurrentUser());
         final StringBuilder line = new StringBuilder();
         if (user != null && !TextUtils.isEmpty(user.phone)) {
             line.append(PhoneFormat.getInstance().format("+" + user.phone));
@@ -3055,14 +3077,14 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             } else if (item.viewType == UniversalAdapter.VIEW_TYPE_HEADER) {
                 title = String.valueOf(item.text);
             } else if (item.instanceOf(AccountCell.Factory.class)) {
-                final TLRPC.User user = org.telegram.messenger.AlkuGramLarp.apply(item.intValue, UserConfig.getInstance(item.intValue).getCurrentUser());
+                final TLGen_User user = org.telegram.messenger.AlkuGramLarp.apply(item.intValue, UserConfig.getInstance(item.intValue).getCurrentUser());
                 final int unread = MessagesStorage.getInstance(item.intValue).getMainUnreadCount();
                 rows.add(skinRow(String.valueOf(item.intValue), "account", UserObject.getUserName(user), unread > 0 ? LocaleController.formatNumber(unread, ',') : "", item));
             } else if (item.instanceOf(SuggestionCell.Factory.class)) {
                 skinNotice = item;
                 rows.add(skinRow("notice", "notice", item.text, "", null));
             } else if (item.instanceOf(SettingCell.Factory.class)) {
-                final String id = item.object instanceof TLRPC.TL_attachMenuBot ? "bot-" + ((TLRPC.TL_attachMenuBot) item.object).bot_id : "row-" + item.id;
+                final String id = item.object instanceof TLGen_AttachMenuBot_attachMenuBot ? "bot-" + ((TLGen_AttachMenuBot_attachMenuBot) item.object).bot_id : "row-" + item.id;
                 rows.add(skinRow(id, item.accent ? "action" : "row", item.text, item.textValue, item));
             }
         }
@@ -3122,7 +3144,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             return;
         }
         final View anchor = skinAvatar != null ? skinAvatar : avatarTouchView;
-        if (item.instanceOf(SettingCell.Factory.class) && !(item.object instanceof TLRPC.TL_attachMenuBot) && alkuOnClick(item, anchor)) {
+        if (item.instanceOf(SettingCell.Factory.class) && !(item.object instanceof TLGen_AttachMenuBot_attachMenuBot) && alkuOnClick(item, anchor)) {
             return;
         }
         onClick(item, anchor, 0, 0, 0);
@@ -3149,7 +3171,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 }
                 account = item.intValue;
             }
-            final TLRPC.User user = org.telegram.messenger.AlkuGramLarp.apply(account, UserConfig.getInstance(account).getCurrentUser());
+            final TLGen_User user = org.telegram.messenger.AlkuGramLarp.apply(account, UserConfig.getInstance(account).getCurrentUser());
             final AvatarDrawable drawable = new AvatarDrawable();
             drawable.setInfo(account, user);
             final BackupImageView view = new BackupImageView(context);

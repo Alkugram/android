@@ -2,6 +2,7 @@ package org.telegram.messenger;
 
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 /**
  * AlkuGram (iOS): the copy of a channel post in the channel's discussion group, the message the group's replies to the
@@ -14,7 +15,7 @@ public final class AlkuGramDiscussionCopy {
 
     public interface Callback {
         /** On the UI thread; {@code group} null and {@code copyId} 0 when the copy is not found. */
-        void onResult(TLRPC.Chat group, int copyId);
+        void onResult(TLGen_Chat group, int copyId);
     }
 
     private AlkuGramDiscussionCopy() {
@@ -33,23 +34,23 @@ public final class AlkuGramDiscussionCopy {
     }
 
     /** Finds the copy of {@code postId} of {@code channel}; {@code postDate} 0 when unknown (it is then loaded). */
-    public static void find(int account, TLRPC.Chat channel, int postId, int postDate, Callback callback) {
+    public static void find(int account, TLGen_Chat channel, int postId, int postDate, Callback callback) {
         if (channel == null || postId <= 0 || !ChatObject.isChannelAndNotMegaGroup(channel)) {
             AndroidUtilities.runOnUIThread(() -> callback.onResult(null, 0));
             return;
         }
         final MessagesController controller = MessagesController.getInstance(account);
-        final TLRPC.ChatFull full = controller.getChatFull(channel.id);
+        final TLGen_ChatFull full = controller.getChatFull(channel.id);
         if (full != null && full.linked_chat_id != 0) {
             withGroup(account, channel, full.linked_chat_id, postId, postDate, callback);
             return;
         }
-        final TLRPC.TL_channels_getFullChannel req = new TLRPC.TL_channels_getFullChannel();
+        final TLMethod_channels_getFullChannel req = new TLMethod_channels_getFullChannel();
         req.channel = MessagesController.getInputChannel(channel);
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             long linkedId = 0;
-            if (response instanceof TLRPC.TL_messages_chatFull) {
-                final TLRPC.TL_messages_chatFull res = (TLRPC.TL_messages_chatFull) response;
+            if (response instanceof TLGen_messages_ChatFull) {
+                final TLGen_messages_ChatFull res = (TLGen_messages_ChatFull) response;
                 controller.putUsers(res.users, false);
                 controller.putChats(res.chats, false);
                 if (res.full_chat != null) {
@@ -64,18 +65,18 @@ public final class AlkuGramDiscussionCopy {
         }));
     }
 
-    private static void withGroup(int account, TLRPC.Chat channel, long groupId, int postId, int postDate, Callback callback) {
+    private static void withGroup(int account, TLGen_Chat channel, long groupId, int postId, int postDate, Callback callback) {
         if (postDate != 0) {
             search(account, channel, groupId, postId, postDate, callback);
             return;
         }
-        final TLRPC.TL_channels_getMessages req = new TLRPC.TL_channels_getMessages();
+        final TLMethod_channels_getMessages req = new TLMethod_channels_getMessages();
         req.channel = MessagesController.getInputChannel(channel);
-        req.id.add(postId);
+        req.id.add(MessagesController.getInputMessage(postId));
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             int date = 0;
-            if (response instanceof TLRPC.messages_Messages) {
-                for (TLRPC.Message message : ((TLRPC.messages_Messages) response).messages) {
+            if (response instanceof TLGen_messages_Messages) {
+                for (TLRPC.Message message : ((TLGen_messages_Messages) response).messages) {
                     if (message != null && message.id == postId) {
                         date = message.date;
                         break;
@@ -90,22 +91,22 @@ public final class AlkuGramDiscussionCopy {
         }));
     }
 
-    private static void search(int account, TLRPC.Chat channel, long groupId, int postId, int postDate, Callback callback) {
+    private static void search(int account, TLGen_Chat channel, long groupId, int postId, int postDate, Callback callback) {
         final MessagesController controller = MessagesController.getInstance(account);
-        final TLRPC.Chat group = controller.getChat(groupId);
+        final TLGen_Chat group = controller.getChat(groupId);
         if (group == null) {
             callback.onResult(null, 0);
             return;
         }
-        final TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
+        final TLMethod_messages_getHistory req = new TLMethod_messages_getHistory();
         req.peer = MessagesController.getInputPeer(group);
         // The copy is made when the post goes out: the group's messages up to a minute after it hold it.
         req.offset_date = postDate + 60;
         req.limit = 30;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             int copyId = 0;
-            if (response instanceof TLRPC.messages_Messages) {
-                final TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
+            if (response instanceof TLGen_messages_Messages) {
+                final TLGen_messages_Messages res = (TLGen_messages_Messages) response;
                 controller.putUsers(res.users, false);
                 controller.putChats(res.chats, false);
                 for (TLRPC.Message message : res.messages) {
@@ -124,7 +125,7 @@ public final class AlkuGramDiscussionCopy {
         if (message == null || message.fwd_from == null) {
             return false;
         }
-        final TLRPC.MessageFwdHeader fwd = message.fwd_from;
+        final TLGen_MessageFwdHeader fwd = message.fwd_from;
         if (fwd.saved_from_peer != null && fwd.saved_from_peer.channel_id == channelId && fwd.saved_from_msg_id == postId) {
             return true;
         }

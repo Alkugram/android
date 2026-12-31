@@ -14,6 +14,7 @@ import android.text.TextUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.Components.BulletinFactory;
 
 import java.io.ByteArrayOutputStream;
@@ -436,7 +437,7 @@ public final class AlkuGramPython {
                 name = "messageEntityCustomEmoji";
                 object.put("document_id", String.valueOf(((TLRPC.TL_messageEntityCustomEmoji) entity).document_id));
             } else if (entity instanceof TLRPC.TL_inputMessageEntityMentionName) {
-                final TLRPC.InputUser user = ((TLRPC.TL_inputMessageEntityMentionName) entity).user_id;
+                final TLGen_InputUser user = ((TLRPC.TL_inputMessageEntityMentionName) entity).user_id;
                 if (user == null) return null;
                 name = "messageEntityMentionName";
                 object.put("user_id", String.valueOf(user.user_id));
@@ -661,8 +662,8 @@ public final class AlkuGramPython {
         } else if (!TextUtils.isEmpty(request.optString("username"))) {
             peer = controller.getUserOrChat(request.optString("username").replace("@", ""));
         }
-        if (peer instanceof TLRPC.User) {
-            final TLRPC.User user = (TLRPC.User) peer;
+        if (peer instanceof TLGen_User) {
+            final TLGen_User user = (TLGen_User) peer;
             final JSONObject object = new JSONObject();
             object.put("_", "user");
             object.put("id", user.id);
@@ -682,8 +683,8 @@ public final class AlkuGramPython {
             }
             return object;
         }
-        if (peer instanceof TLRPC.Chat) {
-            final TLRPC.Chat chat = (TLRPC.Chat) peer;
+        if (peer instanceof TLGen_Chat) {
+            final TLGen_Chat chat = (TLGen_Chat) peer;
             final JSONObject object = new JSONObject();
             final boolean channel = ChatObject.isChannel(chat);
             object.put("_", channel ? "channel" : "chat");

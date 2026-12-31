@@ -21,6 +21,7 @@ import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.EmojiThemes;
 import org.telegram.ui.ActionBar.Theme;
@@ -105,7 +106,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
             if (info == null) {
                 TLRPC.TL_theme theme = chatTheme.chatTheme.getTlTheme(themeIndex);
                 int settingsIndex = chatTheme.chatTheme.getSettingsIndex(themeIndex);
-                TLRPC.ThemeSettings settings = theme.settings.get(settingsIndex);
+                TLGen_ThemeSettings settings = theme.settings.get(settingsIndex);
                 String key = Theme.getBaseThemeKey(settings);
                 info = Theme.getTheme(key);
 
@@ -376,7 +377,7 @@ public class DefaultThemesPreviewCell extends LinearLayout implements Theme.Colo
         EmojiThemes theme = new EmojiThemes(currentAccount);
         theme.emoji = "\uD83D\uDDA4";
         theme.key = org.telegram.ui.ActionBar.theme.ThemeKey.ofEmoticon(theme.emoji);
-        theme.chatTheme = TLRPC.ChatTheme.ofEmoticon(theme.emoji);
+        theme.chatTheme = org.telegram.messenger.utils.tlutils.TLChatThemeHelper.ofEmoticon(theme.emoji);
         for (int i = 0; i < 4; i++) {
             final boolean dark = i >= 2;
             EmojiThemes.ThemeItem item = new EmojiThemes.ThemeItem();

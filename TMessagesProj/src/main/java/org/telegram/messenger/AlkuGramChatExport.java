@@ -16,6 +16,7 @@ import androidx.core.content.FileProvider;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.LaunchActivity;
@@ -68,8 +69,8 @@ public final class AlkuGramChatExport {
 
     private static final class History {
         final ArrayList<TLRPC.Message> messages = new ArrayList<>();
-        final HashMap<Long, TLRPC.User> users = new HashMap<>();
-        final HashMap<Long, TLRPC.Chat> chats = new HashMap<>();
+        final HashMap<Long, TLGen_User> users = new HashMap<>();
+        final HashMap<Long, TLGen_Chat> chats = new HashMap<>();
     }
 
     private static void run(int account, long dialogId, boolean includePhotos, AlkuGramBulkTask.Progress progress) {
@@ -116,14 +117,14 @@ public final class AlkuGramChatExport {
     /** The history from the server, oldest first. */
     private static History loadHistory(int account, long dialogId, AlkuGramBulkTask.Progress progress, float share) throws InterruptedException {
         final MessagesController controller = MessagesController.getInstance(account);
-        final TLRPC.InputPeer peer = controller.getInputPeer(dialogId);
+        final TLGen_InputPeer peer = controller.getInputPeer(dialogId);
         if (peer == null) return null;
         final History history = new History();
         final TreeMap<Integer, TLRPC.Message> byId = new TreeMap<>();
         int offsetId = 0;
         int total = 0;
         while (!progress.isCancelled()) {
-            final TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
+            final TLMethod_messages_getHistory req = new TLMethod_messages_getHistory();
             req.peer = peer;
             req.offset_id = offsetId;
             req.limit = PAGE_SIZE;
@@ -140,12 +141,12 @@ public final class AlkuGramChatExport {
                 Thread.sleep(1000L * Math.min(60, Utilities.parseInt(error[0].text)));
                 continue;
             }
-            if (!(result[0] instanceof TLRPC.messages_Messages)) {
+            if (!(result[0] instanceof TLGen_messages_Messages)) {
                 return byId.isEmpty() ? null : finish(history, byId);
             }
-            final TLRPC.messages_Messages page = (TLRPC.messages_Messages) result[0];
-            for (TLRPC.User user : page.users) history.users.put(user.id, user);
-            for (TLRPC.Chat chat : page.chats) history.chats.put(chat.id, chat);
+            final TLGen_messages_Messages page = (TLGen_messages_Messages) result[0];
+            for (TLGen_User user : page.users) history.users.put(user.id, user);
+            for (TLGen_Chat chat : page.chats) history.chats.put(chat.id, chat);
             AndroidUtilities.runOnUIThread(() -> {
                 controller.putUsers(page.users, false);
                 controller.putChats(page.chats, false);
@@ -277,10 +278,10 @@ public final class AlkuGramChatExport {
             return LocaleController.getString(R.string.SavedMessages);
         }
         if (dialogId > 0) {
-            final TLRPC.User user = controller.getUser(dialogId);
+            final TLGen_User user = controller.getUser(dialogId);
             return user != null ? UserObject.getUserName(user) : "Chat";
         }
-        final TLRPC.Chat chat = controller.getChat(-dialogId);
+        final TLGen_Chat chat = controller.getChat(-dialogId);
         return chat != null ? chat.title : "Chat";
     }
 
@@ -381,16 +382,16 @@ public final class AlkuGramChatExport {
 
     private static String peerName(History history, long peerId) {
         if (peerId > 0) {
-            final TLRPC.User user = history.users.get(peerId);
+            final TLGen_User user = history.users.get(peerId);
             return user != null ? UserObject.getUserName(user) : "";
         }
-        final TLRPC.Chat chat = history.chats.get(-peerId);
+        final TLGen_Chat chat = history.chats.get(-peerId);
         return chat != null ? chat.title : "";
     }
 
     private static String html(int account, long dialogId, String title, History history, HashMap<Integer, String> photos, String background) {
         final MessagesController controller = MessagesController.getInstance(account);
-        final TLRPC.Chat chat = dialogId < 0 ? controller.getChat(-dialogId) : null;
+        final TLGen_Chat chat = dialogId < 0 ? controller.getChat(-dialogId) : null;
         final boolean isChannel = ChatObject.isChannelAndNotMegaGroup(chat);
         final boolean isGroup = chat != null && !isChannel;
         final Locale locale = new Locale(alkuL("ru", "en", "en", "en"));
@@ -398,10 +399,10 @@ public final class AlkuGramChatExport {
         final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", locale);
         final SimpleDateFormat fullFormat = new SimpleDateFormat("d MMMM yyyy, HH:mm", locale);
 
-        final LongSparseArray<TLRPC.User> users = new LongSparseArray<>();
-        for (TLRPC.User user : history.users.values()) users.put(user.id, user);
-        final LongSparseArray<TLRPC.Chat> chats = new LongSparseArray<>();
-        for (TLRPC.Chat c : history.chats.values()) chats.put(c.id, c);
+        final LongSparseArray<TLGen_User> users = new LongSparseArray<>();
+        for (TLGen_User user : history.users.values()) users.put(user.id, user);
+        final LongSparseArray<TLGen_Chat> chats = new LongSparseArray<>();
+        for (TLGen_Chat c : history.chats.values()) chats.put(c.id, c);
         final HashMap<Integer, TLRPC.Message> byId = new HashMap<>();
         for (TLRPC.Message message : history.messages) byId.put(message.id, message);
 

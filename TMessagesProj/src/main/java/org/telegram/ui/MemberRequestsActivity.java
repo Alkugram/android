@@ -7,6 +7,7 @@ import android.widget.FrameLayout;
 
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -93,7 +94,7 @@ public class MemberRequestsActivity extends BaseFragment {
         if (getParentActivity() == null) {
             return;
         }
-        final org.telegram.tgnet.TLRPC.ChatFull full = getMessagesController().getChatFull(alkuChatId);
+        final TLGen_ChatFull full = getMessagesController().getChatFull(alkuChatId);
         final int count = full != null ? full.requests_pending : 0;
         final String countText = count > 0 ? " (" + count + ")" : "";
         org.telegram.ui.ActionBar.AlertDialog.Builder builder = new org.telegram.ui.ActionBar.AlertDialog.Builder(getParentActivity(), getResourceProvider());
@@ -110,12 +111,12 @@ public class MemberRequestsActivity extends BaseFragment {
                 approve ? org.telegram.messenger.AlkuGramLang.alkuL("Принимаем заявки", "Approving requests", "正在批准申请", "جارٍ الموافقة على الطلبات") : org.telegram.messenger.AlkuGramLang.alkuL("Отклоняем заявки", "Declining requests", "正在拒绝申请", "جارٍ رفض الطلبات"),
                 org.telegram.messenger.AlkuGramLang.alkuL("Заявок", "Requests", "申请", "الطلبات") + countText,
                 (index, done) -> {
-                    org.telegram.tgnet.TLRPC.TL_messages_hideAllChatJoinRequests req = new org.telegram.tgnet.TLRPC.TL_messages_hideAllChatJoinRequests();
+                    TLMethod_messages_hideAllChatJoinRequests req = new TLMethod_messages_hideAllChatJoinRequests();
                     req.approved = approve;
                     req.peer = org.telegram.messenger.MessagesController.getInstance(account).getInputPeer(-chatId);
                     org.telegram.tgnet.ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {
-                        if (response instanceof org.telegram.tgnet.TLRPC.Updates) {
-                            org.telegram.messenger.MessagesController.getInstance(account).processUpdates((org.telegram.tgnet.TLRPC.Updates) response, false);
+                        if (response instanceof TLGen_Updates) {
+                            org.telegram.messenger.MessagesController.getInstance(account).processUpdates((TLGen_Updates) response, false);
                         }
                         org.telegram.messenger.AndroidUtilities.runOnUIThread(() -> {
                             org.telegram.messenger.MessagesController.getInstance(account).loadFullChat(chatId, 0, true);

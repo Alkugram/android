@@ -17,7 +17,7 @@ import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 
 /** Like the iOS badge: overlaps the avatar's bottom-right corner, accent fill with a bubble-colored border. */
@@ -33,14 +33,14 @@ public class AlkuGramAvatarBadge {
         if (!AlkuGramConfig.unreadCountOnAvatars || message == null || message.messageOwner == null || message.getDialogId() >= 0) {
             return 0;
         }
-        if (!(message.messageOwner.from_id instanceof TLRPC.TL_peerUser)) {
+        if (!(message.messageOwner.from_id instanceof TLGen_Peer_peerUser)) {
             return 0;
         }
         long userId = message.messageOwner.from_id.user_id;
         if (userId == UserConfig.getInstance(message.currentAccount).getClientUserId()) {
             return 0;
         }
-        TLRPC.Dialog dialog = MessagesController.getInstance(message.currentAccount).dialogs_dict.get(userId);
+        TLGen_Dialog dialog = MessagesController.getInstance(message.currentAccount).dialogs_dict.get(userId);
         return dialog == null ? 0 : Math.max(0, dialog.unread_count);
     }
 

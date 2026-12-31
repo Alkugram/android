@@ -4,6 +4,7 @@ import static org.telegram.messenger.AlkuGramLang.alkuL;
 
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -20,7 +21,7 @@ public final class AlkuGramAdminChats {
     private static final int MAX_CHECKED_CHATS = 150;
 
     public interface Listener {
-        void onFound(TLRPC.Chat chat, String label);
+        void onFound(TLGen_Chat chat, String label);
 
         void onDone();
     }
@@ -28,7 +29,7 @@ public final class AlkuGramAdminChats {
     private final int account;
     private final long userId;
     private final Listener listener;
-    private final ArrayList<TLRPC.Chat> queue = new ArrayList<>();
+    private final ArrayList<TLGen_Chat> queue = new ArrayList<>();
     private int index;
     private volatile boolean cancelled;
     private int requestId;
@@ -55,7 +56,7 @@ public final class AlkuGramAdminChats {
         }
     }
 
-    private static boolean isAdminChat(TLRPC.Chat chat) {
+    private static boolean isAdminChat(TLGen_Chat chat) {
         if (chat == null || chat.left || chat.kicked || chat.deactivated || chat.migrated_to != null) return false;
         return chat.creator || chat.admin_rights != null;
     }
@@ -63,10 +64,10 @@ public final class AlkuGramAdminChats {
     private void collect() {
         final MessagesController controller = MessagesController.getInstance(account);
         final HashSet<Long> seen = new HashSet<>();
-        final ArrayList<TLRPC.Dialog> dialogs = new ArrayList<>(controller.getAllDialogs());
-        for (TLRPC.Dialog dialog : dialogs) {
+        final ArrayList<TLGen_Dialog> dialogs = new ArrayList<>(controller.getAllDialogs());
+        for (TLGen_Dialog dialog : dialogs) {
             if (dialog == null || dialog.id >= 0 || DialogObject.isEncryptedDialog(dialog.id)) continue;
-            final TLRPC.Chat chat = controller.getChat(-dialog.id);
+            final TLGen_Chat chat = controller.getChat(-dialog.id);
             if (isAdminChat(chat) && seen.add(chat.id)) {
                 queue.add(chat);
                 if (queue.size() >= MAX_CHECKED_CHATS) break;
@@ -82,7 +83,7 @@ public final class AlkuGramAdminChats {
         }
     }
 
-    private void found(TLRPC.Chat chat, String role) {
+    private void found(TLGen_Chat chat, String role) {
         final boolean broadcast = ChatObject.isChannelAndNotMegaGroup(chat);
         final String kind = broadcast ? alkuL("Канал", "Channel", "频道", "قناة") : alkuL("Группа", "Group", "群组", "مجموعة");
         final String label = kind + " · " + role;
@@ -97,15 +98,15 @@ public final class AlkuGramAdminChats {
             finish();
             return;
         }
-        final TLRPC.Chat chat = queue.get(index++);
+        final TLGen_Chat chat = queue.get(index++);
         final MessagesController controller = MessagesController.getInstance(account);
-        final TLRPC.User user = controller.getUser(userId);
+        final TLGen_User user = controller.getUser(userId);
         if (user == null) {
             finish();
             return;
         }
         if (ChatObject.isChannel(chat)) {
-            final TLRPC.TL_channels_getParticipant req = new TLRPC.TL_channels_getParticipant();
+            final TLMethod_channels_getParticipant req = new TLMethod_channels_getParticipant();
             req.channel = controller.getInputChannel(chat.id);
             req.participant = controller.getInputPeer(user);
             requestId = ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {
@@ -114,26 +115,26 @@ public final class AlkuGramAdminChats {
                     finish();
                     return;
                 }
-                if (response instanceof TLRPC.TL_channels_channelParticipant) {
-                    final TLRPC.ChannelParticipant p = ((TLRPC.TL_channels_channelParticipant) response).participant;
+                if (response instanceof TLGen_channels_ChannelParticipant) {
+                    final TLRPC.ChannelParticipant p = ((TLGen_channels_ChannelParticipant) response).participant;
                     final String role = channelRole(p, ChatObject.isChannelAndNotMegaGroup(chat));
                     if (role != null) found(chat, role);
                 }
                 AndroidUtilities.runOnUIThread(this::next, 50);
             });
         } else {
-            final TLRPC.ChatFull cached = controller.getChatFull(chat.id);
+            final TLGen_ChatFull cached = controller.getChatFull(chat.id);
             if (cached != null && cached.participants != null && !cached.participants.participants.isEmpty()) {
                 checkBasicGroup(chat, cached.participants);
                 AndroidUtilities.runOnUIThread(this::next);
                 return;
             }
-            final TLRPC.TL_messages_getFullChat req = new TLRPC.TL_messages_getFullChat();
+            final TLMethod_messages_getFullChat req = new TLMethod_messages_getFullChat();
             req.chat_id = chat.id;
             requestId = ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {
                 requestId = 0;
-                if (response instanceof TLRPC.TL_messages_chatFull) {
-                    final TLRPC.ChatFull full = ((TLRPC.TL_messages_chatFull) response).full_chat;
+                if (response instanceof TLGen_messages_ChatFull) {
+                    final TLGen_ChatFull full = ((TLGen_messages_ChatFull) response).full_chat;
                     if (full != null && full.participants != null) checkBasicGroup(chat, full.participants);
                 }
                 AndroidUtilities.runOnUIThread(this::next, 50);
@@ -141,7 +142,7 @@ public final class AlkuGramAdminChats {
         }
     }
 
-    private void checkBasicGroup(TLRPC.Chat chat, TLRPC.ChatParticipants participants) {
+    private void checkBasicGroup(TLGen_Chat chat, TLGen_ChatParticipants participants) {
         for (TLRPC.ChatParticipant p : participants.participants) {
             if (p == null || p.user_id != userId) continue;
             final String role;

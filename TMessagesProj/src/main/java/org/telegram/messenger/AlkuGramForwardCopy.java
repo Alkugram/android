@@ -3,6 +3,7 @@ package org.telegram.messenger;
 import android.text.TextUtils;
 
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -34,7 +35,7 @@ public final class AlkuGramForwardCopy {
     /** One-time forwards are offered in a private chat with someone else when every message can be one-time. */
     public static boolean canBeOneTime(int account, long dialogId, ArrayList<MessageObject> messages) {
         if (!DialogObject.isUserDialog(dialogId) || dialogId == UserConfig.getInstance(account).getClientUserId()) return false;
-        final TLRPC.User user = MessagesController.getInstance(account).getUser(dialogId);
+        final TLGen_User user = MessagesController.getInstance(account).getUser(dialogId);
         if (user != null && user.bot) return false;
         if (messages == null || messages.isEmpty()) return false;
         for (MessageObject message : messages) {
@@ -58,7 +59,7 @@ public final class AlkuGramForwardCopy {
     /** Whether this message goes as a copy rather than a forward. */
     public static boolean needsCopy(int account, MessageObject message, boolean oneTime) {
         if (message == null || message.messageOwner == null || message.getId() <= 0 || message.isSecretMedia() && !oneTime) return false;
-        if (message.messageOwner.action != null && !(message.messageOwner.action instanceof TLRPC.TL_messageActionEmpty)) return false;
+        if (message.messageOwner.action != null && !(message.messageOwner.action instanceof TLGen_MessageAction_messageActionEmpty)) return false;
         final boolean deleted = AlkuGramMessageStore.getInstance(account).isDeleted(message);
         if (!deleted && !(oneTime && canBeOneTime(message))) return false;
         return isCopyable(message);
@@ -120,7 +121,7 @@ public final class AlkuGramForwardCopy {
         } else if (media instanceof TLRPC.TL_messageMediaGeo || media instanceof TLRPC.TL_messageMediaVenue) {
             params = SendMessagesHelper.SendMessageParams.of(media, dialogId, replyTo, replyToTopMsg, null, null, notify, scheduleDate, 0);
         } else if (media != null && media.phone_number != null) {
-            final TLRPC.User user = new TLRPC.TL_userContact_old2();
+            final TLGen_User user = new TLRPC.TL_userContact_old2();
             user.phone = media.phone_number;
             user.first_name = media.first_name;
             user.last_name = media.last_name;

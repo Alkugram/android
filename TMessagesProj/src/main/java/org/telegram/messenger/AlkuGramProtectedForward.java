@@ -13,6 +13,7 @@ import static org.telegram.messenger.AlkuGramLang.alkuL;
 import android.text.TextUtils;
 
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -92,7 +93,7 @@ public class AlkuGramProtectedForward {
                 for (TLRPC.MessageEntity entity : owner.entities) {
                     if (entity instanceof TLRPC.TL_messageEntityMentionName) {
                         // Received mention names have to be sent as input entities.
-                        final TLRPC.User user = MessagesController.getInstance(account).getUser(((TLRPC.TL_messageEntityMentionName) entity).user_id);
+                        final TLGen_User user = MessagesController.getInstance(account).getUser(((TLRPC.TL_messageEntityMentionName) entity).user_id);
                         if (user != null) {
                             final TLRPC.TL_inputMessageEntityMentionName input = new TLRPC.TL_inputMessageEntityMentionName();
                             input.offset = entity.offset;
@@ -199,7 +200,7 @@ public class AlkuGramProtectedForward {
 
         final long authorId = owner.from_id != null ? MessageObject.getPeerId(owner.from_id) : message.getDialogId();
         if (authorId > 0) {
-            final TLRPC.User user = controller.getUser(authorId);
+            final TLGen_User user = controller.getUser(authorId);
             if (user != null) {
                 final String username = UserObject.getPublicUsername(user);
                 if (!TextUtils.isEmpty(username)) {
@@ -212,7 +213,7 @@ public class AlkuGramProtectedForward {
                 }
             }
         } else if (authorId < 0) {
-            final TLRPC.Chat chat = controller.getChat(-authorId);
+            final TLGen_Chat chat = controller.getChat(-authorId);
             if (chat != null) {
                 final String username = ChatObject.getPublicUsername(chat);
                 if (!TextUtils.isEmpty(username)) {
@@ -262,7 +263,7 @@ public class AlkuGramProtectedForward {
         if (dialogId >= 0) {
             return null;
         }
-        final TLRPC.Chat chat = controller.getChat(-dialogId);
+        final TLGen_Chat chat = controller.getChat(-dialogId);
         if (chat == null || !ChatObject.isChannel(chat)) {
             return null;
         }

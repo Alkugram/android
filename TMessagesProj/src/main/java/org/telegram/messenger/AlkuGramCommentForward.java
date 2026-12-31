@@ -2,7 +2,7 @@ package org.telegram.messenger;
 
 import android.os.SystemClock;
 
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -30,13 +30,13 @@ public final class AlkuGramCommentForward {
         if (dialogId >= 0 || DialogObject.isEncryptedDialog(dialogId)) {
             return false;
         }
-        final TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+        final TLGen_Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
         return chat != null && ChatObject.isChannelAndNotMegaGroup(chat) && chat.has_link && !ChatObject.isNotInChat(chat);
     }
 
     /** Whether the user can post in the channel itself. */
     public static boolean canPostTo(int account, long dialogId) {
-        final TLRPC.Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
+        final TLGen_Chat chat = MessagesController.getInstance(account).getChat(-dialogId);
         return chat != null && ChatObject.hasAdminRights(chat) && ChatObject.canPost(chat);
     }
 
@@ -44,21 +44,21 @@ public final class AlkuGramCommentForward {
      * The forward list plus the commentable channels it leaves out (those the user cannot post in), in the order of
      * {@code all}. The forward list itself when there are none.
      */
-    public static ArrayList<TLRPC.Dialog> withCommentableChannels(int account, ArrayList<TLRPC.Dialog> forward, ArrayList<TLRPC.Dialog> all) {
+    public static ArrayList<TLGen_Dialog> withCommentableChannels(int account, ArrayList<TLGen_Dialog> forward, ArrayList<TLGen_Dialog> all) {
         if (forward == null || all == null || all.isEmpty()) {
             return forward;
         }
         final HashSet<Long> forwardIds = new HashSet<>(forward.size() * 2);
         for (int i = 0, n = forward.size(); i < n; i++) {
-            final TLRPC.Dialog d = forward.get(i);
+            final TLGen_Dialog d = forward.get(i);
             if (d != null) {
                 forwardIds.add(d.id);
             }
         }
         boolean any = false;
         for (int i = 0, n = all.size(); i < n; i++) {
-            final TLRPC.Dialog d = all.get(i);
-            if (d instanceof TLRPC.TL_dialog && !forwardIds.contains(d.id) && isCommentableChannel(account, d.id)) {
+            final TLGen_Dialog d = all.get(i);
+            if (d instanceof TLGen_Dialog_dialog && !forwardIds.contains(d.id) && isCommentableChannel(account, d.id)) {
                 any = true;
                 break;
             }
@@ -66,7 +66,7 @@ public final class AlkuGramCommentForward {
         if (!any) {
             return forward;
         }
-        final ArrayList<TLRPC.Dialog> result = new ArrayList<>(forward.size() + 16);
+        final ArrayList<TLGen_Dialog> result = new ArrayList<>(forward.size() + 16);
         final HashSet<Long> added = new HashSet<>();
         final long selfId = UserConfig.getInstance(account).getClientUserId();
         if (!forward.isEmpty() && forward.get(0) != null && forward.get(0).id == selfId) {
@@ -74,17 +74,17 @@ public final class AlkuGramCommentForward {
             added.add(selfId);
         }
         for (int i = 0, n = all.size(); i < n; i++) {
-            final TLRPC.Dialog d = all.get(i);
+            final TLGen_Dialog d = all.get(i);
             if (d == null || added.contains(d.id)) {
                 continue;
             }
-            if (forwardIds.contains(d.id) || d instanceof TLRPC.TL_dialog && isCommentableChannel(account, d.id)) {
+            if (forwardIds.contains(d.id) || d instanceof TLGen_Dialog_dialog && isCommentableChannel(account, d.id)) {
                 result.add(d);
                 added.add(d.id);
             }
         }
         for (int i = 0, n = forward.size(); i < n; i++) {
-            final TLRPC.Dialog d = forward.get(i);
+            final TLGen_Dialog d = forward.get(i);
             if (d != null && added.add(d.id)) {
                 result.add(d);
             }
@@ -115,7 +115,7 @@ public final class AlkuGramCommentForward {
         if (account != pendingAccount || threadMessage == null || threadMessage.messageOwner == null || threadMessage.messageOwner.fwd_from == null) {
             return null;
         }
-        final TLRPC.MessageFwdHeader fwd = threadMessage.messageOwner.fwd_from;
+        final TLGen_MessageFwdHeader fwd = threadMessage.messageOwner.fwd_from;
         final boolean fromChannel = fwd.saved_from_peer != null && fwd.saved_from_peer.channel_id == pendingChannelId
             || fwd.from_id != null && fwd.from_id.channel_id == pendingChannelId && fwd.channel_post != 0;
         if (!fromChannel) {

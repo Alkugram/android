@@ -20,8 +20,7 @@ import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 
@@ -56,8 +55,8 @@ public class AlkuGramRating {
     }
 
     /** Adds the pending-points details and the "Предстоящие уровни" list to the own rating sheet. */
-    public static void addTo(Context context, LinearLayout layout, int account, TLRPC.UserFull userFull, Theme.ResourcesProvider resourcesProvider) {
-        TL_stars.Tl_starsRating rating = userFull.stars_rating;
+    public static void addTo(Context context, LinearLayout layout, int account, TLGen_UserFull userFull, Theme.ResourcesProvider resourcesProvider) {
+        TLGen_StarsRating rating = userFull.stars_rating;
         if (rating == null || rating.level < 0) {
             return;
         }
@@ -74,7 +73,7 @@ public class AlkuGramRating {
             thresholds[level + 1] = rating.next_level_stars;
         }
 
-        TL_stars.Tl_starsRating pending = userFull.stars_my_pending_rating;
+        TLGen_StarsRating pending = userFull.stars_my_pending_rating;
         int now = ConnectionsManager.getInstance(account).getCurrentTime();
         if (pending != null && userFull.stars_my_pending_rating_date > now && pending.stars != rating.stars) {
             int remaining = userFull.stars_my_pending_rating_date - now;

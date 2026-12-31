@@ -38,6 +38,7 @@ import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_wallet;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -253,7 +254,7 @@ public class AlkuGramCardAppearanceActivity extends BaseFragment {
             }
             final LinkedHashMap<String, String> attributes = new LinkedHashMap<>();
             for (int j = 0; j < nft.attributes.size(); j++) {
-                final TL_wallet.nftAttribute attribute = nft.attributes.get(j);
+                final TLGen_wallet_NftAttribute attribute = nft.attributes.get(j);
                 if (attribute.trait_type != null && attribute.value != null) {
                     attributes.put(attribute.trait_type, attribute.value);
                 }

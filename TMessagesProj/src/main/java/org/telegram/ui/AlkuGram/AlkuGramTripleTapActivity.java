@@ -16,6 +16,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -152,9 +153,9 @@ public class AlkuGramTripleTapActivity extends BaseFragment implements Notificat
                 }
             }
         };
-        List<TLRPC.TL_availableReaction> available = MediaDataController.getInstance(currentAccount).getReactionsList();
+        List<TLGen_AvailableReaction> available = MediaDataController.getInstance(currentAccount).getReactionsList();
         ArrayList<ReactionsLayoutInBubble.VisibleReaction> reactions = new ArrayList<>();
-        for (TLRPC.TL_availableReaction available1 : available) {
+        for (TLGen_AvailableReaction available1 : available) {
             ReactionsLayoutInBubble.VisibleReaction reaction = new ReactionsLayoutInBubble.VisibleReaction();
             reaction.emojicon = available1.reaction;
             reactions.add(reaction);

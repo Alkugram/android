@@ -23,6 +23,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -36,7 +37,7 @@ public class AlkuGramGroupAdmins {
 
     /** One row: the user, owner or not, the custom title and the rights (null for the owner and in basic groups). */
     private static final class Admin {
-        TLRPC.User user;
+        TLGen_User user;
         boolean owner;
         String rank;
         TLRPC.TL_chatAdminRights rights;
@@ -48,7 +49,7 @@ public class AlkuGramGroupAdmins {
     }
 
     /** Groups and channels, not a channel's direct messages; basic groups need their member list. */
-    public static boolean canShow(TLRPC.Chat chat, TLRPC.ChatFull chatInfo) {
+    public static boolean canShow(TLGen_Chat chat, TLGen_ChatFull chatInfo) {
         if (chat == null || ChatObject.isMonoForum(chat)) {
             return false;
         }
@@ -58,7 +59,7 @@ public class AlkuGramGroupAdmins {
         return chatInfo != null && chatInfo.participants != null && chatInfo.participants.participants != null;
     }
 
-    public static void show(BaseFragment fragment, TLRPC.Chat chat, TLRPC.ChatFull chatInfo) {
+    public static void show(BaseFragment fragment, TLGen_Chat chat, TLGen_ChatFull chatInfo) {
         if (fragment == null || fragment.getParentActivity() == null || chat == null) {
             return;
         }
@@ -73,7 +74,7 @@ public class AlkuGramGroupAdmins {
                     if (!owner && !(participant instanceof TLRPC.TL_chatParticipantAdmin)) {
                         continue;
                     }
-                    final TLRPC.User user = controller.getUser(participant.user_id);
+                    final TLGen_User user = controller.getUser(participant.user_id);
                     if (user == null) {
                         continue;
                     }
@@ -90,9 +91,9 @@ public class AlkuGramGroupAdmins {
 
         final AlertDialog progress = new AlertDialog(fragment.getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
         progress.setCanCancel(true);
-        final TLRPC.TL_channels_getParticipants req = new TLRPC.TL_channels_getParticipants();
+        final TLMethod_channels_getParticipants req = new TLMethod_channels_getParticipants();
         req.channel = controller.getInputChannel(chat.id);
-        req.filter = new TLRPC.TL_channelParticipantsAdmins();
+        req.filter = new TLGen_ChannelParticipantsFilter_channelParticipantsAdmins();
         req.offset = 0;
         req.limit = 200;
         final int reqId = ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
@@ -103,7 +104,7 @@ public class AlkuGramGroupAdmins {
             if (fragment.getParentActivity() == null) {
                 return;
             }
-            if (!(response instanceof TLRPC.TL_channels_channelParticipants)) {
+            if (!(response instanceof TLGen_channels_ChannelParticipants_channelParticipants)) {
                 final boolean adminOnly = error != null && "CHAT_ADMIN_REQUIRED".equals(error.text);
                 final AlertDialog.Builder builder = new AlertDialog.Builder(fragment.getParentActivity(), fragment.getResourceProvider());
                 builder.setTitle(title());
@@ -116,7 +117,7 @@ public class AlkuGramGroupAdmins {
                 fragment.showDialog(builder.create());
                 return;
             }
-            final TLRPC.TL_channels_channelParticipants res = (TLRPC.TL_channels_channelParticipants) response;
+            final TLGen_channels_ChannelParticipants_channelParticipants res = (TLGen_channels_ChannelParticipants_channelParticipants) response;
             controller.putUsers(res.users, false);
             controller.putChats(res.chats, false);
             final ArrayList<Admin> admins = new ArrayList<>();
@@ -126,7 +127,7 @@ public class AlkuGramGroupAdmins {
                     continue;
                 }
                 final long userId = participant.peer != null ? MessageObject.getPeerId(participant.peer) : participant.user_id;
-                final TLRPC.User user = controller.getUser(userId);
+                final TLGen_User user = controller.getUser(userId);
                 if (user == null) {
                     continue;
                 }
@@ -151,7 +152,7 @@ public class AlkuGramGroupAdmins {
         return admin.owner ? alkuL("Владелец", "Owner", "所有者", "المالك") : alkuL("Администратор", "Admin", "管理员", "مسؤول");
     }
 
-    private static void present(BaseFragment fragment, TLRPC.Chat chat, ArrayList<Admin> admins) {
+    private static void present(BaseFragment fragment, TLGen_Chat chat, ArrayList<Admin> admins) {
         final Context context = fragment.getParentActivity();
         if (context == null) {
             return;
@@ -188,7 +189,7 @@ public class AlkuGramGroupAdmins {
         fragment.showDialog(dialog[0]);
     }
 
-    private static void showRights(BaseFragment fragment, TLRPC.Chat chat, Admin admin) {
+    private static void showRights(BaseFragment fragment, TLGen_Chat chat, Admin admin) {
         final Context context = fragment.getParentActivity();
         if (context == null) {
             return;
@@ -206,7 +207,7 @@ public class AlkuGramGroupAdmins {
             text.append(alkuL("Администратор обычной группы: права в ней не настраиваются по отдельности", "Admin of a basic group: rights are not set one by one there", "普通群组的管理员：权限不单独设置", "مسؤول مجموعة عادية: لا تُضبط الصلاحيات فيها منفردة"));
         } else {
             if (admin.promotedBy != 0) {
-                final TLRPC.User by = MessagesController.getInstance(fragment.getCurrentAccount()).getUser(admin.promotedBy);
+                final TLGen_User by = MessagesController.getInstance(fragment.getCurrentAccount()).getUser(admin.promotedBy);
                 if (by != null) {
                     text.append(alkuL("Назначил(а)", "Appointed by", "指定者", "عيّنه")).append(": ").append(UserObject.getUserName(by)).append('\n');
                 }

@@ -21,7 +21,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -73,10 +73,10 @@ public class AlkuGramTabBarActivity extends BaseFragment {
             return LocaleController.getString(R.string.SavedMessages);
         }
         if (dialogId > 0) {
-            final TLRPC.User user = getMessagesController().getUser(dialogId);
+            final TLGen_User user = getMessagesController().getUser(dialogId);
             return user != null ? UserObject.getUserName(user) : String.valueOf(dialogId);
         }
-        final TLRPC.Chat chat = getMessagesController().getChat(-dialogId);
+        final TLGen_Chat chat = getMessagesController().getChat(-dialogId);
         return chat != null ? chat.title : String.valueOf(dialogId);
     }
 

@@ -23,8 +23,7 @@ import android.text.TextUtils;
 import org.json.JSONObject;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_stars;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.BulletinFactory;
@@ -54,9 +53,9 @@ public final class AlkuGramSendAsAccount {
     /** Another signed-in account that may write to the chat. */
     public static final class Candidate {
         public final int account;
-        public final TLRPC.User user;
+        public final TLGen_User user;
 
-        Candidate(int account, TLRPC.User user) {
+        Candidate(int account, TLGen_User user) {
             this.account = account;
             this.user = user;
         }
@@ -79,7 +78,7 @@ public final class AlkuGramSendAsAccount {
     // region Scope
 
     /** Supergroups and basic groups (not channels, not channels' direct messages). */
-    public static boolean isSupportedChat(TLRPC.Chat chat) {
+    public static boolean isSupportedChat(TLGen_Chat chat) {
         if (chat == null || ChatObject.isMonoForum(chat)) {
             return false;
         }
@@ -87,7 +86,7 @@ public final class AlkuGramSendAsAccount {
     }
 
     /** Whether an account may write to the group, judged from its own copy of it (a muted member is still offered). */
-    private static boolean canPost(TLRPC.Chat chat) {
+    private static boolean canPost(TLGen_Chat chat) {
         return isSupportedChat(chat) && !ChatObject.isNotInChat(chat);
     }
 
@@ -98,7 +97,7 @@ public final class AlkuGramSendAsAccount {
 
     /** The other signed-in accounts that are members of the group, in the app's order. Result on the main thread. */
     public static void loadCandidates(int host, long dialogId, Utilities.Callback<ArrayList<Candidate>> done) {
-        final TLRPC.Chat hostChat = MessagesController.getInstance(host).getChat(-dialogId);
+        final TLGen_Chat hostChat = MessagesController.getInstance(host).getChat(-dialogId);
         if (dialogId >= 0 || !isSupportedChat(hostChat)) {
             done.run(new ArrayList<>());
             return;
@@ -106,12 +105,12 @@ public final class AlkuGramSendAsAccount {
         final long chatId = -dialogId;
         Utilities.globalQueue.postRunnable(() -> {
             final ArrayList<Candidate> result = new ArrayList<>();
-            final HashMap<Integer, TLRPC.Chat> loadedChats = new HashMap<>();
+            final HashMap<Integer, TLGen_Chat> loadedChats = new HashMap<>();
             for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
                 if (!isOtherAccount(host, a)) {
                     continue;
                 }
-                TLRPC.Chat chat = MessagesController.getInstance(a).getChat(chatId);
+                TLGen_Chat chat = MessagesController.getInstance(a).getChat(chatId);
                 if (chat == null) {
                     // The other account's chats are not in memory until it is used: read its copy from its storage.
                     try {
@@ -123,13 +122,13 @@ public final class AlkuGramSendAsAccount {
                         loadedChats.put(a, chat);
                     }
                 }
-                final TLRPC.User user = UserConfig.getInstance(a).getCurrentUser();
+                final TLGen_User user = UserConfig.getInstance(a).getCurrentUser();
                 if (user != null && canPost(chat)) {
                     result.add(new Candidate(a, user));
                 }
             }
             AndroidUtilities.runOnUIThread(() -> {
-                for (HashMap.Entry<Integer, TLRPC.Chat> entry : loadedChats.entrySet()) {
+                for (HashMap.Entry<Integer, TLGen_Chat> entry : loadedChats.entrySet()) {
                     MessagesController.getInstance(entry.getKey()).putChat(entry.getValue(), true);
                 }
                 done.run(result);
@@ -151,8 +150,8 @@ public final class AlkuGramSendAsAccount {
     }
 
     /** The host's copy of the user (it carries the host's access hash for the avatar), else the account's own. */
-    public static TLRPC.User userFor(int host, long userId) {
-        final TLRPC.User user = MessagesController.getInstance(host).getUser(userId);
+    public static TLGen_User userFor(int host, long userId) {
+        final TLGen_User user = MessagesController.getInstance(host).getUser(userId);
         if (user != null) {
             return user;
         }
@@ -231,12 +230,12 @@ public final class AlkuGramSendAsAccount {
     }
 
     /** The "send as" the composer shows while another account is chosen, or null. */
-    public static TLRPC.Peer activePeer(int host, long dialogId) {
+    public static TLGen_Peer activePeer(int host, long dialogId) {
         final int account = activeTarget(host, dialogId);
         if (account < 0) {
             return null;
         }
-        final TLRPC.TL_peerUser peer = new TLRPC.TL_peerUser();
+        final TLGen_Peer_peerUser peer = new TLGen_Peer_peerUser();
         peer.user_id = UserConfig.getInstance(account).getClientUserId();
         return peer;
     }
@@ -245,12 +244,12 @@ public final class AlkuGramSendAsAccount {
      * The "Send as" list with the other accounts right under the host's own row, above the channels; {@code server}
      * when there are none. With no list from the server (private groups, basic groups) it starts from the host alone.
      */
-    public static TLRPC.TL_channels_sendAsPeers merge(int host, TLRPC.TL_channels_sendAsPeers server, ArrayList<Candidate> candidates) {
+    public static TLGen_channels_SendAsPeers merge(int host, TLGen_channels_SendAsPeers server, ArrayList<Candidate> candidates) {
         if (candidates == null || candidates.isEmpty()) {
             return server;
         }
         final long hostUserId = UserConfig.getInstance(host).getClientUserId();
-        final TLRPC.TL_channels_sendAsPeers merged = new TLRPC.TL_channels_sendAsPeers();
+        final TLGen_channels_SendAsPeers merged = new TLGen_channels_SendAsPeers();
         if (server != null) {
             merged.peers.addAll(server.peers);
             merged.chats.addAll(server.chats);
@@ -258,15 +257,15 @@ public final class AlkuGramSendAsAccount {
         }
         int insertIndex = -1;
         for (int i = 0; i < merged.peers.size(); i++) {
-            final TLRPC.Peer peer = merged.peers.get(i).peer;
+            final TLGen_Peer peer = merged.peers.get(i).peer;
             if (peer != null && peer.user_id == hostUserId) {
                 insertIndex = i;
                 break;
             }
         }
         if (insertIndex < 0) {
-            final TLRPC.TL_sendAsPeer self = new TLRPC.TL_sendAsPeer();
-            self.peer = new TLRPC.TL_peerUser();
+            final TLGen_SendAsPeer self = new TLGen_SendAsPeer();
+            self.peer = new TLGen_Peer_peerUser();
             self.peer.user_id = hostUserId;
             merged.peers.add(0, self);
             insertIndex = 0;
@@ -274,7 +273,7 @@ public final class AlkuGramSendAsAccount {
         insertIndex++;
         for (Candidate candidate : candidates) {
             boolean present = false;
-            for (TLRPC.TL_sendAsPeer existing : merged.peers) {
+            for (TLGen_SendAsPeer existing : merged.peers) {
                 if (existing.peer != null && existing.peer.user_id == candidate.user.id) {
                     present = true;
                     break;
@@ -283,8 +282,8 @@ public final class AlkuGramSendAsAccount {
             if (present) {
                 continue;
             }
-            final TLRPC.TL_sendAsPeer row = new TLRPC.TL_sendAsPeer();
-            row.peer = new TLRPC.TL_peerUser();
+            final TLGen_SendAsPeer row = new TLGen_SendAsPeer();
+            row.peer = new TLGen_Peer_peerUser();
             row.peer.user_id = candidate.user.id;
             merged.peers.add(insertIndex++, row);
         }
@@ -365,7 +364,7 @@ public final class AlkuGramSendAsAccount {
                 if (until == null || until < System.currentTimeMillis()) {
                     return;
                 }
-                final TLRPC.User user = UserConfig.getInstance(target).getCurrentUser();
+                final TLGen_User user = UserConfig.getInstance(target).getCurrentUser();
                 final String title = user == null ? "" : UserObject.getFirstName(user);
                 try {
                     BulletinFactory.global().createSimpleBulletin(R.raw.error, alkuL("Не удалось отправить от " + title, "Could not send as " + title, "无法以 " + title + " 身份发送", "تعذّر الإرسال باسم " + title)).show();
@@ -483,17 +482,17 @@ public final class AlkuGramSendAsAccount {
 
     /** The latest until_date of the account's subscriptions to the bot, over a few pages. Any thread. */
     private static void loadSubscriptions(int account, String offset, int page, Utilities.Callback<Long> done) {
-        final TL_stars.TL_getStarsSubscriptions req = new TL_stars.TL_getStarsSubscriptions();
-        req.peer = new TLRPC.TL_inputPeerSelf();
+        final TLMethod_payments_getStarsSubscriptions req = new TLMethod_payments_getStarsSubscriptions();
+        req.peer = new TLGen_InputPeer_inputPeerSelf();
         req.offset = offset;
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {
-            if (!(response instanceof TL_stars.StarsStatus)) {
+            if (!(response instanceof TLGen_payments_StarsStatus)) {
                 done.run(0L);
                 return;
             }
-            final TL_stars.StarsStatus status = (TL_stars.StarsStatus) response;
+            final TLGen_payments_StarsStatus status = (TLGen_payments_StarsStatus) response;
             long until = 0;
-            for (TL_stars.StarsSubscription subscription : status.subscriptions) {
+            for (TLGen_StarsSubscription subscription : status.subscriptions) {
                 if (subscription != null && subscription.peer != null && subscription.peer.user_id == BOT_USER_ID) {
                     until = Math.max(until, subscription.until_date);
                 }

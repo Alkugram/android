@@ -17,6 +17,9 @@ repositories {
     google()
 }
 
+// TL scheme code generation: ./gradlew tlgenAnalyze classifies the hand-written classes (see TMessagesProj/src/main/tlgen/README.md)
+apply plugin: 'org.telegram.tlgen'
+
 // AlkuGram: sequential build number, as in the iOS Make.py ("auto"). Every release build (assemble/bundle …Release)
 // takes the next number from alkugram-build-number and writes it back; debug builds use the current one.
 // -PalkuBuild=N sets the number explicitly (and stores it).

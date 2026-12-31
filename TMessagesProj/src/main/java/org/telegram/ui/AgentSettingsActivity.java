@@ -19,7 +19,7 @@ import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
-import org.telegram.tgnet.tl.TL_agent;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BulletinFactory;
@@ -74,21 +74,19 @@ public class AgentSettingsActivity extends UniversalFragment implements Notifica
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         items.add(UItem.asShadow(getString(R.string.AgentProviderInfo)));
         if (controller.providers.isEmpty()) {
-            items.add(UItem.asShadow(controller.lastError != null
-                ? getString(R.string.AgentNotAvailable) + "\n" + controller.lastError.text
-                : getString(R.string.AgentConnecting)));
+            items.add(UItem.asShadow(getString(R.string.AgentConnecting)));
             return;
         }
         items.add(UItem.asHeader(getString(R.string.AgentChooseProvider)));
         boolean anyConnected = false;
         for (int i = 0; i < controller.providers.size(); i++) {
-            final TL_agent.agentProvider provider = controller.providers.get(i);
-            final TL_agent.providerKey key = controller.getKey(provider.id);
+            final TLGen_agent_Provider provider = controller.providers.get(i);
+            final TLGen_agent_ProviderKey key = getKey(provider.id);
             anyConnected |= key != null;
             final CharSequence value = key != null
                 ? "•••• " + key.key_last4
                 : (provider.models_searchable ? getString(R.string.AgentHundredsOfModels) : provider.vendor);
-            items.add(UItem.asRadio(ID_PROVIDER + i, provider.title, value).setChecked(controller.isActive(provider.id)));
+            items.add(UItem.asRadio(ID_PROVIDER + i, provider.title, value).setChecked(isActive(provider.id)));
         }
         items.add(UItem.asShadow(getString(anyConnected ? R.string.AgentTapHoldToDelete : R.string.AgentSubscriptionInfo)));
     }
@@ -97,9 +95,9 @@ public class AgentSettingsActivity extends UniversalFragment implements Notifica
     protected void onClick(UItem item, View view, int position, float x, float y) {
         final int index = item.id - ID_PROVIDER;
         if (index < 0 || index >= controller.providers.size()) return;
-        final TL_agent.agentProvider provider = controller.providers.get(index);
+        final TLGen_agent_Provider provider = controller.providers.get(index);
         if (controller.isConnected(provider.id)) {
-            if (!controller.isActive(provider.id)) {
+            if (!isActive(provider.id)) {
                 controller.setActiveProvider(provider.id);
             }
         } else {
@@ -111,7 +109,7 @@ public class AgentSettingsActivity extends UniversalFragment implements Notifica
     protected boolean onLongClick(UItem item, View view, int position, float x, float y) {
         final int index = item.id - ID_PROVIDER;
         if (index < 0 || index >= controller.providers.size()) return false;
-        final TL_agent.agentProvider provider = controller.providers.get(index);
+        final TLGen_agent_Provider provider = controller.providers.get(index);
         if (!controller.isConnected(provider.id)) return false;
         new AlertDialog.Builder(getContext(), resourceProvider)
             .setTitle(provider.title)
@@ -123,7 +121,24 @@ public class AgentSettingsActivity extends UniversalFragment implements Notifica
         return true;
     }
 
-    private void askApiKey(TL_agent.agentProvider provider) {
+    // Telegram 13.5's AgentController keeps the settings, the keys and the active provider in its settings object
+    private TLGen_agent_ProviderKey getKey(String provider) {
+        final TLGen_agent_Settings settings = controller.settings;
+        if (settings == null) return null;
+        for (int i = 0; i < settings.keys.size(); i++) {
+            if (TextUtils.equals(settings.keys.get(i).provider, provider)) {
+                return settings.keys.get(i);
+            }
+        }
+        return null;
+    }
+
+    private boolean isActive(String provider) {
+        final TLGen_agent_Settings settings = controller.settings;
+        return settings != null && TextUtils.equals(settings.active_provider, provider);
+    }
+
+    private void askApiKey(TLGen_agent_Provider provider) {
         final Context context = getContext();
         if (context == null) return;
         final LinearLayout layout = new LinearLayout(context);
@@ -145,9 +160,9 @@ public class AgentSettingsActivity extends UniversalFragment implements Notifica
         container.addView(layout);
 
         final AlertDialog.Builder builder = new AlertDialog.Builder(context, resourceProvider)
-            .setTitle(LocaleController.formatString(R.string.AgentConnectApiKey, provider.title))
+            .setTitle(LocaleController.formatString(R.string.AgentConnectProvider, provider.title))
             .setView(container)
-            .setPositiveButton(getString(R.string.AgentConnectProvider), null)
+            .setPositiveButton(getString(R.string.AgentConnectApiKey), null)
             .setNegativeButton(getString(R.string.Cancel), null);
         if (!TextUtils.isEmpty(provider.key_url)) {
             builder.setNeutralButton(getString(R.string.AgentAddApiKey), (d, w) -> Browser.openUrl(context, provider.key_url));
@@ -173,7 +188,7 @@ public class AgentSettingsActivity extends UniversalFragment implements Notifica
                     dialog.dismiss();
                     controller.setActiveProvider(provider.id);
                     BulletinFactory.of(this).createSimpleBulletin(R.raw.contact_check,
-                        getString(R.string.AgentProviderConnected),
+                        LocaleController.formatString(R.string.AgentProviderConnected, provider.title),
                         LocaleController.formatString(R.string.AgentProviderConnectedText, provider.title)).show();
                 });
             });

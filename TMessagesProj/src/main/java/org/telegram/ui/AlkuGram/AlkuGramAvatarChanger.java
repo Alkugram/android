@@ -16,6 +16,7 @@ import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Components.ImageUpdater;
 
@@ -41,11 +42,11 @@ public class AlkuGramAvatarChanger {
         this.delegate = delegate;
     }
 
-    public static boolean hasPhoto(TLRPC.User user) {
+    public static boolean hasPhoto(TLGen_User user) {
         return user != null && user.photo != null && !(user.photo instanceof TLRPC.TL_userProfilePhotoEmpty);
     }
 
-    public static String title(TLRPC.User user) {
+    public static String title(TLGen_User user) {
         return hasPhoto(user)
                 ? AlkuGramLang.alkuL("Изменить фотографию", "Change Profile Photo", "更换头像", "تغيير صورة الملف الشخصي")
                 : AlkuGramLang.alkuL("Выбрать фотографию", "Set Profile Photo", "设置头像", "تعيين صورة الملف الشخصي");
@@ -53,7 +54,7 @@ public class AlkuGramAvatarChanger {
 
     public void open() {
         final int account = fragment.getCurrentAccount();
-        final TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
+        final TLGen_User user = UserConfig.getInstance(account).getCurrentUser();
         if (user == null || fragment.getParentActivity() == null) {
             return;
         }
@@ -63,7 +64,7 @@ public class AlkuGramAvatarChanger {
             updater.parentFragment = fragment;
             updater.setDelegate(new ImageUpdater.ImageUpdaterDelegate() {
                 @Override
-                public void didUploadPhoto(TLRPC.InputFile photo, TLRPC.InputFile video, double videoStartTimestamp, String videoPath, TLRPC.PhotoSize bigSize, TLRPC.PhotoSize smallSize, boolean isVideo, TLRPC.VideoSize emojiMarkup) {
+                public void didUploadPhoto(TLGen_InputFile photo, TLGen_InputFile video, double videoStartTimestamp, String videoPath, TLRPC.PhotoSize bigSize, TLRPC.PhotoSize smallSize, boolean isVideo, TLRPC.VideoSize emojiMarkup) {
                     AndroidUtilities.runOnUIThread(() -> uploaded(account, photo, video, videoStartTimestamp, smallSize, emojiMarkup));
                 }
             });
@@ -74,14 +75,14 @@ public class AlkuGramAvatarChanger {
         }, dialog -> {}, 0);
     }
 
-    private void uploaded(int account, TLRPC.InputFile photo, TLRPC.InputFile video, double videoStartTimestamp, TLRPC.PhotoSize smallSize, TLRPC.VideoSize emojiMarkup) {
+    private void uploaded(int account, TLGen_InputFile photo, TLGen_InputFile video, double videoStartTimestamp, TLRPC.PhotoSize smallSize, TLRPC.VideoSize emojiMarkup) {
         if (photo == null && video == null && emojiMarkup == null) {
             if (smallSize != null) {
                 delegate.onAvatarPicked(smallSize);
             }
             return;
         }
-        final TLRPC.TL_photos_uploadProfilePhoto req = new TLRPC.TL_photos_uploadProfilePhoto();
+        final TLMethod_photos_uploadProfilePhoto req = new TLMethod_photos_uploadProfilePhoto();
         if (photo != null) {
             req.file = photo;
             req.flags |= 1;
@@ -97,12 +98,12 @@ public class AlkuGramAvatarChanger {
             req.flags |= 16;
         }
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-            if (error != null || !(response instanceof TLRPC.TL_photos_photo)) {
+            if (error != null || !(response instanceof TLGen_photos_Photo)) {
                 return;
             }
             final MessagesController controller = MessagesController.getInstance(account);
             final UserConfig config = UserConfig.getInstance(account);
-            TLRPC.User user = controller.getUser(config.getClientUserId());
+            TLGen_User user = controller.getUser(config.getClientUserId());
             if (user == null) {
                 user = config.getCurrentUser();
                 if (user == null) {
@@ -112,7 +113,7 @@ public class AlkuGramAvatarChanger {
             } else {
                 config.setCurrentUser(user);
             }
-            final TLRPC.TL_photos_photo photos = (TLRPC.TL_photos_photo) response;
+            final TLGen_photos_Photo photos = (TLGen_photos_Photo) response;
             final TLRPC.PhotoSize small = FileLoader.getClosestPhotoSizeWithSize(photos.photo.sizes, 150);
             final TLRPC.PhotoSize big = FileLoader.getClosestPhotoSizeWithSize(photos.photo.sizes, 800);
             user.photo = new TLRPC.TL_userProfilePhoto();
@@ -124,10 +125,10 @@ public class AlkuGramAvatarChanger {
                 user.photo.photo_big = big.location;
             }
             controller.getDialogPhotos(user.id).addPhotoAtStart(photos.photo);
-            final ArrayList<TLRPC.User> users = new ArrayList<>();
+            final ArrayList<TLGen_User> users = new ArrayList<>();
             users.add(user);
             MessagesStorage.getInstance(account).putUsersAndChats(users, null, false, true);
-            final TLRPC.UserFull userFull = controller.getUserFull(config.getClientUserId());
+            final TLGen_UserFull userFull = controller.getUserFull(config.getClientUserId());
             if (userFull != null) {
                 userFull.profile_photo = photos.photo;
                 MessagesStorage.getInstance(account).updateUserInfo(userFull, false);

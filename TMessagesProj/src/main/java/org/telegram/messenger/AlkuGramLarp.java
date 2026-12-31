@@ -8,7 +8,7 @@ package org.telegram.messenger;
 import android.text.TextUtils;
 
 import org.telegram.tgnet.SerializedData;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 public class AlkuGramLarp {
 
@@ -17,11 +17,11 @@ public class AlkuGramLarp {
     }
 
     /** A copy of {@code user} with the LARP changes when it is the account's own user; otherwise {@code user} itself. */
-    public static TLRPC.User apply(int account, TLRPC.User user) {
+    public static TLGen_User apply(int account, TLGen_User user) {
         if (user == null || !isActive() || user.id != UserConfig.getInstance(account).getClientUserId()) {
             return user;
         }
-        TLRPC.User copy = copy(user);
+        TLGen_User copy = copy(user);
         if (copy == null) {
             return user;
         }
@@ -52,14 +52,14 @@ public class AlkuGramLarp {
         return "This user was verified by the organization \"" + organization + "\".";
     }
 
-    private static TLRPC.User copy(TLRPC.User user) {
+    private static TLGen_User copy(TLGen_User user) {
         try {
             SerializedData out = new SerializedData(user.getObjectSize());
             user.serializeToStream(out);
             byte[] bytes = out.toByteArray();
             out.cleanup();
             SerializedData in = new SerializedData(bytes);
-            TLRPC.User copy = TLRPC.User.TLdeserialize(in, in.readInt32(false), false);
+            TLGen_User copy = TLGen_User.TLdeserialize(in, in.readInt32(false), false);
             in.cleanup();
             return copy;
         } catch (Exception e) {

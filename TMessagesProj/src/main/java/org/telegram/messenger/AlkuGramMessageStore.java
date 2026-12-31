@@ -20,6 +20,7 @@ import org.telegram.SQLite.SQLitePreparedStatement;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.Theme;
 
 import java.util.ArrayList;
@@ -888,14 +889,14 @@ public class AlkuGramMessageStore {
             return false;
         }
         MessagesController controller = MessagesController.getInstance(account);
-        if (message.from_id instanceof TLRPC.TL_peerUser) {
-            TLRPC.User user = controller.getUser(message.from_id.user_id);
+        if (message.from_id instanceof TLGen_Peer_peerUser) {
+            TLGen_User user = controller.getUser(message.from_id.user_id);
             if (user != null && user.bot) {
                 return true;
             }
         }
-        if (message.peer_id instanceof TLRPC.TL_peerUser) {
-            TLRPC.User user = controller.getUser(message.peer_id.user_id);
+        if (message.peer_id instanceof TLGen_Peer_peerUser) {
+            TLGen_User user = controller.getUser(message.peer_id.user_id);
             return user != null && user.bot;
         }
         return false;

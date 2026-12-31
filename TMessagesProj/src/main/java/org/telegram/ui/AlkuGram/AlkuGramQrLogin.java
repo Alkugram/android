@@ -31,6 +31,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
@@ -41,7 +42,7 @@ public class AlkuGramQrLogin {
 
     public interface Callback {
         /** The other device confirmed the code; finish the login with this authorization. */
-        void onAuthorized(TLRPC.TL_auth_authorization authorization);
+        void onAuthorized(TLGen_auth_Authorization_authorization authorization);
 
         /** The account has a cloud password: continue on the password page. */
         void onPasswordNeeded();
@@ -214,7 +215,7 @@ public class AlkuGramQrLogin {
         if (!active) {
             return;
         }
-        final TLRPC.TL_auth_exportLoginToken req = new TLRPC.TL_auth_exportLoginToken();
+        final TLMethod_auth_exportLoginToken req = new TLMethod_auth_exportLoginToken();
         req.api_id = BuildVars.APP_ID;
         req.api_hash = BuildVars.APP_HASH;
         // Accounts already signed in on this device must not be accepted again.
@@ -244,8 +245,8 @@ public class AlkuGramQrLogin {
             schedulePoll();
             return;
         }
-        if (response instanceof TLRPC.TL_auth_loginToken) {
-            final TLRPC.TL_auth_loginToken token = (TLRPC.TL_auth_loginToken) response;
+        if (response instanceof TLGen_auth_LoginToken_loginToken) {
+            final TLGen_auth_LoginToken_loginToken token = (TLGen_auth_LoginToken_loginToken) response;
             final String encoded = Base64.encodeToString(token.token, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
             if (!encoded.equals(shownToken)) {
                 shownToken = encoded;
@@ -254,19 +255,19 @@ public class AlkuGramQrLogin {
                 waitView.setVisibility(android.view.View.GONE);
             }
             schedulePoll();
-        } else if (response instanceof TLRPC.TL_auth_loginTokenMigrateTo) {
+        } else if (response instanceof TLGen_auth_LoginToken_loginTokenMigrateTo) {
             // The account lives on another DC: switch to it and import the token there.
-            final TLRPC.TL_auth_loginTokenMigrateTo migrate = (TLRPC.TL_auth_loginTokenMigrateTo) response;
+            final TLGen_auth_LoginToken_loginTokenMigrateTo migrate = (TLGen_auth_LoginToken_loginTokenMigrateTo) response;
             migrateDc = migrate.dc_id;
             ConnectionsManager.getInstance(account).setDefaultDatacenterId(migrate.dc_id);
-            final TLRPC.TL_auth_importLoginToken req = new TLRPC.TL_auth_importLoginToken();
+            final TLMethod_auth_importLoginToken req = new TLMethod_auth_importLoginToken();
             req.token = migrate.token;
             ConnectionsManager.getInstance(account).sendRequest(req, (r, e) -> AndroidUtilities.runOnUIThread(() -> onResponse(r, e)), FLAGS);
-        } else if (response instanceof TLRPC.TL_auth_loginTokenSuccess) {
-            final TLRPC.auth_Authorization auth = ((TLRPC.TL_auth_loginTokenSuccess) response).authorization;
-            if (auth instanceof TLRPC.TL_auth_authorization) {
+        } else if (response instanceof TLGen_auth_LoginToken_loginTokenSuccess) {
+            final TLGen_auth_Authorization auth = ((TLGen_auth_LoginToken_loginTokenSuccess) response).authorization;
+            if (auth instanceof TLGen_auth_Authorization_authorization) {
                 stop();
-                callback.onAuthorized((TLRPC.TL_auth_authorization) auth);
+                callback.onAuthorized((TLGen_auth_Authorization_authorization) auth);
             } else {
                 statusView.setText(t("Этот аккаунт нужно сначала зарегистрировать по номеру телефона.", "This account has to be registered with a phone number first.", "此账号需要先用手机号注册。", "يجب تسجيل هذا الحساب برقم هاتف أولًا."));
             }

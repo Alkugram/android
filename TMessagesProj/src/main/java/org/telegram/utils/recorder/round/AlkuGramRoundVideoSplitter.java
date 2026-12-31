@@ -65,7 +65,7 @@ public final class AlkuGramRoundVideoSplitter {
             int frameRate
     ) throws IOException {
         RoundVideoDiagnostics diagnostics = new RoundVideoDiagnostics();
-        RoundVideoRemuxer.EncoderConfig config = new RoundVideoRemuxer.EncoderConfig(outputSize, videoBitrate, frameRate);
+        RoundVideoRemuxer.EncoderConfig config = new RoundVideoRemuxer.EncoderConfig(outputSize, outputSize, videoBitrate, frameRate);
         File directory = source.getParentFile();
         ArrayList<Part> parts = new ArrayList<>();
         try {

@@ -24,8 +24,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_stories;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Stories.StoriesController;
@@ -79,10 +78,10 @@ public final class AlkuGramAvatarStories {
             return true;
         }
         if (dialogId > 0) {
-            final TLRPC.User user = mc.getUser(dialogId);
+            final TLGen_User user = mc.getUser(dialogId);
             return user != null && !user.stories_unavailable && user.stories_max_id != null && user.stories_max_id.max_id > 0;
         } else {
-            final TLRPC.Chat chat = mc.getChat(-dialogId);
+            final TLGen_Chat chat = mc.getChat(-dialogId);
             return chat != null && !chat.stories_unavailable && chat.stories_max_id != null && chat.stories_max_id.max_id > 0;
         }
     }
@@ -166,14 +165,14 @@ public final class AlkuGramAvatarStories {
         loadingDialogId = dialogId;
         storiesController.setLoading(dialogId, true);
         if (list != null) list.invalidate();
-        final TL_stories.TL_stories_getPeerStories req = new TL_stories.TL_stories_getPeerStories();
+        final TLMethod_stories_getPeerStories req = new TLMethod_stories_getPeerStories();
         req.peer = mc.getInputPeer(dialogId);
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             loadingDialogId = 0;
             storiesController.setLoading(dialogId, false);
             if (list != null) list.invalidate();
-            if (response instanceof TL_stories.TL_stories_peerStories) {
-                final TL_stories.TL_stories_peerStories res = (TL_stories.TL_stories_peerStories) response;
+            if (response instanceof TLGen_stories_PeerStories) {
+                final TLGen_stories_PeerStories res = (TLGen_stories_PeerStories) response;
                 mc.putUsers(res.users, false);
                 mc.putChats(res.chats, false);
                 if (res.stories != null && !res.stories.stories.isEmpty()) {
@@ -184,14 +183,14 @@ public final class AlkuGramAvatarStories {
             }
             // none after all (expired, or hidden from us): no ring from now on, like Telegram's own avatars
             if (dialogId > 0) {
-                final TLRPC.User user = mc.getUser(dialogId);
+                final TLGen_User user = mc.getUser(dialogId);
                 if (user != null) {
                     user.stories_unavailable = true;
                     MessagesStorage.getInstance(account).putUsersAndChats(Collections.singletonList(user), null, false, true);
                     mc.putUser(user, false);
                 }
             } else {
-                final TLRPC.Chat chat = mc.getChat(-dialogId);
+                final TLGen_Chat chat = mc.getChat(-dialogId);
                 if (chat != null) {
                     chat.stories_unavailable = true;
                     MessagesStorage.getInstance(account).putUsersAndChats(null, Collections.singletonList(chat), false, true);

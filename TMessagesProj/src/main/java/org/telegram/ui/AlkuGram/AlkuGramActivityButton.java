@@ -10,7 +10,7 @@ import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserObject;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ChatActivity;
@@ -30,11 +30,11 @@ public class AlkuGramActivityButton implements NotificationCenter.NotificationCe
         if (fragment.isReport() || fragment.getChatMode() != 0 && !fragment.isTopic) {
             return false;
         }
-        TLRPC.User user = fragment.getCurrentUser();
+        TLGen_User user = fragment.getCurrentUser();
         if (user != null) {
             return !UserObject.isUserSelf(user) && !UserObject.isReplyUser(user) && !UserObject.isService(user.id);
         }
-        TLRPC.Chat chat = fragment.getCurrentChat();
+        TLGen_Chat chat = fragment.getCurrentChat();
         if (chat != null) {
             return !ChatObject.isChannelAndNotMegaGroup(chat) && !ChatObject.isMonoForum(chat);
         }

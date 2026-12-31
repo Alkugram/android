@@ -8,8 +8,8 @@ import org.telegram.messenger.AlkuGramQueues;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.FileLog;
 import org.telegram.messenger.Utilities;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_wallet;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -343,10 +343,10 @@ public final class AlkuGramWalletNft {
         return end < 0 ? null : transaction.id.substring(TRANSACTION_ID_PREFIX.length(), end);
     }
 
-    private static TLRPC.WebDocument webDocument(String url) {
+    private static TLGen_WebDocument webDocument(String url) {
         if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return null;
         // No proxy: the image loader fetches the URL itself (iOS: accessHash 0).
-        final TLRPC.TL_webDocumentNoProxy document = new TLRPC.TL_webDocumentNoProxy();
+        final TLGen_WebDocument_webDocumentNoProxy document = new TLGen_WebDocument_webDocumentNoProxy();
         document.url = url;
         document.mime_type = "image/jpeg";
         return document;
@@ -364,7 +364,7 @@ public final class AlkuGramWalletNft {
         item.image = webDocument(transfer.nft.artUrl);
         if (item.image == null) item.image = item.image_small;
         for (Map.Entry<String, String> entry : transfer.nft.attributes.entrySet()) {
-            final TL_wallet.nftAttribute attribute = new TL_wallet.nftAttribute();
+            final TLGen_wallet_NftAttribute attribute = new TLGen_wallet_NftAttribute();
             attribute.trait_type = entry.getKey();
             attribute.value = entry.getValue();
             item.attributes.add(attribute);

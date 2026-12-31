@@ -10,8 +10,7 @@ import com.google.firebase.FirebaseApp;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_account;
+import org.telegram.tlgen.*;
 
 import java.io.ByteArrayOutputStream;
 import java.math.BigInteger;
@@ -212,7 +211,7 @@ public class AlkuGramWebPush {
     }
 
     private static void unregister(int account, String token, Runnable onDone) {
-        TL_account.unregisterDevice req = new TL_account.unregisterDevice();
+        TLMethod_account_unregisterDevice req = new TLMethod_account_unregisterDevice();
         req.token_type = TOKEN_TYPE_WEB_PUSH;
         req.token = token;
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
@@ -408,7 +407,7 @@ public class AlkuGramWebPush {
         if (token == null) {
             return false;
         }
-        TL_account.registerDevice req = new TL_account.registerDevice();
+        TLMethod_account_registerDevice req = new TLMethod_account_registerDevice();
         req.token_type = TOKEN_TYPE_WEB_PUSH;
         req.token = token;
         req.no_muted = false;
@@ -421,7 +420,7 @@ public class AlkuGramWebPush {
             }
         }
         ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {
-            if (response instanceof TLRPC.TL_boolTrue) {
+            if (TLGen_Bool.boolTrue.is(response)) {
                 UserConfig userConfig = UserConfig.getInstance(account);
                 userConfig.registeredForPush = true;
                 SharedConfig.pushString = fcmToken;

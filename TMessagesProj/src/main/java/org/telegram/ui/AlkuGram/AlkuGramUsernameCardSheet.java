@@ -37,7 +37,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.browser.Browser;
-import org.telegram.tgnet.tl.TL_fragment;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BulletinFactory;
@@ -96,7 +96,7 @@ public final class AlkuGramUsernameCardSheet {
         return PALETTES[((hash % n) + n) % n];
     }
 
-    public static void open(Context context, String username, TL_fragment.TL_collectibleInfo info, Theme.ResourcesProvider resourcesProvider) {
+    public static void open(Context context, String username, TLGen_fragment_CollectibleInfo info, Theme.ResourcesProvider resourcesProvider) {
         if (context == null || username == null || info == null) {
             return;
         }

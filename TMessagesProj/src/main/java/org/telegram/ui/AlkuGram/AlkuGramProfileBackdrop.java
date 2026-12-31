@@ -130,10 +130,10 @@ public class AlkuGramProfileBackdrop implements Theme.ResourcesProvider {
         return edge != 0 || (base != null ? base.isDark() : Theme.isCurrentThemeDark());
     }
 
+    // Telegram 13.5: the service backgrounds (and their shader matrices) moved into Theme.ServiceBackground
     @Override
-    public void applyServiceShaderMatrix(int w, int h, float translationX, float translationY) {
-        if (base != null) base.applyServiceShaderMatrix(w, h, translationX, translationY);
-        else Theme.applyServiceShaderMatrix(w, h, translationX, translationY);
+    public org.telegram.ui.ActionBar.ServiceBackground getServiceBackground() {
+        return base != null ? base.getServiceBackground() : Theme.getServiceBackground();
     }
 
     @Override

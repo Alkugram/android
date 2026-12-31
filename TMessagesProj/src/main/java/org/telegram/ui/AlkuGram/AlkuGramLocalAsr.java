@@ -34,6 +34,7 @@ import org.telegram.messenger.SharedConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
@@ -57,7 +58,7 @@ public class AlkuGramLocalAsr {
     private static final String LID = "tinylid";
     private static final String PREF_MODEL = "alku_asr_model";
 
-    private static ArrayList<TLRPC.TL_transcriptionModel> models;
+    private static ArrayList<TLGen_TranscriptionModel> models;
     private static long modelsTime;
 
     // The loaded recognizer, kept while the app runs: loading takes a while and the next message likely uses it too.
@@ -126,22 +127,22 @@ public class AlkuGramLocalAsr {
             return;
         }
         final int account = fragment.getCurrentAccount();
-        final ArrayList<TLRPC.TL_transcriptionModel> list = models;
+        final ArrayList<TLGen_TranscriptionModel> list = models;
         if (list != null && SystemClock.elapsedRealtime() - modelsTime < 6 * 60 * 60 * 1000L) {
             pickModel(fragment, messageObject, list);
             return;
         }
         final AlertDialog progress = new AlertDialog(fragment.getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
         progress.showDelayed(300);
-        TLRPC.TL_messages_getTranscriptionModels req = new TLRPC.TL_messages_getTranscriptionModels();
+        TLMethod_messages_getTranscriptionModels req = new TLMethod_messages_getTranscriptionModels();
         req.version = DictationAsr.version();
         ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
             progress.dismiss();
             if (res instanceof Vector) {
-                ArrayList<TLRPC.TL_transcriptionModel> result = new ArrayList<>();
+                ArrayList<TLGen_TranscriptionModel> result = new ArrayList<>();
                 for (Object o : ((Vector<?>) res).objects) {
-                    if (o instanceof TLRPC.TL_transcriptionModel && ((TLRPC.TL_transcriptionModel) o).document != null) {
-                        result.add((TLRPC.TL_transcriptionModel) o);
+                    if (o instanceof TLGen_TranscriptionModel && ((TLGen_TranscriptionModel) o).document != null) {
+                        result.add((TLGen_TranscriptionModel) o);
                     }
                 }
                 models = result;
@@ -159,8 +160,8 @@ public class AlkuGramLocalAsr {
         }));
     }
 
-    private static TLRPC.TL_transcriptionModel findSpecial(ArrayList<TLRPC.TL_transcriptionModel> list, String name) {
-        for (TLRPC.TL_transcriptionModel m : list) {
+    private static TLGen_TranscriptionModel findSpecial(ArrayList<TLGen_TranscriptionModel> list, String name) {
+        for (TLGen_TranscriptionModel m : list) {
             if (m.languages.contains(name)) {
                 return m;
             }
@@ -168,17 +169,17 @@ public class AlkuGramLocalAsr {
         return null;
     }
 
-    private static boolean isSpeech(TLRPC.TL_transcriptionModel m) {
+    private static boolean isSpeech(TLGen_TranscriptionModel m) {
         return !m.languages.isEmpty() && !m.languages.contains(VAD) && !m.languages.contains(LID);
     }
 
-    private static void pickModel(BaseFragment fragment, MessageObject messageObject, ArrayList<TLRPC.TL_transcriptionModel> list) {
+    private static void pickModel(BaseFragment fragment, MessageObject messageObject, ArrayList<TLGen_TranscriptionModel> list) {
         final Context context = fragment.getParentActivity();
         if (context == null) {
             return;
         }
-        final ArrayList<TLRPC.TL_transcriptionModel> speech = new ArrayList<>();
-        for (TLRPC.TL_transcriptionModel m : list) {
+        final ArrayList<TLGen_TranscriptionModel> speech = new ArrayList<>();
+        for (TLGen_TranscriptionModel m : list) {
             if (isSpeech(m)) {
                 speech.add(m);
             }
@@ -189,12 +190,12 @@ public class AlkuGramLocalAsr {
             return;
         }
         // One row per language: the recognizer does better when told the exact language than a model's whole set.
-        final ArrayList<TLRPC.TL_transcriptionModel> rowModels = new ArrayList<>();
+        final ArrayList<TLGen_TranscriptionModel> rowModels = new ArrayList<>();
         final ArrayList<String> rowLangs = new ArrayList<>();
         final String saved = prefs().getString(PREF_MODEL, null);
         final String appLang = baseLang(org.telegram.messenger.LocaleController.getInstance().getCurrentLocale().getLanguage());
         for (int pass = 0; pass < 3; pass++) {
-            for (TLRPC.TL_transcriptionModel m : speech) {
+            for (TLGen_TranscriptionModel m : speech) {
                 for (String l : m.languages) {
                     if (rowLangs.contains(l)) {
                         continue;
@@ -210,7 +211,7 @@ public class AlkuGramLocalAsr {
         }
         CharSequence[] items = new CharSequence[rowLangs.size()];
         for (int i = 0; i < items.length; i++) {
-            TLRPC.TL_transcriptionModel m = rowModels.get(i);
+            TLGen_TranscriptionModel m = rowModels.get(i);
             ArrayList<String> one = new ArrayList<>();
             one.add(rowLangs.get(i));
             items[i] = languagesTitle(one) + " · " + (modelFile(m).exists()
@@ -226,7 +227,7 @@ public class AlkuGramLocalAsr {
                 .show();
     }
 
-    private static void start(BaseFragment fragment, MessageObject messageObject, ArrayList<TLRPC.TL_transcriptionModel> list, TLRPC.TL_transcriptionModel model, String lang) {
+    private static void start(BaseFragment fragment, MessageObject messageObject, ArrayList<TLGen_TranscriptionModel> list, TLGen_TranscriptionModel model, String lang) {
         final Context context = fragment.getParentActivity();
         if (context == null) {
             return;
@@ -261,7 +262,7 @@ public class AlkuGramLocalAsr {
         ui.dialog.show();
 
         final int account = fragment.getCurrentAccount();
-        final TLRPC.TL_transcriptionModel vad = findSpecial(list, VAD);
+        final TLGen_TranscriptionModel vad = findSpecial(list, VAD);
         ensureModel(account, vad, ui, () -> ensureModel(account, model, ui,
                 () -> ensureVoiceFile(account, messageObject, ui,
                         voice -> new Thread(() -> transcribe(model, lang, vad, voice, null, ui), "AlkuAsr").start())));
@@ -312,7 +313,7 @@ public class AlkuGramLocalAsr {
         FileLoader.getInstance(account).loadFile(document, parent, FileLoader.PRIORITY_HIGH, cacheType);
     }
 
-    private static void ensureModel(int account, TLRPC.TL_transcriptionModel model, Ui ui, Runnable next) {
+    private static void ensureModel(int account, TLGen_TranscriptionModel model, Ui ui, Runnable next) {
         if (ui.cancelled[0]) {
             return;
         }
@@ -414,16 +415,16 @@ public class AlkuGramLocalAsr {
     private static String lidPath;
 
     /** The server's model list: from memory, then the saved copy (refreshed daily in the background), then the server. */
-    private static void getModels(int account, org.telegram.messenger.Utilities.Callback<ArrayList<TLRPC.TL_transcriptionModel>> done) {
+    private static void getModels(int account, org.telegram.messenger.Utilities.Callback<ArrayList<TLGen_TranscriptionModel>> done) {
         if (models == null) {
             String saved = prefs().getString(PREF_MODELS, null);
             if (saved != null) {
                 try {
                     org.telegram.tgnet.SerializedData data = new org.telegram.tgnet.SerializedData(android.util.Base64.decode(saved, android.util.Base64.DEFAULT));
                     int count = data.readInt32(true);
-                    ArrayList<TLRPC.TL_transcriptionModel> list = new ArrayList<>(count);
+                    ArrayList<TLGen_TranscriptionModel> list = new ArrayList<>(count);
                     for (int i = 0; i < count; i++) {
-                        list.add(TLRPC.TL_transcriptionModel.TLdeserialize(data, data.readInt32(true), true));
+                        list.add(TLGen_TranscriptionModel.TLdeserialize(data, data.readInt32(true), true));
                     }
                     data.cleanup();
                     models = list;
@@ -437,22 +438,22 @@ public class AlkuGramLocalAsr {
             done.run(models);
             return;
         }
-        final ArrayList<TLRPC.TL_transcriptionModel> fallback = models;
-        TLRPC.TL_messages_getTranscriptionModels req = new TLRPC.TL_messages_getTranscriptionModels();
+        final ArrayList<TLGen_TranscriptionModel> fallback = models;
+        TLMethod_messages_getTranscriptionModels req = new TLMethod_messages_getTranscriptionModels();
         req.version = DictationAsr.version();
         ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> AndroidUtilities.runOnUIThread(() -> {
             if (res instanceof Vector) {
-                ArrayList<TLRPC.TL_transcriptionModel> list = new ArrayList<>();
+                ArrayList<TLGen_TranscriptionModel> list = new ArrayList<>();
                 for (Object o : ((Vector<?>) res).objects) {
-                    if (o instanceof TLRPC.TL_transcriptionModel && ((TLRPC.TL_transcriptionModel) o).document != null) {
-                        list.add((TLRPC.TL_transcriptionModel) o);
+                    if (o instanceof TLGen_TranscriptionModel && ((TLGen_TranscriptionModel) o).document != null) {
+                        list.add((TLGen_TranscriptionModel) o);
                     }
                 }
                 models = list;
                 modelsTime = SystemClock.elapsedRealtime();
                 org.telegram.tgnet.SerializedData data = new org.telegram.tgnet.SerializedData();
                 data.writeInt32(list.size());
-                for (TLRPC.TL_transcriptionModel m : list) {
+                for (TLGen_TranscriptionModel m : list) {
                     m.serializeToStream(data);
                 }
                 prefs().edit().putString(PREF_MODELS, android.util.Base64.encodeToString(data.toByteArray(), android.util.Base64.NO_WRAP))
@@ -478,10 +479,10 @@ public class AlkuGramLocalAsr {
         final Ui ui = new Ui();
         ui.finish = done;
         getModels(account, list -> {
-            final TLRPC.TL_transcriptionModel vad = list != null ? findSpecial(list, VAD) : null;
-            final ArrayList<TLRPC.TL_transcriptionModel> speech = new ArrayList<>();
+            final TLGen_TranscriptionModel vad = list != null ? findSpecial(list, VAD) : null;
+            final ArrayList<TLGen_TranscriptionModel> speech = new ArrayList<>();
             if (list != null) {
-                for (TLRPC.TL_transcriptionModel m : list) {
+                for (TLGen_TranscriptionModel m : list) {
                     if (isSpeech(m)) {
                         speech.add(m);
                     }
@@ -491,7 +492,7 @@ public class AlkuGramLocalAsr {
                 ui.fail(alkuL("Сервер не дал модели распознавания", "The server returned no speech models", "服务器未返回语音模型", "لم يُرجع الخادم نماذج كلام"));
                 return;
             }
-            final TLRPC.TL_transcriptionModel lid = findSpecial(list, LID);
+            final TLGen_TranscriptionModel lid = findSpecial(list, LID);
             final Runnable afterLid = () -> new Thread(() -> {
                 float[] pcm = decodePcm(file);
                 if (pcm == null || pcm.length == 0) {
@@ -503,7 +504,7 @@ public class AlkuGramLocalAsr {
                     lang = fallbackLanguage(speech);
                 }
                 final String chosen = lang;
-                final TLRPC.TL_transcriptionModel model = modelFor(speech, chosen);
+                final TLGen_TranscriptionModel model = modelFor(speech, chosen);
                 AndroidUtilities.runOnUIThread(() -> {
                     if (!modelFile(model).exists()) {
                         org.telegram.ui.Components.BulletinFactory factory = org.telegram.ui.Components.BulletinFactory.global();
@@ -526,13 +527,13 @@ public class AlkuGramLocalAsr {
         });
     }
 
-    private static TLRPC.TL_transcriptionModel modelFor(ArrayList<TLRPC.TL_transcriptionModel> speech, String lang) {
-        for (TLRPC.TL_transcriptionModel m : speech) {
+    private static TLGen_TranscriptionModel modelFor(ArrayList<TLGen_TranscriptionModel> speech, String lang) {
+        for (TLGen_TranscriptionModel m : speech) {
             if (m.languages.contains(lang)) {
                 return m;
             }
         }
-        for (TLRPC.TL_transcriptionModel m : speech) {
+        for (TLGen_TranscriptionModel m : speech) {
             for (String l : m.languages) {
                 if (baseLang(l).equals(baseLang(lang))) {
                     return m;
@@ -543,7 +544,7 @@ public class AlkuGramLocalAsr {
     }
 
     /** The last language chosen in the menu, else the app's, the device's, or the first available. */
-    private static String fallbackLanguage(ArrayList<TLRPC.TL_transcriptionModel> speech) {
+    private static String fallbackLanguage(ArrayList<TLGen_TranscriptionModel> speech) {
         ArrayList<String> wanted = new ArrayList<>();
         String saved = prefs().getString(PREF_MODEL, null);
         if (saved != null) {
@@ -552,7 +553,7 @@ public class AlkuGramLocalAsr {
         wanted.add(baseLang(org.telegram.messenger.LocaleController.getInstance().getCurrentLocale().getLanguage()));
         wanted.add(baseLang(Locale.getDefault().getLanguage()));
         for (String w : wanted) {
-            for (TLRPC.TL_transcriptionModel m : speech) {
+            for (TLGen_TranscriptionModel m : speech) {
                 for (String l : m.languages) {
                     if (l.equals(w) || baseLang(l).equals(baseLang(w))) {
                         return l;
@@ -564,7 +565,7 @@ public class AlkuGramLocalAsr {
     }
 
     /** Telegram's tinylid on the speech parts of 16 kHz audio; null when it isn't sure. */
-    private static String detectLanguage(TLRPC.TL_transcriptionModel lid, float[] pcm, ArrayList<TLRPC.TL_transcriptionModel> speech) {
+    private static String detectLanguage(TLGen_TranscriptionModel lid, float[] pcm, ArrayList<TLGen_TranscriptionModel> speech) {
         try {
             long handle;
             String[] classes;
@@ -611,7 +612,7 @@ public class AlkuGramLocalAsr {
             float[] scores = new float[classes.length];
             boolean ok;
             synchronized (nativeLock) {
-                ok = org.telegram.ui.Dictation.DictationLid.nativePredict(handle, voiced, 0, voiced.length, false, scores);
+                ok = org.telegram.ui.Dictation.DictationLid.nativePredict(handle, voiced, 0, voiced.length, false, true, scores);
             }
             if (!ok) {
                 return null;
@@ -636,7 +637,7 @@ public class AlkuGramLocalAsr {
             if (best == null || p < need) {
                 return null;
             }
-            for (TLRPC.TL_transcriptionModel m : speech) {
+            for (TLGen_TranscriptionModel m : speech) {
                 for (String l : m.languages) {
                     if (l.equals(best) || baseLang(l).equals(baseLang(best))) {
                         return l;
@@ -650,8 +651,8 @@ public class AlkuGramLocalAsr {
         }
     }
 
-    private static boolean hasLanguage(ArrayList<TLRPC.TL_transcriptionModel> speech, String lang) {
-        for (TLRPC.TL_transcriptionModel m : speech) {
+    private static boolean hasLanguage(ArrayList<TLGen_TranscriptionModel> speech, String lang) {
+        for (TLGen_TranscriptionModel m : speech) {
             for (String l : m.languages) {
                 if (l.equals(lang) || baseLang(l).equals(baseLang(lang))) {
                     return true;
@@ -720,7 +721,7 @@ public class AlkuGramLocalAsr {
     }
 
 
-    private static void transcribe(TLRPC.TL_transcriptionModel model, String lang, TLRPC.TL_transcriptionModel vad, File voice, float[] decoded, Ui ui) {
+    private static void transcribe(TLGen_TranscriptionModel model, String lang, TLGen_TranscriptionModel vad, File voice, float[] decoded, Ui ui) {
         final long started = SystemClock.elapsedRealtime();
         try {
             try {
@@ -769,7 +770,7 @@ public class AlkuGramLocalAsr {
             int threads = SharedConfig.getDevicePerformanceClass() == SharedConfig.PERFORMANCE_CLASS_LOW ? 2 : 4;
             StringBuilder sb = new StringBuilder();
             synchronized (nativeLock) {
-                long file = DictationAsr.nativeFileNew(handle, pcm, langs, threads);
+                long file = DictationAsr.fileNewWhole(handle, pcm, langs, threads);
                 if (file == 0) {
                     ui.fail(alkuL("Не удалось распознать", "Couldn't transcribe", "无法转写", "تعذّر التفريغ النصي"));
                     return;
@@ -842,7 +843,7 @@ public class AlkuGramLocalAsr {
         return MessagesController.getGlobalMainSettings();
     }
 
-    private static File modelFile(TLRPC.TL_transcriptionModel m) {
+    private static File modelFile(TLGen_TranscriptionModel m) {
         File files = ApplicationLoader.applicationContext.getFilesDir();
         if (m.languages.contains(VAD)) {
             return new File(new File(files, "tinyasr"), "silero_vad.onnx");
@@ -910,10 +911,10 @@ public class AlkuGramLocalAsr {
         }
         listener.onCaptionsStatus(alkuL("Загружаю список моделей…", "Loading models…", "正在加载模型…", "جارٍ تحميل النماذج…"));
         getModels(account, list -> {
-            final TLRPC.TL_transcriptionModel vad = list != null ? findSpecial(list, VAD) : null;
-            final ArrayList<TLRPC.TL_transcriptionModel> speech = new ArrayList<>();
+            final TLGen_TranscriptionModel vad = list != null ? findSpecial(list, VAD) : null;
+            final ArrayList<TLGen_TranscriptionModel> speech = new ArrayList<>();
             if (list != null) {
-                for (TLRPC.TL_transcriptionModel m : list) {
+                for (TLGen_TranscriptionModel m : list) {
                     if (isSpeech(m)) {
                         speech.add(m);
                     }
@@ -925,10 +926,10 @@ public class AlkuGramLocalAsr {
             }
             final String first = fallbackLanguage(speech);
             final ArrayList<String> langs = new ArrayList<>();
-            final ArrayList<TLRPC.TL_transcriptionModel> owners = new ArrayList<>();
+            final ArrayList<TLGen_TranscriptionModel> owners = new ArrayList<>();
             langs.add(first);
             owners.add(modelFor(speech, first));
-            for (TLRPC.TL_transcriptionModel m : speech) {
+            for (TLGen_TranscriptionModel m : speech) {
                 for (String l : m.languages) {
                     if (!langs.contains(l)) {
                         langs.add(l);
@@ -948,7 +949,7 @@ public class AlkuGramLocalAsr {
                     .setTitle(alkuL("Язык субтитров", "Captions language", "字幕语言", "لغة الشروحات"))
                     .setItems(items, (d, which) -> {
                         final String lang = langs.get(which);
-                        final TLRPC.TL_transcriptionModel model = owners.get(which);
+                        final TLGen_TranscriptionModel model = owners.get(which);
                         prefs().edit().putString(PREF_MODEL, lang).apply();
                         final Ui ui = new Ui() {
                             @Override
@@ -980,7 +981,7 @@ public class AlkuGramLocalAsr {
         org.telegram.messenger.voip.NativeInstance.setIncomingAudioCapture(false);
     }
 
-    private static void runCaptions(TLRPC.TL_transcriptionModel model, TLRPC.TL_transcriptionModel vad, String lang, CaptionsListener listener) {
+    private static void runCaptions(TLGen_TranscriptionModel model, TLGen_TranscriptionModel vad, String lang, CaptionsListener listener) {
         stopCaptions();
         captionsRunning = true;
         org.telegram.messenger.voip.NativeInstance.setIncomingAudioCapture(true);
@@ -1159,8 +1160,8 @@ public class AlkuGramLocalAsr {
 
     /** What a live recognition needs: the speech model, the voice detector and the language. */
     static final class LiveModel {
-        TLRPC.TL_transcriptionModel model;
-        TLRPC.TL_transcriptionModel vad;
+        TLGen_TranscriptionModel model;
+        TLGen_TranscriptionModel vad;
         String lang;
         String title;
     }
@@ -1180,10 +1181,10 @@ public class AlkuGramLocalAsr {
             if (cancelled[0]) {
                 return;
             }
-            final TLRPC.TL_transcriptionModel vad = list != null ? findSpecial(list, VAD) : null;
-            final ArrayList<TLRPC.TL_transcriptionModel> speech = new ArrayList<>();
+            final TLGen_TranscriptionModel vad = list != null ? findSpecial(list, VAD) : null;
+            final ArrayList<TLGen_TranscriptionModel> speech = new ArrayList<>();
             if (list != null) {
-                for (TLRPC.TL_transcriptionModel m : list) {
+                for (TLGen_TranscriptionModel m : list) {
                     if (isSpeech(m)) {
                         speech.add(m);
                     }
@@ -1236,8 +1237,8 @@ public class AlkuGramLocalAsr {
                 return;
             }
             final ArrayList<String> langs = new ArrayList<>();
-            final ArrayList<TLRPC.TL_transcriptionModel> owners = new ArrayList<>();
-            for (TLRPC.TL_transcriptionModel m : list) {
+            final ArrayList<TLGen_TranscriptionModel> owners = new ArrayList<>();
+            for (TLGen_TranscriptionModel m : list) {
                 if (!isSpeech(m)) {
                     continue;
                 }

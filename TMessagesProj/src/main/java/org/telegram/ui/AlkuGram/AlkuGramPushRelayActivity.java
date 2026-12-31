@@ -21,7 +21,7 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -143,7 +143,7 @@ public class AlkuGramPushRelayActivity extends BaseFragment {
                 if (!userConfig.isClientActivated()) {
                     continue;
                 }
-                TLRPC.User user = userConfig.getCurrentUser();
+                TLGen_User user = userConfig.getCurrentUser();
                 String name = user != null ? org.telegram.messenger.UserObject.getFirstName(user) : String.valueOf(userConfig.getClientUserId());
                 String result = AlkuGramWebPush.registrationResult(a);
                 String state;

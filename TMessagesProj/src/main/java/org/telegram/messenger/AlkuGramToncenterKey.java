@@ -19,7 +19,7 @@ import android.text.TextUtils;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -108,19 +108,19 @@ public final class AlkuGramToncenterKey {
     /** Takes the active mainnet key from @tonapibot, or creates one; saves it. */
     public static void fetch(int account, Result done) {
         MessagesController.getInstance(account).getUserNameResolver().resolve(BOT, botId -> {
-            final TLRPC.User bot = botId != null ? MessagesController.getInstance(account).getUser(botId) : null;
+            final TLGen_User bot = botId != null ? MessagesController.getInstance(account).getUser(botId) : null;
             if (bot == null) {
                 done.onResult(null, false, alkuL("Не удалось найти @tonapibot", "Couldn't find @tonapibot", "找不到 @tonapibot", "تعذر العثور على @tonapibot"));
                 return;
             }
-            TLRPC.TL_messages_requestMainWebView req = new TLRPC.TL_messages_requestMainWebView();
+            TLMethod_messages_requestMainWebView req = new TLMethod_messages_requestMainWebView();
             req.bot = MessagesController.getInstance(account).getInputUser(bot);
             req.peer = MessagesController.getInputPeer(bot);
             req.platform = "android";
             ConnectionsManager.getInstance(account).sendRequest(req, (res, err) -> {
                 String initData = null;
-                if (res instanceof TLRPC.TL_webViewResultUrl) {
-                    initData = initData(((TLRPC.TL_webViewResultUrl) res).url);
+                if (res instanceof TLGen_WebViewResult) {
+                    initData = initData(((TLGen_WebViewResult) res).url);
                 }
                 if (initData == null) {
                     final String text = err != null ? err.text : null;

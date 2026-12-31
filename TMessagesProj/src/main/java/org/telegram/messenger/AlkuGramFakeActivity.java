@@ -7,6 +7,7 @@ package org.telegram.messenger;
 
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tlgen.*;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -62,30 +63,30 @@ public class AlkuGramFakeActivity {
         return 0;
     }
 
-    private static TLRPC.SendMessageAction action(int type) {
+    private static TLGen_SendMessageAction action(int type) {
         switch (type) {
-            case CHOOSING_STICKER: return new TLRPC.TL_sendMessageChooseStickerAction();
-            case RECORDING_VOICE: return new TLRPC.TL_sendMessageRecordAudioAction();
-            case RECORDING_ROUND: return new TLRPC.TL_sendMessageRecordRoundAction();
+            case CHOOSING_STICKER: return new TLGen_SendMessageAction_sendMessageChooseStickerAction();
+            case RECORDING_VOICE: return new TLGen_SendMessageAction_sendMessageRecordAudioAction();
+            case RECORDING_ROUND: return new TLGen_SendMessageAction_sendMessageRecordRoundAction();
             case UPLOADING_PHOTO: {
-                TLRPC.TL_sendMessageUploadPhotoAction action = new TLRPC.TL_sendMessageUploadPhotoAction();
+                TLGen_SendMessageAction_sendMessageUploadPhotoAction action = new TLGen_SendMessageAction_sendMessageUploadPhotoAction();
                 action.progress = 0;
                 return action;
             }
             case UPLOADING_VIDEO: {
-                TLRPC.TL_sendMessageUploadVideoAction action = new TLRPC.TL_sendMessageUploadVideoAction();
+                TLGen_SendMessageAction_sendMessageUploadVideoAction action = new TLGen_SendMessageAction_sendMessageUploadVideoAction();
                 action.progress = 0;
                 return action;
             }
             case UPLOADING_FILE: {
-                TLRPC.TL_sendMessageUploadDocumentAction action = new TLRPC.TL_sendMessageUploadDocumentAction();
+                TLGen_SendMessageAction_sendMessageUploadDocumentAction action = new TLGen_SendMessageAction_sendMessageUploadDocumentAction();
                 action.progress = 0;
                 return action;
             }
-            case PLAYING_GAME: return new TLRPC.TL_sendMessageGamePlayAction();
+            case PLAYING_GAME: return new TLGen_SendMessageAction_sendMessageGamePlayAction();
             case TYPING:
             default:
-                return new TLRPC.TL_sendMessageTypingAction();
+                return new TLGen_SendMessageAction_sendMessageTypingAction();
         }
     }
 
@@ -178,8 +179,8 @@ public class AlkuGramFakeActivity {
             // Secret chats only know "typing".
             TLRPC.EncryptedChat chat = controller.getEncryptedChat(DialogObject.getEncryptedChatId(entry.dialogId));
             if (chat instanceof TLRPC.TL_encryptedChat && chat.auth_key != null && chat.auth_key.length > 1) {
-                TLRPC.TL_messages_setEncryptedTyping req = new TLRPC.TL_messages_setEncryptedTyping();
-                req.peer = new TLRPC.TL_inputEncryptedChat();
+                TLMethod_messages_setEncryptedTyping req = new TLMethod_messages_setEncryptedTyping();
+                req.peer = new TLGen_InputEncryptedChat();
                 req.peer.chat_id = chat.id;
                 req.peer.access_hash = chat.access_hash;
                 req.typing = !cancel;
@@ -187,7 +188,7 @@ public class AlkuGramFakeActivity {
             }
             return;
         }
-        TLRPC.TL_messages_setTyping req = new TLRPC.TL_messages_setTyping();
+        TLMethod_messages_setTyping req = new TLMethod_messages_setTyping();
         req.peer = controller.getInputPeer(entry.dialogId);
         if (req.peer == null) {
             return;
@@ -196,7 +197,7 @@ public class AlkuGramFakeActivity {
             req.top_msg_id = (int) entry.threadId;
             req.flags |= 1;
         }
-        req.action = cancel ? new TLRPC.TL_sendMessageCancelAction() : action(entry.type);
+        req.action = cancel ? new TLGen_SendMessageAction_sendMessageCancelAction() : action(entry.type);
         ConnectionsManager.getInstance(entry.account).sendRequest(req, null, ConnectionsManager.RequestFlagFailOnServerErrors);
     }
 }
